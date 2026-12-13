@@ -1,4 +1,4 @@
-// Synthetic tests for the player's pure helpers (loading ahead, A-B loop math): `node --test infra/tests`
+// Synthetic tests for the player's pure helpers (loading ahead, A-B loop math): `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

@@ -1,4 +1,4 @@
-// Synthetic tests for RizeTune Local's pure helpers: `node --test infra/tests`
+// Synthetic tests for RizeTune Local's pure helpers: `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { score, rank, friendly, titleWords, artistWords, MAX_SCORE } from '../../apps/web/local/match.js';

@@ -2,7 +2,7 @@
 
 # Contributing to RizeTune
 
-Thanks for your interest. Issues and pull requests are welcome, in English or Portuguese. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Thanks for your interest. Issues and pull requests are welcome, in English or Portuguese. Be respectful.
 
 ## Before you start
 
@@ -44,7 +44,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Desktop: `cd apps/desktop && npm ci && npx tauri dev`, then enter your development server in the connect screen. For the Local edition and release builds, see [Build from source](README.md#build-from-source) in the README.
+Desktop: `cd apps/desktop && npm ci && npx tauri dev`, then enter your development server in the connect screen. For the Local edition and release builds, see [Build from source](../README.md#build-from-source) in the README.
 
 Android: `cd apps/mobile && ./gradlew :app:assembleDebug` (JDK 17). Debug builds use the `.qa` package suffix and install next to the release app. Do not run `connectedAndroidTest` on a phone you use every day: it uninstalls the installed app and its data.
 
@@ -55,7 +55,7 @@ CI (`.github/workflows/ci.yml`) runs the same checks you can run locally:
 ```bash
 cd server/api && npx tsc --noEmit && npm test              # server types and API tests
 for f in apps/web/js/*.js apps/web/local/*.js; do node --check "$f"; done
-node --test infra/tests                                     # web, Local edition and desktop helper unit tests
+node --test "infra/tests/*.test.mjs"                                     # web, Local edition and desktop helper unit tests
 cd apps/desktop/src-tauri && cargo check                    # desktop (also with RM_LOCAL=1 for the Local edition)
 cd apps/mobile && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug   # Android (and apps/mobile-local)
 ```
@@ -66,11 +66,11 @@ Run each line from the repository root.
 - Changed the database schema? Add a new numbered migration in `server/api/src/migrations`. Never edit one that has already been applied.
 - Added a route that searches, streams or downloads from third-party sites? List it in `server/api/src/ingest-gate.ts`, so it stays off while Caçar is disabled.
 - Web source files never carry `?v=` cache-busters: every module must have exactly one URL.
-- Interface text is Brazilian Portuguese and short. For visuals, follow [docs/DESIGN.md](docs/DESIGN.md).
+- Interface text is Brazilian Portuguese and short. For visuals, follow [docs/DESIGN.md](../docs/DESIGN.md).
 - No third-party art, logos or images (including from *Tokyo Ghoul*).
 - Never commit secrets, keystores or signing keys.
 - Keep commits small and descriptive. [Conventional Commits](https://www.conventionalcommits.org) style is welcome: `feat(web): …`, `fix(server): …`.
-- Add user-visible changes to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md).
+- Describe user-visible changes in the pull request; they go into the release notes.
 - Documentation exists in English (`X.md`) and Brazilian Portuguese (`X.pt-BR.md`). If you change one, update the other, or say in the pull request that it still needs a translation.
 
 ## Releases
@@ -79,4 +79,4 @@ For maintainers: optionally update the version in `apps/desktop/src-tauri/tauri.
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the [GPL-3.0-or-later](LICENSE), the same license as the project.
+By contributing, you agree that your contribution is licensed under the [GPL-3.0-or-later](../LICENSE), the same license as the project.

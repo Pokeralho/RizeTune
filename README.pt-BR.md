@@ -199,11 +199,11 @@ O app Local tem o próprio nome de pacote (`com.rizetune.local`) e é instalado 
 
 ## Contribuindo
 
-Issues e pull requests são bem-vindos, em português ou inglês. Leia antes o [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md) e siga o [Código de Conduta](CODE_OF_CONDUCT.pt-BR.md). As mudanças ficam no [CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md).
+Issues e pull requests são bem-vindos, em português ou inglês. Leia antes o [CONTRIBUTING.pt-BR.md](.github/CONTRIBUTING.pt-BR.md). O que mudou em cada versão está nas [notas das releases](https://github.com/Pokeralho/RizeTune/releases).
 
 ## Segurança
 
-Não abra uma issue pública para uma vulnerabilidade. Reporte em particular pelo [GitHub Security Advisories](https://github.com/Pokeralho/RizeTune/security/advisories/new). Veja o [SECURITY.pt-BR.md](SECURITY.pt-BR.md).
+Não abra uma issue pública para uma vulnerabilidade. Reporte em particular pelo [GitHub Security Advisories](https://github.com/Pokeralho/RizeTune/security/advisories/new). Veja o [SECURITY.pt-BR.md](.github/SECURITY.pt-BR.md).
 
 ## Licença
 

@@ -21,7 +21,7 @@ O RizeTune foi pensado para um grupo pequeno de pessoas que se conhecem (você e
 - leitura de arquivos fora da biblioteca (path traversal) ou execução de comandos no servidor;
 - falhas nas URLs de streaming assinadas, nos tokens JWT ou nos convites;
 - XSS na interface web (que roda dentro dos apps desktop, com acesso a comandos nativos do Tauri);
-- uma extensão que escape do isolamento (veja [docs/EXTENSIONS.pt-BR.md](docs/EXTENSIONS.pt-BR.md));
+- uma extensão que escape do isolamento (veja [docs/EXTENSIONS.pt-BR.md](../docs/EXTENSIONS.pt-BR.md));
 - comprometimento da atualização automática (assinatura do updater do desktop, SHA-256 dos APKs).
 
 Fora do escopo: problemas que exigem acesso de admin ao servidor ou ao host, negação de serviço por volume e o uso do recurso opcional Caçar contra os termos de sites de terceiros.

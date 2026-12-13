@@ -1,4 +1,4 @@
-// Synthetic tests for Início's recommendations and Smart Shuffle (pure modules): `node --test infra/tests`
+// Synthetic tests for Início's recommendations and Smart Shuffle (pure modules): `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mulberry32, smartOrder, arrange, withSuggestions } from '../../apps/web/js/smartshuffle.js';

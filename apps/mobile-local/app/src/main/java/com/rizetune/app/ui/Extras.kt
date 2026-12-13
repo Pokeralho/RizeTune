@@ -293,7 +293,8 @@ object Updater {
         val f = File(ctx.cacheDir, "updates/rizetune.apk").apply { parentFile?.mkdirs() }
         progress.value = 0f
         withContext(Dispatchers.IO) {
-            api.http.newCall(Request.Builder().url(r.url.toHttpUrlOrNull() ?: UPDATE_FEED.toHttpUrl().resolve(r.url) ?: error("url de atualização inválida")).build()).execute().use { resp ->
+            // the APK can take longer than the shared client's 25 s call limit
+            api.http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(Request.Builder().url(r.url.toHttpUrlOrNull() ?: UPDATE_FEED.toHttpUrl().resolve(r.url) ?: error("url de atualização inválida")).build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}") // never hand an error page to the installer
                 val total = resp.body.contentLength().takeIf { it > 0 } ?: r.size
                 val md = MessageDigest.getInstance("SHA-256")

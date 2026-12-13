@@ -183,7 +183,7 @@ Qualquer outro `type`, ou campo fora do formato, é descartado.
 
 ## Testes de segurança
 
-- Lógica pura (manifesto, permissões, mensagens, documento isolado): `node --test infra/tests`
+- Lógica pura (manifesto, permissões, mensagens, documento isolado): `node --test "infra/tests/*.test.mjs"`
   (`infra/tests/extensions.test.mjs`).
 - Sonda no navegador: instale `infra/tests/ext-probe.html` como extensão e abra o painel. Ela tenta ler o app e o
   armazenamento, usar a rede de vários jeitos, achar o Tauri e mandar um comando sem permissão, e mostra PASS/FAIL de

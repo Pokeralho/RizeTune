@@ -2,7 +2,7 @@
 
 # Contribuindo com o RizeTune
 
-Obrigado pelo interesse. Issues e pull requests são bem-vindos, em português ou inglês. Siga o [Código de Conduta](CODE_OF_CONDUCT.pt-BR.md).
+Obrigado pelo interesse. Issues e pull requests são bem-vindos, em português ou inglês. Seja respeitoso.
 
 ## Antes de começar
 
@@ -44,7 +44,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Desktop: `cd apps/desktop && npm ci && npx tauri dev` e informe o seu servidor de desenvolvimento na tela de conexão. Para a edição Local e os builds de release, veja [Compilar a partir do código](README.pt-BR.md#compilar-a-partir-do-código) no README.
+Desktop: `cd apps/desktop && npm ci && npx tauri dev` e informe o seu servidor de desenvolvimento na tela de conexão. Para a edição Local e os builds de release, veja [Compilar a partir do código](../README.pt-BR.md#compilar-a-partir-do-código) no README.
 
 Android: `cd apps/mobile && ./gradlew :app:assembleDebug` (JDK 17). Os builds de debug usam o sufixo de pacote `.qa` e são instalados ao lado do app de release. Não rode `connectedAndroidTest` num celular que você usa no dia a dia: ele desinstala o app instalado e os dados dele.
 
@@ -55,7 +55,7 @@ O CI (`.github/workflows/ci.yml`) roda as mesmas verificações que você pode r
 ```bash
 cd server/api && npx tsc --noEmit && npm test              # tipos e testes da API do servidor
 for f in apps/web/js/*.js apps/web/local/*.js; do node --check "$f"; done
-node --test infra/tests                                     # testes unitários da web, da edição Local e do desktop
+node --test "infra/tests/*.test.mjs"                                     # testes unitários da web, da edição Local e do desktop
 cd apps/desktop/src-tauri && cargo check                    # desktop (também com RM_LOCAL=1 para a edição Local)
 cd apps/mobile && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug   # Android (e apps/mobile-local)
 ```
@@ -66,11 +66,11 @@ Rode cada linha a partir da raiz do repositório.
 - Mudou o esquema do banco? Crie uma nova migração numerada em `server/api/src/migrations`. Nunca edite uma que já foi aplicada.
 - Criou uma rota que busca, transmite ou baixa de sites de terceiros? Inclua-a em `server/api/src/ingest-gate.ts`, para que ela fique desligada enquanto o Caçar estiver desativado.
 - Os arquivos da web nunca levam cache-busters `?v=`: cada módulo tem exatamente uma URL.
-- Os textos da interface são em português do Brasil e curtos. Para o visual, siga o [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md).
+- Os textos da interface são em português do Brasil e curtos. Para o visual, siga o [docs/DESIGN.pt-BR.md](../docs/DESIGN.pt-BR.md).
 - Sem arte, logos ou imagens de terceiros (incluindo de *Tokyo Ghoul*).
 - Nunca faça commit de segredos, keystores ou chaves de assinatura.
 - Commits pequenos e descritivos. O estilo [Conventional Commits](https://www.conventionalcommits.org) é bem-vindo: `feat(web): …`, `fix(server): …`.
-- Registre as mudanças visíveis para o usuário na seção `Unreleased` do [CHANGELOG.md](CHANGELOG.md) e do [CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md).
+- Descreva no pull request as mudanças visíveis para o usuário; elas entram nas notas da release.
 - A documentação existe em inglês (`X.md`) e em português do Brasil (`X.pt-BR.md`). Se mudar uma, atualize a outra, ou avise no pull request que ainda falta a tradução.
 
 ## Releases
@@ -79,4 +79,4 @@ Para mantenedores: se quiser, atualize a versão em `apps/desktop/src-tauri/taur
 
 ## Licença
 
-Ao contribuir, você concorda que a sua contribuição é licenciada sob a [GPL-3.0-or-later](LICENSE), a mesma licença do projeto.
+Ao contribuir, você concorda que a sua contribuição é licenciada sob a [GPL-3.0-or-later](../LICENSE), a mesma licença do projeto.

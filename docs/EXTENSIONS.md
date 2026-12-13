@@ -186,7 +186,7 @@ Any other `type`, or a field in the wrong format, is dropped.
 
 ## Security tests
 
-- Pure logic (manifest, permissions, messages, isolated document): `node --test infra/tests`
+- Pure logic (manifest, permissions, messages, isolated document): `node --test "infra/tests/*.test.mjs"`
   (`infra/tests/extensions.test.mjs`).
 - Browser probe: install `infra/tests/ext-probe.html` as an extension and open the panel. It tries to read the app
   and storage, use the network in several ways, find Tauri and send a command without permission, and shows

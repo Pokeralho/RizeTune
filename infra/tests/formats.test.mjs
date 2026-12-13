@@ -1,5 +1,5 @@
 // Synthetic tests for the high-quality formats: tag/stream-info parsing of AIFF, ALAC, WavPack, Monkey's Audio, DSF,
-// DSDIFF and WebM, the AIFF → WAV conversion of the web edition, and the HI-RES badge. `node --test infra/tests`
+// DSDIFF and WebM, the AIFF → WAV conversion of the web edition, and the HI-RES badge. `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTags } from '../../apps/web/local/tags.js';

@@ -1,5 +1,5 @@
 // Código RizeTune: a short text that names a song, an album or a playlist, so another RizeTune can open it.
-// Pure (no DOM): unit-tested with `node --test infra/tests`.
+// Pure (no DOM): unit-tested with `node --test "infra/tests/*.test.mjs"`.
 //
 //   rize:t:<payload>   one track      payload = base64url(JSON)                 (raw)
 //   rize:a:<payload>   an album       payload = "z." + base64url(deflate(JSON)) (compressed, when shorter)

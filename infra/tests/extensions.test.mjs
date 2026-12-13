@@ -1,4 +1,4 @@
-// Synthetic tests for the extensions core (manifest, permissions, message validation, sandbox document): `node --test infra/tests`
+// Synthetic tests for the extensions core (manifest, permissions, message validation, sandbox document): `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

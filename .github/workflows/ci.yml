@@ -58,7 +58,7 @@ jobs:
       - name: node --check
         run: for f in apps/web/js/*.js apps/web/local/*.js; do echo "$f"; node --check "$f"; done
       - name: Unit tests (web, Local edition, desktop helpers)
-        run: node --test infra/tests
+        run: node --test "infra/tests/*.test.mjs"
       - name: Local edition page can be generated
         run: python3 infra/build-local-web.py "$RUNNER_TEMP/local"
 

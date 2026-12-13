@@ -66,8 +66,8 @@ fn watch_updates(app: tauri::AppHandle) {
                             let _ = w.eval(&format!(r#"(() => {{
   if (document.getElementById('rmUpd')) return;
   const b = document.createElement('div'); b.id = 'rmUpd';
-  b.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9999;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;border-radius:14px;background:rgba(13,16,25,.96);border:1px solid rgba(20,241,255,.45);color:#f1f5f9;font:600 13px system-ui;box-shadow:0 18px 50px rgba(0,0,0,.5)';
-  b.innerHTML = '<span><i style="display:inline-block;width:3px;height:12px;margin-right:8px;background:#ff1f44;vertical-align:-1px"></i>Versão {v} pronta</span><button style="background:#14f1ff;color:#041014;border:0;border-radius:99px;padding:7px 14px;font:700 12px system-ui;cursor:pointer">Atualizar agora</button><button style="background:none;border:0;color:#94a3b8;cursor:pointer">depois</button>';
+  b.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9999;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;background:var(--sheet,#131111);border:1.5px solid var(--ink,#ece4d8);color:var(--ink,#ece4d8);font:600 13px var(--font-body,system-ui);box-shadow:4px 4px 0 var(--kakugan-deep,#5c0915)';
+  b.innerHTML = '<span><i style="display:inline-block;width:3px;height:12px;margin-right:8px;background:var(--kakugan,#e0142f);vertical-align:-1px"></i>Versão {v} pronta</span><button style="background:var(--kakugan-btn,#b8102a);color:var(--on-kakugan,#f4ede2);border:0;padding:8px 14px;font:700 12px var(--font-tech,system-ui);letter-spacing:.08em;text-transform:uppercase;cursor:pointer">Atualizar agora</button><button style="background:none;border:0;color:var(--ink-2,#a69e93);cursor:pointer;font:600 12px var(--font-body,system-ui)">Depois</button>';
   b.children[1].onclick = () => window.__TAURI__.core.invoke('apply_update');
   b.children[2].onclick = () => b.remove();
   document.body.append(b);

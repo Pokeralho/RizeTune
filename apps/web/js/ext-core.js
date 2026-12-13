@@ -1,5 +1,5 @@
 // Extensions: the pure, DOM-free half (manifest parsing, permission checks, message validation, the sandbox document).
-// Unit tests: infra/tests/extensions.test.mjs (`node --test infra/tests`). The browser half lives in extensions.js.
+// Unit tests: infra/tests/extensions.test.mjs (`node --test "infra/tests/*.test.mjs"`). The browser half lives in extensions.js.
 
 export const API_VERSION = 1;
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;

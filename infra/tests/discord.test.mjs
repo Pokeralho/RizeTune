@@ -1,4 +1,4 @@
-// Synthetic tests for the Discord Rich Presence card builder: `node --test infra/tests`
+// Synthetic tests for the Discord Rich Presence card builder: `node --test "infra/tests/*.test.mjs"`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildActivity, clip, LOGO, sameActivity, trackInfo } from '../../apps/web/js/discord-activity.js';

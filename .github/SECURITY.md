@@ -21,7 +21,7 @@ RizeTune is designed for a small group of people who know each other (you and yo
 - reading files outside the library (path traversal) or running commands on the server;
 - flaws in the signed streaming URLs, the JWT tokens or the invites;
 - XSS in the web interface (which runs inside the desktop apps, with access to native Tauri commands);
-- an extension escaping its sandbox (see [docs/EXTENSIONS.md](docs/EXTENSIONS.md));
+- an extension escaping its sandbox (see [docs/EXTENSIONS.md](../docs/EXTENSIONS.md));
 - compromise of the auto-update (desktop updater signature, SHA-256 of the APKs).
 
 Out of scope: issues that require admin access to the server or the host, volume-based denial of service, and use of the optional Caçar feature against the terms of third-party sites.

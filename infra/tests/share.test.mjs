@@ -1,5 +1,5 @@
 // Synthetic tests for sharing: Código RizeTune, the QR encoder / decoder, the image scanner, fuzzy matching.
-// `node --test infra/tests` — no DOM, no network, no real devices.
+// `node --test "infra/tests/*.test.mjs"` — no DOM, no network, no real devices.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encode, decodeMatrix, capacity, ECC, rsCorrect, rsEncode } from '../../apps/web/js/qr.js';

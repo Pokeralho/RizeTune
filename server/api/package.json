@@ -15,7 +15,7 @@
     "create-user": "node --env-file-if-exists=.env src/cli/create-user.ts",
     "dev-db": "node scripts/dev-db.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/"
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@fastify/jwt": "^10.0.0",
