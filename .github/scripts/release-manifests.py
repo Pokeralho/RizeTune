@@ -18,10 +18,22 @@ ap.add_argument('--notes', default='')
 a = ap.parse_args()
 
 d = pathlib.Path(a.dir)
+# the desktop artifacts keep their bundle folders (nsis/, appimage/, deb/): bring every file to the top level
+for f in sorted(d.rglob('*')):
+    if f.is_file() and f.parent != d:
+        if (d / f.name).exists():
+            sys.exit(f'duplicate release file name: {f.name}')
+        f.rename(d / f.name)
+for sub in sorted((x for x in d.rglob('*') if x.is_dir()), key=lambda x: len(x.parts), reverse=True):
+    sub.rmdir()
 base = f'https://github.com/{a.repo}/releases/download/{a.tag}/'
+# one naming scheme on every OS: Windows keeps the product name ("RizeTune Local_…"), Linux slugs it ("rize-tune-local_…")
+PREFIXES = {'RizeTune Local_': 'RizeTune-Local_', 'rize-tune-local_': 'RizeTune-Local_', 'rize-tune_': 'RizeTune_', 'rizetune_': 'RizeTune_'}
 for f in list(d.iterdir()):
-    if ' ' in f.name:
-        f.rename(f.with_name(f.name.replace(' ', '-')))
+    for old, new in PREFIXES.items():
+        if f.name.startswith(old):
+            f.rename(f.with_name(new + f.name[len(old):]))
+            break
 
 now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 used_sigs = set()
