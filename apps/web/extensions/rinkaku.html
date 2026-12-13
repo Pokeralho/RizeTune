@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="rizetune-extension" content='{"id":"rinkaku","name":"Rinkaku","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Tentáculos carmesim que crescem com o grave e chicoteiam na batida.","permissions":[]}'>
+<title>Rinkaku</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Rinkaku: four scaled tendrils rising from below, plus two deeper ones behind. The bass sets their length and width,
+// the mids how much they curl, a beat makes them lash. Ribbons are plain filled polygons: cheap on any GPU.
+const R = window.RizeTune;
+const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
+let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
+let W = 0, H = 0, S = 0;
+let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
+let t = 0, bass = 0, mid = 0, high = 0, mean = 0.2, pulse = 0, lastBeat = 0, lash = 1;
+const SEG = 30;
+// x: base position (fraction of width), a: lean, ph: phase, w: width scale, l: length scale, back: drawn behind
+const TENDRILS = [
+  { x: 0.30, a: -0.42, ph: 0.0, w: 0.80, l: 0.95, back: true },
+  { x: 0.72, a: 0.46, ph: 2.1, w: 0.80, l: 0.90, back: true },
+  { x: 0.40, a: -0.20, ph: 1.3, w: 1.00, l: 1.05 },
+  { x: 0.60, a: 0.22, ph: 3.7, w: 1.00, l: 1.00 },
+  { x: 0.46, a: -0.62, ph: 5.2, w: 0.72, l: 0.80 },
+  { x: 0.55, a: 0.66, ph: 0.7, w: 0.72, l: 0.82 },
+];
+const L = new Float32Array((SEG + 1) * 2), Rt = new Float32Array((SEG + 1) * 2);
+
+function fit() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; S = Math.min(W, H);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wake();
+}
+function theme(th) { if (th) { T = th; document.body.style.background = T.bg; } wake(); }
+R.on('hello', () => theme(R.theme));
+R.on('theme', theme);
+R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
+R.on('state', wake);
+addEventListener('resize', fit);
+
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+function frame(now) {
+  raf = 0;
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+  const live = now - fresh < 200, calm = R.reducedMotion;
+  const b = live ? R.bands(freq, 24, { min: 30, max: 12000 }) : new Float32Array(24);
+  const lo = (b[0] + b[1] + b[2] + b[3]) / 4, md = (b[6] + b[7] + b[8] + b[9] + b[10] + b[11]) / 6, hi = (b[16] + b[18] + b[20]) / 3;
+  mean += (lo - mean) * Math.min(1, dt * 1.5);
+  if (live && lo > 0.3 && lo > mean * 1.18 && now - lastBeat > 220) { pulse = 1; lastBeat = now; lash = -lash; }
+  pulse *= Math.exp(-dt / 0.22);
+  bass += (lo - bass) * Math.min(1, dt * (lo > bass ? 14 : 3));
+  mid += (md - mid) * Math.min(1, dt * 4);
+  high += (hi - high) * Math.min(1, dt * 6);
+  const speed = calm ? 0.25 : 0.55 + 1.6 * mid + 0.8 * pulse;
+  t += dt * speed * (live ? 1 : Math.max(0, bass * 4)); // paused: the motion runs down with the energy
+  draw();
+  if (live || bass > 0.004 || pulse > 0.01) raf = requestAnimationFrame(frame);
+  else last = 0;
+}
+
+function ribbon(tn, calm) {
+  const len = H * (0.42 + 0.5 * bass) * tn.l * (1 + 0.08 * pulse);
+  const width = S * 0.06 * tn.w * (0.8 + 0.5 * bass);
+  const amp = (calm ? 0.5 : 1) * (0.5 + 1.4 * mid);
+  let x = W * tn.x, y = H + width, a = -Math.PI / 2 + tn.a * (0.75 + 0.3 * bass);
+  const step = len / SEG;
+  for (let i = 0; i <= SEG; i++) {
+    const u = i / SEG;
+    const w = width * Math.pow(1 - u, 0.85) * (1 + 0.15 * Math.sin(u * 9 - t * 2 + tn.ph)) + 0.6;
+    const nx = -Math.sin(a), ny = Math.cos(a);
+    L[i * 2] = x + nx * w / 2; L[i * 2 + 1] = y + ny * w / 2;
+    Rt[i * 2] = x - nx * w / 2; Rt[i * 2 + 1] = y - ny * w / 2;
+    // curl grows towards the tip; the beat throws every tip to one side
+    a += (Math.sin(t * 1.1 + tn.ph + u * 3.2) * 0.075 + Math.sin(t * 2.3 + tn.ph * 1.7 + u * 7) * 0.03) * amp * (0.3 + u * 1.4)
+      + lash * pulse * 0.05 * u * (calm ? 0.3 : 1);
+    x += Math.cos(a) * step; y += Math.sin(a) * step;
+  }
+}
+function fillRibbon() {
+  g.beginPath();
+  g.moveTo(L[0], L[1]);
+  for (let i = 1; i <= SEG; i++) g.lineTo(L[i * 2], L[i * 2 + 1]);
+  for (let i = SEG; i >= 0; i--) g.lineTo(Rt[i * 2], Rt[i * 2 + 1]);
+  g.closePath(); g.fill();
+}
+function draw() {
+  g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
+  // the name, set vertically and faint, at the right edge
+  g.save();
+  g.fillStyle = R.rgba(T.fg, 0.05); g.font = `${Math.round(S * 0.26)}px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('鱗', W - S * 0.16, H * 0.3); g.fillText('赫', W - S * 0.16, H * 0.3 + S * 0.27);
+  g.restore();
+  // an ink pool at the base, a little wider on the beat
+  const pool = g.createRadialGradient(W / 2, H, 0, W / 2, H, S * (0.45 + 0.15 * pulse));
+  pool.addColorStop(0, R.rgba(T.accentDeep, 0.65)); pool.addColorStop(1, R.rgba(T.accentDeep, 0));
+  g.fillStyle = pool; g.fillRect(0, 0, W, H);
+  const calm = R.reducedMotion;
+  for (const back of [true, false]) {
+    for (const tn of TENDRILS) {
+      if (!!tn.back !== back) continue;
+      ribbon(tn, calm);
+      g.fillStyle = back ? T.accentDeep : T.accent; fillRibbon();
+      if (back) continue;
+      // scales: thin cuts across the ribbon, and a bright edge along one side
+      g.strokeStyle = R.rgba(T.bg, 0.45); g.lineWidth = 1.5;
+      g.beginPath();
+      for (let i = 3; i < SEG - 2; i += 3) { g.moveTo(L[i * 2], L[i * 2 + 1]); g.lineTo(Rt[(i + 1) * 2], Rt[(i + 1) * 2 + 1]); }
+      g.stroke();
+      g.strokeStyle = R.rgba(T.fg, 0.18 + 0.35 * high); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(L[0], L[1]);
+      for (let i = 1; i < SEG; i++) g.lineTo(L[i * 2], L[i * 2 + 1]);
+      g.stroke();
+    }
+  }
+}
+fit();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "name": "@rizetune/api",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "migrate": "node --env-file-if-exists=.env src/cli/migrate.ts",
+    "scan": "node --env-file-if-exists=.env src/cli/scan.ts",
+    "create-user": "node --env-file-if-exists=.env src/cli/create-user.ts",
+    "dev-db": "node scripts/dev-db.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@fastify/jwt": "^10.0.0",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/websocket": "^11.3.7",
+    "fastify": "^5.6.0",
+    "ioredis": "^6.0.0",
+    "music-metadata": "^11.9.0",
+    "pg": "^8.16.0",
+    "sharp": "^0.34.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.11",
+    "@electric-sql/pglite-socket": "^0.0.16",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,244 @@
+/* Ajustes > Aparência — what each <html data-*> attribute from js/look.js changes. Loaded after app.css. */
+
+/* ---------- the card ---------- */
+.look-card .field-h { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 8px; }
+.look-card .field-h:first-of-type { margin-top: 4px; }
+.side-switch.three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+/* each theme is a small preview of itself: page, a title and a text line, an accent button, the dark player strip */
+.side-switch.three .side-opt { flex-direction: column; align-items: stretch; gap: 10px; min-height: 0; padding: 8px 8px 10px; }
+.side-switch.three .side-opt span { min-width: 0; gap: 4px; padding: 0 2px; }
+.side-switch.three .side-opt b { font-size: 14px; }
+.side-switch.three .side-opt small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-switch.three .side-eye { --pg: #0b0a0a; --tx: #ece4d8; --ac: #e0142f; --dk: #1c1919;
+  width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--rule-2);
+  background:
+    linear-gradient(var(--tx), var(--tx)) 10% 18% / 46% 9% no-repeat,
+    linear-gradient(color-mix(in oklab, var(--tx) 45%, var(--pg)), color-mix(in oklab, var(--tx) 45%, var(--pg))) 10% 38% / 64% 6% no-repeat,
+    linear-gradient(var(--ac), var(--ac)) 10% 58% / 24% 13% no-repeat,
+    linear-gradient(var(--dk), var(--dk)) 0 100% / 100% 22% no-repeat,
+    var(--pg); }
+.side-switch.three .side-opt.side-human .side-eye { --pg: #ebe3d6; --tx: #0b0a0a; --ac: #c20e27; --dk: #0b0a0a; }
+.side-switch.three .side-opt.side-ccg .side-eye { --pg: #eef1f4; --tx: #0d1117; --ac: #1f5fc4; --dk: #0c1015; }
+.side-switch.three .side-opt[aria-pressed="true"] .side-eye { border-color: transparent; }
+@media (max-width: 420px) { .side-switch.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .side-switch.three .side-opt small { display: none; } }
+.look-seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.look-seg .chip[aria-checked="true"] { background: var(--kakugan-deep); border-color: var(--kakugan); color: var(--ink); }
+.look-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.swatch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 1.5px solid var(--rule-2); background: var(--page); color: var(--ink-2); font-size: 13px; text-align: left;
+  transition: border-color var(--dur-cut) var(--ease-cut), transform var(--dur-cut) var(--ease-cut); }
+.swatch i { width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent); }
+.swatch:hover { border-color: var(--ink); color: var(--ink); }
+.swatch:active { transform: scale(0.97); }
+.swatch[aria-checked="true"] { border-color: var(--kakugan); color: var(--ink); box-shadow: 3px 3px 0 var(--kakugan); }
+.swatch[data-sw="auto"] i { background: conic-gradient(#e0142f 0 33%, #ebe3d6 0 66%, #1f5fc4 0); }
+.swatch[data-sw="crimson"] { --sw: #e0142f; }
+.swatch[data-sw="steel"] { --sw: #3d8bff; }
+.swatch[data-sw="amber"] { --sw: #f0a020; }
+.swatch[data-sw="violet"] { --sw: #a05cff; }
+.swatch[data-sw="green"] { --sw: #2fc46b; }
+.look-range { width: 100%; accent-color: var(--kakugan); }
+.look-card .check { margin-top: 16px; }
+
+/* ---------- logo follows the theme (brand gradient stays on Ghoul without an accent) ---------- */
+:is([data-side="human"], [data-side="ccg"], [data-accent]) .rt-logo .hi { stop-color: color-mix(in oklab, var(--kakugan) 82%, white); }
+:is([data-side="human"], [data-side="ccg"], [data-accent]) .rt-logo .lo { stop-color: color-mix(in oklab, var(--kakugan) 68%, black); }
+
+/* ---------- text size: zooms the whole interface so every px-based size scales together.
+   Viewport-height boxes are divided by the zoom so the player bar stays on screen. ---------- */
+[data-text="s"] { --z: 0.9; }
+[data-text="l"] { --z: 1.12; }
+[data-text="xl"] { --z: 1.25; }
+[data-text] body { zoom: var(--z); }
+[data-text] :is(.shell, .login) { height: calc(100dvh / var(--z)); }
+[data-text] .lyrics-box.big { max-height: calc(100dvh / var(--z) - 120px); }
+
+/* ---------- list density ---------- */
+[data-density="compact"] .row { min-height: 44px; padding-block: 4px; }
+[data-density="compact"] .side-item { min-height: 30px; padding-block: 5px; }
+[data-density="roomy"] .row { min-height: 68px; padding-block: 12px; }
+[data-density="roomy"] .side-item { min-height: 42px; padding-block: 11px; }
+
+/* ---------- lyrics size ---------- */
+.lyrics-box .lyric { font-size: calc(clamp(22px, 2.6vw, 36px) * var(--lyric-scale, 1)); }
+.lyrics-box.side .lyric { font-size: calc(18px * var(--lyric-scale, 1)); }
+.lyrics-box .lyric.plain { font-size: calc(clamp(18px, 2vw, 26px) * var(--lyric-scale, 1)); }
+
+/* ---------- motion: the in-app switch mirrors prefers-reduced-motion ---------- */
+[data-motion="reduce"] *, [data-motion="reduce"] *::before, [data-motion="reduce"] *::after {
+  transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+[data-motion="reduce"] :is(.btn-primary:hover, .btn-primary:active, .card:hover, .card:focus-visible, .card:active, .blend-tile:hover, .side-opt[aria-pressed="true"],
+  .btn-ghost:active, .chip:active, .ctl:active, .swatch:active) { transform: none !important; }
+
+/* ---------- grades (js/grades.js): a notched ID tag that gets louder with the grade ---------- */
+.grade { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 20px; padding: 0 5px; border: 1.5px solid var(--rule-2); color: var(--ink-3);
+  font: 700 11.5px/1 var(--font-tech); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%); }
+.grade.g2 { color: var(--ink-2); border-color: var(--ink-3); }
+.grade.g3 { color: var(--ink); border-color: var(--ink); }
+.grade.g4 { color: var(--kakugan-ink); border-color: var(--kakugan); }
+.grade.g5 { color: var(--on-kakugan); background: var(--kakugan-btn); border-color: var(--kakugan-btn); }
+.grade.g6 { color: var(--on-kakugan); background: var(--kakugan); border-color: var(--kakugan); box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--ink) 35%, transparent); }
+.grade.big { min-width: 40px; height: 30px; padding: 0 8px; font-size: 16px; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%); }
+.grade.in-menu { min-width: 34px; margin-right: 2px; }
+.grade-cell { display: inline-flex; align-items: center; min-height: 32px; padding: 0 6px 0 0; background: none; border: 0; cursor: pointer; }
+.grade-cell .grade { transition: transform var(--dur-cut) var(--ease-cut); }
+.grade-cell:active .grade { transform: scale(0.94); }
+.grade-add { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1.5px dashed var(--rule-2); color: var(--ink-3); font-size: 10px; }
+.row .grade-add { opacity: 0; transition: opacity var(--dur-cut) linear; }
+.row:hover .grade-add, .row:focus-within .grade-add { opacity: 1; }
+.grade-ctl { width: auto !important; min-width: 44px; padding: 0 6px; }
+.grade-ctl .grade-add { opacity: 0.85; }
+.grade-ctl:hover .grade-add { opacity: 1; color: var(--ink); border-color: var(--ink-3); }
+.grade-filter { margin: 0 0 8px; }
+.grade-filter .chip { display: inline-flex; align-items: center; gap: 6px; }
+.grade-filter .chip[aria-checked="true"] { border-color: var(--kakugan); background: var(--kakugan-deep); color: var(--ink); }
+.grade-sec { margin-top: 26px; }
+.grade-h { display: flex; align-items: center; gap: 12px; }
+.grade-h small { font: 500 14px/1 var(--font-sans); letter-spacing: 0; text-transform: none; }
+.grade-ctl:disabled { opacity: 0.35; cursor: default; }
+
+/* ---------- motion: cuts that glide. Wipes keep the manga-panel identity; each is paired with a fade and a few px
+   of travel, exits are animated too, and pages / theme switches use View Transitions (js: views.route, core.setSide). ---------- */
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
+#view { view-transition-name: page; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation-duration: 280ms; animation-timing-function: var(--ease-out); }
+::view-transition-old(page) { animation: vt-out 150ms ease both; }
+::view-transition-new(page) { animation: vt-in 280ms var(--ease-out) both; }
+@keyframes vt-out { to { opacity: 0; transform: translateX(-10px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateX(16px); clip-path: inset(0 55% 0 0); } }
+/* theme switch: the new side opens as a circle from the button that was pressed */
+html.vt-theme #view { view-transition-name: none; }
+html.vt-theme::view-transition-new(root) { animation: theme-reveal 520ms var(--ease-drawer); }
+@keyframes theme-reveal { from { clip-path: circle(0 at var(--vt-x) var(--vt-y)); } to { clip-path: circle(var(--vt-r) at var(--vt-x) var(--vt-y)); } }
+
+.ctx { animation: ctx-in 170ms var(--ease-out); }
+@keyframes ctx-in { from { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+.ctx.leaving { opacity: 0; transform: scale(0.98); transition: opacity 110ms ease, transform 110ms ease; pointer-events: none; }
+.modal-wrap { animation: fade-in 180ms ease-out; }
+.modal { animation: modal-glide 260ms var(--ease-out); }
+@keyframes modal-glide { from { opacity: 0; transform: translateY(10px) scale(0.985); clip-path: inset(0 40% 0 0); } }
+@keyframes fade-in { from { opacity: 0; } }
+.modal-wrap.closing { transition: opacity 150ms ease; }
+.modal-wrap.closing .modal { transform: translateY(6px) scale(0.985); transition: transform 150ms ease; }
+.toast { animation: toast-glide 280ms var(--ease-out); transition: opacity 170ms ease, transform 170ms ease; }
+@keyframes toast-glide { from { opacity: 0; transform: translate(-50%, 10px); clip-path: inset(0 45% 0 0); } }
+.toast.leaving { opacity: 0; transform: translate(-50%, 6px); }
+/* Now Playing rises like a drawer, its content follows a beat later */
+.np { transition: clip-path 340ms var(--ease-drawer), visibility 0s linear 340ms; }
+.np.open { transition: clip-path 400ms var(--ease-drawer), visibility 0s; }
+.np.open > :not(.np-bg) { animation: np-rise 460ms var(--ease-out) both; }
+.np.open > :nth-child(3) { animation-delay: 40ms; }
+@keyframes np-rise { from { opacity: 0; transform: translateY(14px); } }
+/* synced lyrics: the active line settles to full size, the rest sit slightly back */
+.lyrics-box.synced .lyric { transform-origin: left center; transform: scale(0.965);
+  transition: opacity 280ms ease, transform 420ms var(--ease-out), color 200ms linear; }
+.lyrics-box.synced .lyric.active { transform: none; }
+/* press feedback everywhere a finger lands */
+:is(.btn-primary, .btn-ghost, .chip, .ctl, .side-opt, .swatch):active { transition-duration: 90ms; }
+@media (prefers-reduced-motion: reduce) {
+  #view { view-transition-name: none; }
+  .np.open > :not(.np-bg), .ctx, .modal, .modal-wrap, .toast { animation: none; }
+  .lyrics-box.synced .lyric { transform: none; }
+}
+[data-motion="reduce"] #view { view-transition-name: none; }
+[data-motion="reduce"] .lyrics-box.synced .lyric { transform: none; }
+/* Now Playing mood when the track has no cover: follow the theme / accent instead of fixed crimson */
+:is([data-side="ccg"], [data-accent]) { --dyn-1: color-mix(in oklab, var(--kakugan) 42%, #000); }
+/* Now Playing on phones: seven controls (with Nota) must fit 327 px */
+@media (max-width: 480px) {
+  .controls-lg { gap: 2px; justify-content: space-between; }
+  .controls-lg .ctl:not(.play) { width: 40px; min-width: 40px; }
+  .controls-lg .ctl.play { margin: 0 2px; }
+  .controls-lg .grade-ctl { padding: 0; }
+  .controls-lg .grade-ctl .grade-add { padding: 0 4px; }
+}
+
+/* ---------------------------------------------------------------- nav: line icons (replaced the kanji glyphs) */
+.nav a .ni { width: 24px; height: 24px; transition: color var(--dur-cut), transform 160ms var(--ease-out); }
+.nav a.active .ni, .tabbar a.active .ni { color: var(--kakugan); }
+.nav a.active::after, .tabbar a.active::after { content: none; }
+.nav a:active .ni, .tabbar a:active .ni { transform: scale(0.92); }
+.tabbar a .ni { width: 22px; height: 22px; }
+.tabbar a.active::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; background: var(--kakugan); }
+
+/* dock: Fila / Letras ao lado show when their panel is open */
+.dock .controls .ctl[aria-pressed="true"] { color: var(--kakugan); }
+.panel-h [data-panel-title] { font-size: 14px; font-weight: 700; color: var(--ink); }
+.link-btn { padding: 0; color: var(--kakugan-ink, var(--kakugan)); text-decoration: underline; text-underline-offset: 3px; font: inherit; }
+.link-btn:hover { color: var(--ink); }
+/* ---------- Ajustes > Discord (js/discord.js): status line, app id field, setup steps ---------- */
+.discord-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink-2); font-size: 13px; }
+.discord-status i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ink-3); }
+.discord-status[data-state="on"] { color: var(--ok); }
+.discord-status[data-state="on"] i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.discord-status[data-state="bad"] { color: var(--kakugan-ink); }
+.discord-status[data-state="bad"] i { background: var(--kakugan); }
+.discord-id { gap: 8px; margin-top: 4px; }
+.discord-id .field-h { margin: 0; }
+.discord-id-row { display: flex; gap: 8px; }
+.discord-id-row input { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.discord-help ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; }
+.discord-help p { margin: 0; }
+/* ---------- A-B loop: the repeated stretch on every seek bar, its A / B markers, and the loop button ---------- */
+.ab-range, .ab-mark { display: none; }
+.seek.ab-has-a .ab-mark[data-ab="a"], .seek.ab-has-b .ab-mark[data-ab="b"] { display: block; }
+.seek.ab-has-a.ab-has-b .ab-range { display: block; }
+/* the stretch: a crimson wash behind the zipper while it loops, a quiet hatch while the loop is off */
+.ab-range { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: calc(var(--ab-a, 0) * 100%); width: calc((var(--ab-b, 0) - var(--ab-a, 0)) * 100%);
+  background: color-mix(in srgb, var(--kakugan) 16%, transparent); pointer-events: none; }
+.seek:not(.ab-on) .ab-range { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 14%, transparent) 0 2px, transparent 2px 6px); }
+/* a marker: a 2 px line through the bar with a lettered tab on top; the 20 px column around it is the grab area */
+.ab-mark { position: absolute; z-index: 3; top: -12px; bottom: 0; left: calc(var(--ab-a, 0) * 100%); width: 20px; margin-left: -10px;
+  cursor: ew-resize; touch-action: none; outline: none; }
+.ab-mark[data-ab="b"] { left: calc(var(--ab-b, 0) * 100%); }
+.ab-mark::before { content: ""; position: absolute; left: 9px; top: 12px; bottom: 0; width: 2px; background: var(--kakugan); }
+.seek:not(.ab-on) .ab-mark::before { background: var(--ink-3); }
+.ab-mark b { position: absolute; top: 0; left: 4px; width: 12px; height: 12px; display: grid; place-items: center;
+  font: 700 11px/1 var(--font-tech); color: var(--on-kakugan); background: var(--kakugan);
+  transition: transform var(--dur-cut) var(--ease-out); }
+.seek:not(.ab-on) .ab-mark b { background: var(--ink-3); color: var(--page); }
+.ab-mark:hover b, .ab-mark.grab b, .ab-mark:focus-visible b { transform: scale(1.25); }
+.ab-mark:focus-visible b { box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--kakugan); }
+/* the time while hovering or dragging a marker */
+.ab-mark::after { content: attr(data-t); position: absolute; bottom: calc(100% + 4px); left: 50%; translate: -50% 4px; padding: 2px 6px;
+  font: 600 11px/1.3 var(--font-tech); letter-spacing: 0.08em; white-space: nowrap; color: var(--ink); background: var(--sheet-2);
+  border: 1px solid var(--rule-2); opacity: 0; pointer-events: none; transition: opacity 120ms ease, translate 170ms var(--ease-out); }
+.ab-mark:hover::after, .ab-mark.grab::after, .ab-mark:focus-visible::after { opacity: 1; translate: -50% 0; }
+.seek.ab-drag { cursor: ew-resize; }
+/* the small dock bar: the tab stays inside the bar (the play button sits right above it) */
+.seek:not(.seek-lg) .ab-mark { top: -2px; }
+.seek:not(.seek-lg) .ab-mark::before { top: 2px; }
+.seek:not(.seek-lg) .ab-mark b { width: 11px; height: 11px; left: 4.5px; }
+/* the button: crimson with a bar under it while looping (like Shuffle), a small square when a stretch is marked but off */
+.ctl.ab-ctl.on { color: var(--kakugan-ink); }
+.ctl.ab-ctl.on::after { content: ""; position: absolute; bottom: 3px; left: calc(50% - 4px); width: 8px; height: 2px; background: currentColor; }
+.ctl.ab-ctl.set::after { content: ""; position: absolute; bottom: 4px; left: calc(50% - 1.5px); width: 3px; height: 3px; background: var(--ink-3); }
+/* the typed-times dialog */
+.ab-song { margin: 4px 0 16px; }
+.ab-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ab-in { display: flex; gap: 6px; }
+.ab-fields .field { min-width: 0; }
+.ab-in input { width: 0; flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.ab-in .btn-ghost { flex: none; }
+.ab-in input[aria-invalid="true"] { border-color: var(--kakugan); }
+.ab-err { min-height: 20px; margin: 8px 0 4px; color: var(--kakugan-ink); font-size: 13px; }
+.ab-err:empty { visibility: hidden; }
+@media (max-width: 480px) { .ab-fields { grid-template-columns: 1fr; } }
+/* Now Playing on narrow phones: eight controls now (loop added), so the small ones give up a few px */
+@media (max-width: 400px) {
+  .controls-lg { gap: 0; }
+  .controls-lg .ctl:not(.play) { width: 35px; min-width: 35px; }
+}
+@media (prefers-reduced-motion: reduce) { .ab-mark b, .ab-mark::after { transition: none; } }
+
+/* Ajustes → Diagnóstico do YouTube (PC) */
+.ytdiag-rows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 10px 0 12px; font-size: 13px; }
+.ytdiag-rows dt { color: var(--ink-3); }
+.ytdiag-rows dd { margin: 0; overflow-wrap: anywhere; }
+.ytdiag-test { border-top: 1px solid var(--rule); padding-top: 8px; margin-bottom: 10px; }
+.ytdiag-test p { margin: 6px 0; overflow-wrap: anywhere; }
+.ytdiag-ok { color: var(--ok); }
+.ytdiag-warn { color: var(--warn); }
+.ytdiag-bad { color: var(--kakugan-ink); }
+@media (max-width: 560px) { .ytdiag-rows { grid-template-columns: 1fr; gap: 2px; } .ytdiag-rows dd { margin-bottom: 6px; } }

@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (typecheck + image)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/api/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test --if-present
+      - name: Docker image builds
+        run: docker build -t rizetune-server:ci .
+
+  selfhost:
+    name: Self-hosting config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker-compose.yml is valid with .env.example
+        run: cp .env.example .env && docker compose config --quiet
+      - name: Caddyfile is valid
+        run: |
+          docker run --rm -e SITE_ADDRESS=:80 -e RELEASES_URL=https://example.com \
+            -v "$PWD/infra/caddy:/etc/caddy/conf:ro" caddy:2-alpine \
+            caddy validate --config /etc/caddy/conf/Caddyfile --adapter caddyfile
+      - name: Shell scripts parse
+        run: bash -n install.sh infra/backup-postgres.sh
+
+  web:
+    name: Web (syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: node --check
+        run: for f in apps/web/js/*.js apps/web/local/*.js; do echo "$f"; node --check "$f"; done
+      - name: Unit tests (web, Local edition, desktop helpers)
+        run: node --test infra/tests
+      - name: Local edition page can be generated
+        run: python3 infra/build-local-web.py "$RUNNER_TEMP/local"
+
+  desktop:
+    name: Desktop (cargo check)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: cargo check (RizeTune)
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --locked
+      - name: cargo check (RizeTune Local)
+        working-directory: apps/desktop/src-tauri
+        env:
+          RM_LOCAL: "1"
+        run: cargo check --locked
+
+  android:
+    name: Android (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [mobile, mobile-local]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

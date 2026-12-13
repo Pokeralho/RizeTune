@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-diag"
+description = "Enables the yt_diag command without any pre-configured scope."
+commands.allow = ["yt_diag"]
+
+[[permission]]
+identifier = "deny-yt-diag"
+description = "Denies the yt_diag command without any pre-configured scope."
+commands.deny = ["yt_diag"]

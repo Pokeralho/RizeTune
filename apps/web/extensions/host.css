@@ -1,0 +1,51 @@
+/* Extensions host UI (loaded by js/extensions.js). Tokens: packages/design-tokens/tokens.css. Rules: docs/DESIGN.md. */
+.ext-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+
+/* Now Playing: the visualizer takes the place of the cover art, inside the same frame (border + hard shadow) */
+.ext-viz { position: absolute; inset: 0; z-index: 1; display: none; background: var(--page); }
+.cover-lg.ext-on .ext-viz { display: block; }
+.ext-pick { position: absolute; left: 8px; top: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; max-width: calc(100% - 16px);
+  padding: 0 10px 0 8px; background: color-mix(in srgb, var(--page) 82%, transparent); border: 1px solid var(--rule-2); color: var(--ink);
+  font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0; transition: opacity var(--dur-cut) var(--ease-cut), border-color var(--dur-cut); }
+.ext-pick svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ext-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-lg:hover .ext-pick, .ext-pick:focus-visible { opacity: 1; }
+.ext-pick:hover { border-color: var(--ink); }
+.ext-pick:focus-visible { outline: 2px solid var(--kakugan); outline-offset: 2px; }
+@media (hover: none) { .ext-pick { opacity: 1; } }
+
+/* Panels: a drawer at the right edge, above Now Playing */
+.ext-drawer { position: fixed; z-index: 65; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); display: grid; grid-template-rows: auto 1fr;
+  background: var(--sheet); color: var(--ink); border-left: var(--border-panel) solid var(--ink); box-shadow: -8px 0 0 var(--shadow);
+  animation: ext-in var(--dur-wipe) var(--ease-cut); }
+@keyframes ext-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+.ext-drawer-h { display: flex; align-items: center; gap: 12px; padding: max(12px, env(safe-area-inset-top)) 12px 12px 16px; border-bottom: 1.5px solid var(--rule); }
+.ext-drawer-h .meta { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.ext-drawer-h .meta span { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+.ext-drawer-h b { font: 700 22px/1 var(--font-display); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-drawer-h .ctl { border: 1px solid var(--rule); }
+.ext-drawer-body { overflow-y: auto; min-height: 0; }
+.ext-drawer-body .ext-frame { height: 100%; }
+
+/* Ajustes → Extensões */
+[data-ext-settings] { margin-top: 12px; }
+.ext-list { display: grid; }
+.ext-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.ext-row:last-child { border-bottom: 0; }
+.ext-row .meta { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ext-row .t1 { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-row .t2, .ext-row .t3 { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-row .t3 { color: var(--ink-2); }
+.ext-row.off .t1, .ext-row.off .ext-ic { color: var(--ink-3); }
+.ext-ic { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border: 1.5px solid var(--rule-2); color: var(--kakugan-ink); }
+.ext-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ext-tag { display: inline-block; margin-left: 4px; padding: 0 4px; border: 1px solid var(--rule-2); color: var(--ink-3); font-size: 10px; font-style: normal; letter-spacing: 0.12em; text-transform: uppercase; vertical-align: 2px; }
+.ext-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.ext-acts .ctl { width: 36px; height: 36px; border: 1px solid var(--rule); }
+.ext-access { display: grid; gap: 8px; padding: 12px 16px; border-left: 2px solid var(--kakugan); background: var(--sheet-2); }
+.ext-access > p { color: var(--ink-3); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+.ext-access ul, .ext-errs { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.ext-access ul.no li::marker { content: "× "; color: var(--ink-3); }
+.ext-access .check { color: var(--ink); }
+@media (max-width: 560px) { .ext-row .t2 { white-space: normal; } }
+@media (prefers-reduced-motion: reduce) { .ext-drawer { animation: none; } }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-audio"
+description = "Enables the yt_audio command without any pre-configured scope."
+commands.allow = ["yt_audio"]
+
+[[permission]]
+identifier = "deny-yt-audio"
+description = "Denies the yt_audio command without any pre-configured scope."
+commands.deny = ["yt_audio"]

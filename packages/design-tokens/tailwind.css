@@ -1,0 +1,37 @@
+/* Tailwind CSS v4 theme for RizeTune — "20区 · Ink & Kakugan" (desktop Tauri / future web build).
+   Values mirror tokens.css. The colours point at the live CSS variables so <html data-side="human"> flips them too. */
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-rt-page: var(--page);
+  --color-rt-sheet: var(--sheet);
+  --color-rt-sheet-2: var(--sheet-2);
+  --color-rt-ink: var(--ink);
+  --color-rt-ink-2: var(--ink-2);
+  --color-rt-ink-3: var(--ink-3);
+  --color-rt-rule: var(--rule);
+  --color-rt-rule-2: var(--rule-2);
+  --color-rt-kakugan: var(--kakugan);
+  --color-rt-kakugan-ink: var(--kakugan-ink);
+  --color-rt-kakugan-btn: var(--kakugan-btn);
+  --color-rt-kakugan-deep: var(--kakugan-deep);
+  --color-rt-on-kakugan: var(--on-kakugan);
+  --color-rt-ok: var(--ok);
+  --color-rt-warn: var(--warn);
+
+  --font-display: "Rajdhani", system-ui, sans-serif;
+  --font-tech: "Rajdhani", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-kanji: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "MS Mincho", serif;
+
+  /* radius 0 everywhere; only the iris and avatars are round */
+  --radius-none: 0;
+  --radius-iris: 9999px;
+
+  /* hard offset shadows only (no blur) */
+  --shadow-panel: 4px 4px 0 var(--kakugan);
+  --shadow-panel-deep: 8px 8px 0 var(--kakugan-deep);
+
+  --ease-cut: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

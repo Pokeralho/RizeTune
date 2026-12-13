@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-login-open"
+description = "Enables the yt_login_open command without any pre-configured scope."
+commands.allow = ["yt_login_open"]
+
+[[permission]]
+identifier = "deny-yt-login-open"
+description = "Denies the yt_login_open command without any pre-configured scope."
+commands.deny = ["yt_login_open"]

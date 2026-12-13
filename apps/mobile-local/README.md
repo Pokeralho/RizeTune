@@ -1,0 +1,35 @@
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+# RizeTune Local edition (Android)
+
+A fork of the Android app (`apps/mobile`) **with no server and no login**: the library is the music already on the phone (MediaStore).
+It shows up on the phone as **RizeTune** and installs side by side with the server app (`applicationId = com.rizetune.local`).
+
+- `data/Api.kt` keeps the interface the UI uses, but answers everything locally: catalogue from MediaStore; likes, playlists and
+  history as JSON in the app's private storage; Smart Radio, Smart Shuffle and Rize Recap computed on the device.
+- Lyrics: LRCLIB straight from the phone (optional, can be turned off in Ajustes) with a local cache.
+- **Frequência** (search) looks in the library and on the internet straight from the phone: Deezer catalogue (metadata and covers) plus
+  YouTube Music audio through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). Play listens right away
+  without saving; download saves to `Music/RizeTune` (clean metadata is kept in the app's `downloads.json`, because YouTube files have no tags).
+- WhatsApp audio (voice notes and received audio) is hidden; this can be turned off in Ajustes.
+- Auto-update: reads only `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (a static file on GitHub Releases).
+- Removed compared to the server app: login, chat, Jam, Connect, Blends, Spotify/YouTube import and file upload.
+- L gesture: likes or unlikes the song that is playing (in the server app it sends to the chat).
+- Backup and restore of likes, playlists and history as JSON (Ajustes).
+- Search radio: playing a song from Frequência continues with similar songs (that song's YouTube "Mix", resolved on the phone; offline it
+  falls back to the library's Smart Radio). YouTube playlists get their own search section and play right away.
+- Same look and sound layer as the server app: beat synced to what leaves the speaker (`SyncedSink` + `Spectrum`), Kagune / Espectro /
+  Vinil / Warp visualizers, themed lyrics, line-by-line fill for wrapped verses, "• • •" in instrumentals with a LIVE button, landscape mode,
+  mini player with swipe/flick and visualizer shortcuts. Visual language "20区 · Ink & Kakugan" ([docs/DESIGN.md](../../docs/DESIGN.md)):
+  Ghoul and Human sides (Ajustes), uppercase Rajdhani for titles and labels, Inter for text.
+
+The app's interface is in Brazilian Portuguese.
+
+## Build
+
+```powershell
+cd apps/mobile-local; $env:JAVA_HOME="<path to JDK 17>"; ./gradlew.bat :app:assembleRelease
+```
+
+APK: `app/build/outputs/apk/release/app-release.apk`. Without the `RIZETUNE_KEYSTORE*` variables (see `app/build.gradle.kts`) the build
+uses the debug key. Published versions are built by GitHub Actions (`.github/workflows/release.yml`) as `rizetune-local.apk`.

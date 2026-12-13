@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RizeTune">
+  <!-- RizeTune: equalizer bars drawing a kakugan, the pupil cut out of the middle -->
+  <defs><linearGradient id="rt" gradientUnits="userSpaceOnUse" x1="0" y1="106" x2="0" y2="406"><stop offset="0" stop-color="#ff2a44"/><stop offset="1" stop-color="#9e0c20"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#0b0a0a"/>
+  <g stroke="url(#rt)" stroke-width="26" stroke-linecap="round"><line x1="56" y1="230.5" x2="56" y2="281.5"/><line x1="106" y1="181.7" x2="106" y2="330.3"/><line x1="156" y1="146.9" x2="156" y2="365.1"/><line x1="206" y1="126" x2="206" y2="211.8"/><line x1="206" y1="300.2" x2="206" y2="386"/><line x1="256" y1="119" x2="256" y2="181"/><line x1="256" y1="331" x2="256" y2="393"/><line x1="306" y1="126" x2="306" y2="211.8"/><line x1="306" y1="300.2" x2="306" y2="386"/><line x1="356" y1="146.9" x2="356" y2="365.1"/><line x1="406" y1="181.7" x2="406" y2="330.3"/><line x1="456" y1="230.5" x2="456" y2="281.5"/></g>
+</svg>

@@ -1,0 +1,35 @@
+node_modules/
+dev-data/
+target/
+.env
+.env.*
+!.env.example
+build/
+.gradle/
+.kotlin/
+local.properties
+dist/
+dist-local/
+graphify-out/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.key
+*.log
+apps/web/downloads/
+.claude/
+
+# self-hosting data (docker-compose.yml defaults)
+/data/
+/music/
+docker-compose.override.yml
+
+# never publish credentials or sessions
+*.pem
+*.p12
+*.pfx
+cookies*.txt
+
+# synthetic test songs made while testing the web UI
+apps/web/_t/

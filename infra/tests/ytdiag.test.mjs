@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { diagText, verdict } from '../../apps/web/js/ytdiag.js';
+
+const BOT = 'Sign in to confirm you’re not a bot';
+test('diagnóstico do YouTube: uma frase que diz o que fazer', () => {
+  assert.equal(verdict({ ytdlp: null })[1], 'bad');
+  assert.match(verdict({ ytdlp: '2026.12.06', engine: 'none', tries: [] })[0], /motor JavaScript/);
+  assert.match(verdict({ ytdlp: '1', engine: 'quickjs', tries: [1, 2, 3].map((n) => ({ n, ok: false, error: BOT })) })[0], /VPN/);
+  assert.deepEqual(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }] }), ['O YouTube está funcionando neste PC.', 'ok']);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: false, error: BOT }, { n: 2, ok: true }] })[0], /forma de acesso 2/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /bloqueou/);
+});
+test('diagnóstico copiado tem tudo para pedir ajuda', () => {
+  const t = diagText({ ytdlp: '2026.12.06', engine: 'quickjs', quickjs: true, node: null, deno: null, lastError: BOT, lastErrorAgo: 120,
+    tries: [{ n: 1, clients: 'padrão', ok: false, error: BOT, ms: 2100 }] });
+  assert.match(t, /yt-dlp: 2026\.12\.06/);
+  assert.match(t, /QuickJS: sim/);
+  assert.match(t, /há 2 min/);
+  assert.match(t, /Teste 1 \(padrão\): falhou/);
+});
+test('bloqueio sugere entrar com a conta do YouTube; com conta, sugere a rede', () => {
+  const all = [1, 2, 3].map((n) => ({ n, ok: false, error: BOT }));
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: false })[0], /Entre com sua conta/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: true })[0], /mesmo com sua conta/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /Entrar com sua conta/);
+  assert.match(diagText({ ytdlp: '1', engine: 'node', loggedIn: true, tries: [] }), /Conta do YouTube: conectada/);
+});

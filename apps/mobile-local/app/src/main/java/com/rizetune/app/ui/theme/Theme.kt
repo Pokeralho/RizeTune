@@ -1,0 +1,220 @@
+package com.rizetune.app.ui.theme
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.rizetune.app.App
+import com.rizetune.app.R
+
+/** One side of the page (docs/DESIGN.md "20区 · Ink & Kakugan" §2). */
+class Side(
+    val page: Color, val sheet: Color, val sheet2: Color, val ink: Color, val ink2: Color, val ink3: Color,
+    val rule: Color, val kakugan: Color, val kakuganDeep: Color, val ok: Color, val warn: Color,
+)
+val GHOUL = Side(Color(0xFF0B0A0A), Color(0xFF131111), Color(0xFF1C1919), Color(0xFFECE4D8), Color(0xFFA69E93), Color(0xFF6F6861),
+    Color(0x24ECE4D8), Color(0xFFE0142F), Color(0xFF5C0915), Color(0xFF7FD18B), Color(0xFFE0A43A))
+val HUMAN = Side(Color(0xFFEBE3D6), Color(0xFFE1D8C9), Color(0xFFD6CCBB), Color(0xFF0B0A0A), Color(0xFF4A4540), Color(0xFF7D766D),
+    Color(0x290B0A0A), Color(0xFFC20E27), Color(0xFFF3C9CD), Color(0xFF2F7A3B), Color(0xFF9A6512))
+
+/** Bone: text drawn on crimson, in both sides. */
+val Bone = Color(0xFFECE4D8)
+
+/** Shared token names; the values follow the side picked in Ajustes ("Lado: Ghoul / Humano"). */
+abstract class Palette {
+    protected abstract val s: Side
+    val Void get() = s.page
+    val Surface get() = s.sheet
+    val Elevated get() = s.sheet2
+    /** Opaque: no glass, no blur in this system. */
+    val Glass get() = s.sheet
+    /** Panel border: ink at 22 % (drawn 1.5 dp). */
+    val Border get() = s.ink.copy(alpha = 0.22f)
+    /** Hairlines / row separators. */
+    val Rule get() = s.rule
+    val BorderFocus get() = s.kakugan
+    val Text get() = s.ink
+    val TextSecondary get() = s.ink2
+    val TextMuted get() = s.ink3
+    /** The only accent: kakugan crimson. */
+    val Kakugan get() = s.kakugan
+    val KakuganDeep get() = s.kakuganDeep
+    val Accent get() = s.kakugan
+    val AccentHi get() = s.kakugan
+    val AccentLo get() = s.kakuganDeep
+    /** Kept for call sites that used a second hue: there is none any more, it is the same crimson. */
+    val Accent2 get() = s.kakugan
+    val OnAccent get() = Bone
+    val Ok get() = s.ok
+    val Warn get() = s.warn
+    val Error get() = s.kakugan
+    /** No gradients in this system: a solid crimson brush for the old gradient call sites. */
+    val AccentGradient: Brush get() = SolidColor(s.kakugan)
+}
+
+object Rize : Palette() {
+    private val prefs get() = App.instance.getSharedPreferences("settings", 0)
+    /** Ajustes → Lado. Stored as `rt_side` ("ghoul" | "human"). */
+    var human by mutableStateOf(runCatching { prefs.getString("rt_side", "ghoul") == "human" }.getOrDefault(false))
+        private set
+    fun setSide(human: Boolean) { this.human = human; prefs.edit().putString("rt_side", if (human) "human" else "ghoul").apply() }
+    /** Now Playing and the visualizer wear the mask: while one is open the whole app renders on the ink side. */
+    var masked by mutableIntStateOf(0)
+    val isHuman get() = human && masked == 0
+    override val s: Side get() = if (isHuman) HUMAN else GHOUL
+    /** Old builds let the user pick an accent colour; there is a single accent now. */
+    @Suppress("UNUSED_PARAMETER") fun applyAccent(hex: String) {}
+}
+
+/** Always the ink side: the dock and Now Playing never change (the mask). */
+object Ink : Palette() { override val s: Side get() = GHOUL }
+
+// ---------------------------------------------------------------- type (bundled OFL fonts — nothing loaded at runtime)
+/** Chapter titles, labels, timecodes (uppercase, tracked). */
+val Rajdhani = FontFamily(
+    Font(R.font.rajdhani_medium, FontWeight.Medium),
+    Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
+    Font(R.font.rajdhani_bold, FontWeight.Bold),
+)
+/** Body, lists, lyrics. */
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
+/** Kanji ornaments: the system Mincho/serif (decorative only). */
+val Mincho = FontFamily.Serif
+
+object Type {
+    // getters: the colours follow the side, so the styles are rebuilt on read
+    val display get() = TextStyle(fontFamily = Rajdhani, letterSpacing = (-0.01).em, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 0.95.em, color = Rize.Text,
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both))
+    val h2 get() = TextStyle(fontFamily = Rajdhani, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = 0.02.em, color = Rize.Text, platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+    val body get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, color = Rize.Text)
+    val title get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Rize.Text)
+    val sub get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 13.sp, color = Rize.TextSecondary)
+    /** Rajdhani SemiBold, +0.12em, tabular figures so timecodes don't jitter. */
+    val tech get() = TextStyle(fontFamily = Rajdhani, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.12.em, fontFeatureSettings = "tnum", color = Rize.TextSecondary)
+    val lyric get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp)
+}
+
+/** Primary buttons: one clipped corner, like a CCG ID tag. */
+val Notch = CutCornerShape(topEnd = 8.dp)
+
+/** Motion tokens: cut-like (docs/DESIGN.md §5) */
+object RizeMotion {
+    fun <T> snappy() = spring<T>(dampingRatio = 1f, stiffness = 900f)
+    fun <T> sheet() = spring<T>(dampingRatio = 0.95f, stiffness = 500f)
+    fun <T> vinyl() = spring<T>(dampingRatio = 0.9f, stiffness = 400f)
+    fun <T> lyric() = spring<T>(dampingRatio = 0.9f, stiffness = 260f)
+    val NoBounce = Spring.DampingRatioNoBouncy
+}
+
+@Composable
+fun RizeTheme(content: @Composable () -> Unit) {
+    val human = Rize.isHuman
+    val base = if (human) lightColorScheme() else darkColorScheme()
+    val scheme = base.copy(
+        primary = Rize.Kakugan, onPrimary = Rize.OnAccent, primaryContainer = Rize.KakuganDeep, onPrimaryContainer = Rize.Text,
+        secondary = Rize.Kakugan, onSecondary = Rize.OnAccent, tertiary = Rize.Kakugan, onTertiary = Rize.OnAccent,
+        background = Rize.Void, onBackground = Rize.Text,
+        surface = Rize.Surface, onSurface = Rize.Text, surfaceVariant = Rize.Elevated, onSurfaceVariant = Rize.TextSecondary,
+        surfaceContainer = Rize.Elevated, surfaceContainerHigh = Rize.Elevated, surfaceContainerHighest = Rize.Elevated, surfaceContainerLow = Rize.Surface,
+        surfaceContainerLowest = Rize.Void, outline = Rize.Border, outlineVariant = Rize.Rule, error = Rize.Kakugan, onError = Rize.OnAccent,
+    )
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = human; isAppearanceLightNavigationBars = human }
+        }
+    }
+    MaterialTheme(
+        colorScheme = scheme,
+        typography = Typography(bodyLarge = Type.body, bodyMedium = Type.body, labelLarge = Type.title, titleMedium = Type.title),
+        shapes = androidx.compose.material3.Shapes(
+            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), small = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+            medium = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), large = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)),
+        content = content,
+    )
+}
+
+/** The RizeTune mark: a small vertical crimson bar (3 × 12 dp at the default size 8.dp), echoing the logo's centre bar. */
+@Composable
+fun Mark(color: Color = Rize.Kakugan, size: Dp = 8.dp, modifier: Modifier = Modifier) =
+    Box(modifier.width(size * 0.375f).height(size * 1.5f).background(color))
+
+/** Stroke icons built from the same SVG paths the web app uses. */
+object Ico {
+    private fun icon(name: String, vararg paths: String, fill: Set<Int> = emptySet()) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        paths.forEachIndexed { i, d ->
+            val nodes = PathParser().parsePathString(d).toNodes()
+            if (i in fill) addPath(nodes, fill = SolidColor(Color.Black))
+            else addPath(nodes, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }
+    }.build()
+    val Play = icon("play", "M8 5v14l11-7z", fill = setOf(0))
+    val Pause = icon("pause", "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z", fill = setOf(0))
+    val Next = icon("next", "M18 5v14", "M5 5l10 7-10 7z", fill = setOf(1))
+    val Prev = icon("prev", "M6 5v14", "M19 5 9 12l10 7z", fill = setOf(1))
+    val Shuffle = icon("shuffle", "M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M14 9.5c1-1.5 2-2.5 3.5-2.5H21M18 4l3 3-3 3M18 14l3 3-3 3")
+    val Heart = icon("heart", "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z")
+    val HeartFill = icon("heartf", "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z", fill = setOf(0))
+    val Home = icon("home", "M4 18V9l8-5 8 5v9", "M8 14a4 4 0 0 1 8 0")
+    val Search = icon("search", "M5 11a6 6 0 1 0 12 0 6 6 0 1 0-12 0", "m20 20-4.5-4.5")
+    val Library = icon("lib", "M5 4v16M10 4v16", "m15 5 4 15")
+    val Station = icon("station", "M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4", "M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0")
+    val Queue = icon("queue", "M4 6h12M4 12h12M4 18h8M18 15v6l4-3z")
+    val Eq = icon("eq", "M5 4v6M5 14v6M12 4v2M12 10v10M19 4v10M19 18v2", "M3 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M10 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0")
+    val Down = icon("down", "m6 9 6 6 6-6")
+    val Back = icon("back", "M15 6l-6 6 6 6")
+    val More = icon("more", "M4 12a1.3 1.3 0 1 0 2.6 0 1.3 1.3 0 1 0-2.6 0M10.7 12a1.3 1.3 0 1 0 2.6 0 1.3 1.3 0 1 0-2.6 0M17.4 12a1.3 1.3 0 1 0 2.6 0 1.3 1.3 0 1 0-2.6 0", fill = setOf(0))
+    val Plus = icon("plus", "M12 5v14M5 12h14")
+    val Cloud = icon("cloud", "M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.4 1.5A3.5 3.5 0 0 1 17.5 18z", "M12 11v6M9.5 14.5 12 17l2.5-2.5")
+    val Download = icon("dl", "M12 4v11M7 10l5 5 5-5M5 20h14")
+    val Chat = icon("chat", "M4 5h16v11H9l-5 4z", "M8 9.5h8M8 12.5h5")
+    val Send = icon("send", "M4 12 20 4l-4 16-4-7z", "m12 13 8-9")
+    val Mic = icon("mic", "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21")
+    val Image = icon("img", "M4 5h16v14H4z", "m4 16 5-5 4 4 2-2 5 5", "M15 9.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0")
+    val Smile = icon("smile", "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M8.5 14.5c1.8 2 5.2 2 7 0M9 9.5h.01M15 9.5h.01")
+    val Share = icon("share", "M12 4v12M7 9l5-5 5 5M5 14v6h14v-6")
+    val Once = icon("once", "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M10.5 9 12.5 7.5V16.5")
+    val Close = icon("close", "M6 6l12 12M18 6 6 18")
+    val Trash = icon("trash", "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13")
+    val Radio = Station
+    val Lyrics = icon("lyrics", "M4 6h16M4 11h10M4 16h13M4 21h7")
+    val Viz = icon("viz", "M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5")
+    val Devices = icon("devices", "M3 6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7H3z", "M1 17h18", "M19 9h2a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z")
+    val Settings = icon("set", "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
+}

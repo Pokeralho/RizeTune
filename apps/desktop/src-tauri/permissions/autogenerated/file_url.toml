@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-file-url"
+description = "Enables the file_url command without any pre-configured scope."
+commands.allow = ["file_url"]
+
+[[permission]]
+identifier = "deny-file-url"
+description = "Denies the file_url command without any pre-configured scope."
+commands.deny = ["file_url"]

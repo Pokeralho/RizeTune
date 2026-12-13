@@ -1,0 +1,124 @@
+# RizeTune: self-hosted music server.
+#   cp .env.example .env      (or run ./install.sh, which also generates secrets)
+#   docker compose up -d
+# Then open http://<this-machine>:8080. Every setting lives in .env; see docs/SELF-HOSTING.md.
+name: rizetune
+
+x-server: &server
+  # Built from this checkout by default. To use a published image instead, set RIZETUNE_IMAGE in .env
+  # (e.g. ghcr.io/pokeralho/rizetune:0.1.0) and run `docker compose pull && docker compose up -d --no-build`.
+  image: ${RIZETUNE_IMAGE:-rizetune-server:local}
+  build: ./server/api
+  restart: unless-stopped
+  depends_on:
+    init: { condition: service_completed_successfully }
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+
+x-server-env: &server-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://music:${POSTGRES_PASSWORD:-rizetune}@postgres:5432/music
+  REDIS_URL: redis://redis:6379
+  LIBRARY_DIR: /library
+  ASSETS_DIR: /assets
+  STAGING_DIR: /staging
+  JWT_SECRET: ${JWT_SECRET:-}                  # empty: generated on first boot, kept in data/assets/.jwt-secret
+  INGEST_ENABLED: ${INGEST_ENABLED:-false}     # optional "Caçar" web ingestion (yt-dlp), see docs/SELF-HOSTING.md
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  PG_POOL_MAX: ${PG_POOL_MAX:-10}
+
+services:
+  # One-shot: makes the data folders writable by the app user (uid 1000) before the server starts.
+  init:
+    image: busybox:1.37
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/assets /data/staging
+        for d in /data/assets /data/staging; do [ "$$(stat -c %u $$d)" = 1000 ] || chown -R 1000:1000 $$d; done
+        # a library folder that Docker just created (empty, owned by root) is handed to the app user too
+        if [ "$$(stat -c %u /library)" = 0 ] && [ -z "$$(ls -A /library)" ]; then chown 1000:1000 /library; fi
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ${LIBRARY_ROOT:-./music}:/library
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+      - "${HTTPS_PORT:-8443}:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      RELEASES_URL: ${RELEASES_URL:-https://github.com/Pokeralho/RizeTune/releases/latest/download}
+    # mount the directory, not the file: editors replace the file (new inode) and a file bind-mount would keep the stale one
+    command: ["caddy", "run", "--config", "/etc/caddy/conf/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ./infra/caddy:/etc/caddy/conf:ro
+      - ./apps/web:/srv/web:ro
+      - ./packages/design-tokens:/srv/tokens:ro
+      - ${DATA_DIR:-./data}/caddy/data:/data
+      - ${DATA_DIR:-./data}/caddy/config:/config
+    depends_on: [api]
+
+  api:
+    <<: *server
+    environment:
+      <<: *server-env
+      SCAN_ON_START: ${SCAN_ON_START:-true}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}        # empty: a random one is printed once in `docker compose logs api`
+      TOKEN_TTL: ${TOKEN_TTL:-30d}
+      STREAM_URL_TTL_SEC: ${STREAM_URL_TTL_SEC:-21600}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}  # optional: Spotify playlist import via the official API
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+    volumes:
+      - ${LIBRARY_ROOT:-./music}:/library        # your music (written only by uploads and Caçar)
+      - ${DATA_DIR:-./data}/assets:/assets        # covers, waveforms, lyrics, transcodes (fast disk recommended)
+      - ${DATA_DIR:-./data}/staging:/staging
+
+  # Background jobs: analysis (ReplayGain, Waveseek, BPM/energy), lyrics (LRCLIB) and, when enabled, Caçar downloads.
+  worker:
+    <<: *server
+    command: ["node", "src/worker/main.ts"]
+    healthcheck: { disable: true }
+    environment:
+      <<: *server-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    volumes:
+      - ${LIBRARY_ROOT:-./music}:/library
+      - ${DATA_DIR:-./data}/assets:/assets
+      - ${DATA_DIR:-./data}/staging:/staging
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: music
+      POSTGRES_DB: music
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rizetune}
+    volumes:
+      - ${DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U music -d music"]
+      interval: 5s
+      retries: 10
+
+  redis:  # realtime state (Jam, Connect) and pub/sub between api and worker
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - ${DATA_DIR:-./data}/redis:/data
+
+# Optional: pin the Docker network to a subnet (only needed when the host's default address pools are exhausted
+# or collide with your LAN). Put this in a docker-compose.override.yml:
+#   networks:
+#     default:
+#       ipam:
+#         config:
+#           - subnet: 172.30.0.0/24

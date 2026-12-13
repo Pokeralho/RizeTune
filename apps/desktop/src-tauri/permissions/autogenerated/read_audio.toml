@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-audio"
+description = "Enables the read_audio command without any pre-configured scope."
+commands.allow = ["read_audio"]
+
+[[permission]]
+identifier = "deny-read-audio"
+description = "Denies the read_audio command without any pre-configured scope."
+commands.deny = ["read_audio"]

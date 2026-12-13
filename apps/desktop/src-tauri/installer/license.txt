@@ -1,0 +1,41 @@
+RizeTune é software livre
+=========================
+
+Copyright © 2026 Pokeralho e colaboradores do RizeTune.
+
+Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo
+sob os termos da Licença Pública Geral GNU (GNU GPL), versão 3 ou (a seu
+critério) qualquer versão posterior, publicada pela Free Software Foundation.
+
+Ele é distribuído na esperança de ser útil, mas SEM NENHUMA GARANTIA, nem
+mesmo a garantia implícita de COMERCIALIZAÇÃO ou de ADEQUAÇÃO A UM
+PROPÓSITO ESPECÍFICO. Veja a GNU GPL para mais detalhes.
+
+Você não precisa aceitar esta licença para usar o programa: ela diz o que
+você pode fazer ao copiá-lo, modificá-lo ou redistribuí-lo.
+
+O texto completo da licença é instalado junto com o app (LICENSE.txt) e
+também está em https://www.gnu.org/licenses/gpl-3.0.html
+Código-fonte: https://github.com/Pokeralho/RizeTune
+
+
+RizeTune is free software
+=========================
+
+Copyright © 2026 Pokeralho and the RizeTune contributors.
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU GPL for more details.
+
+You do not have to accept this license to use the program: it states what
+you may do when copying, modifying or redistributing it.
+
+The full license text is installed with the app (LICENSE.txt) and is also
+at https://www.gnu.org/licenses/gpl-3.0.html
+Source code: https://github.com/Pokeralho/RizeTune

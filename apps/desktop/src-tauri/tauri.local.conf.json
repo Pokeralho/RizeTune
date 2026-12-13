@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RizeTune Local",
+  "identifier": "com.rizetune.local",
+  "build": {
+    "frontendDist": "../dist-local"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "RizeTune Local",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 300,
+        "minHeight": 100,
+        "center": true,
+        "backgroundColor": "#0b0a0a",
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "RizeTune Local — suas músicas, sem servidor",
+    "windows": {
+      "nsis": {
+        "headerImage": "installer/header-local.bmp",
+        "sidebarImage": "installer/sidebar-local.bmp"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk0MTY1RURBQzI1MTJBNzUKUldSMUtsSEMybDRXbEh5SDhKRU9ZN3ZoMm5IVEwzZzJ5eDZIcnFyZXl2RzRxTkhrT0hOQldMS3IK",
+      "endpoints": [
+        "https://github.com/Pokeralho/RizeTune/releases/latest/download/latest-local.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
+  "version": "0.1.0"
+}

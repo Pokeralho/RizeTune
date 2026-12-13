@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="rizetune-extension" content='{"id":"espectro","name":"Espectro","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Barras de frequência limpas, nas cores do tema. Picos em vermelho.","permissions":[]}'>
+<title>Espectro</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Espectro: log-spaced bars on a 4 px grid, fast attack / soft release, peak caps that hold and fall.
+const R = window.RizeTune;
+const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
+let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', dark: true };
+let W = 0, H = 0, n = 48, vals = new Float32Array(n), caps = new Float32Array(n), hold = new Float32Array(n);
+let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
+
+function fit() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const m = Math.max(16, Math.min(96, Math.floor((W - 48) / 8)));
+  if (m !== n) { n = m; vals = new Float32Array(n); caps = new Float32Array(n); hold = new Float32Array(n); }
+  wake();
+}
+function theme(t) { if (t) { T = t; document.body.style.background = T.bg; } wake(); }
+R.on('hello', () => theme(R.theme));
+R.on('theme', theme);
+R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
+R.on('state', wake);
+addEventListener('resize', fit);
+
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+function frame(now) {
+  raf = 0;
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+  const live = now - fresh < 200;
+  const b = live ? R.bands(freq, n, { min: 35, max: 16000 }) : null;
+  const slow = R.reducedMotion;
+  let energy = 0;
+  for (let i = 0; i < n; i++) {
+    // a gentle tilt: highs carry less energy than lows, lift them a little so the right side is not always empty
+    let v = b ? Math.max(0, (b[i] - 0.06) / 0.94) ** 1.25 * (0.88 + 0.24 * i / n) : 0;
+    v = Math.min(1, v);
+    const k = v > vals[i] ? (slow ? 0.25 : 0.55) : (slow ? 0.06 : 0.12);
+    vals[i] += (v - vals[i]) * Math.min(1, k * dt * 60);
+    if (vals[i] >= caps[i]) { caps[i] = vals[i]; hold[i] = 0.35; }
+    else if ((hold[i] -= dt) <= 0) caps[i] = Math.max(vals[i], caps[i] - dt * 0.7);
+    energy += vals[i] + caps[i];
+  }
+  draw();
+  if (live || energy > 0.002) raf = requestAnimationFrame(frame);
+  else last = 0;
+}
+
+function draw() {
+  g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
+  const padX = 24, top = 28, base = Math.round(H - 40), span = base - top;
+  const step = (W - padX * 2) / n, bw = Math.max(4, Math.floor(step / 4) * 4 - 4) || 2;
+  // baseline and the 100 Hz / 1 kHz / 10 kHz marks
+  g.fillStyle = R.rgba(T.fg, 0.22); g.fillRect(padX, base + 4, W - padX * 2, 1);
+  g.font = '600 10px system-ui, sans-serif'; g.textBaseline = 'top'; g.fillStyle = T.faint;
+  const lo = Math.log(35), hi = Math.log(16000);
+  for (const [hz, label] of [[100, '100'], [1000, '1K'], [10000, '10K']]) {
+    const x = padX + (Math.log(hz) - lo) / (hi - lo) * (W - padX * 2);
+    g.fillRect(Math.round(x), base + 4, 1, 4);
+    g.fillText(label, Math.round(x) + 4, base + 12);
+  }
+  g.fillText('HZ', W - padX - 14, base + 12);
+  const hot = 0.72;
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(padX + i * step + (step - bw) / 2), v = vals[i];
+    const h = Math.round(v * span);
+    if (h > 0) {
+      g.fillStyle = R.rgba(T.fg, 0.38 + 0.5 * v);
+      g.fillRect(x, base - h, bw, h);
+      if (v > hot) { g.fillStyle = T.accent; g.fillRect(x, base - h, bw, Math.round((v - hot) * span)); }
+    }
+    const c = Math.round(caps[i] * span);
+    if (c > 2) { g.fillStyle = caps[i] > hot ? T.accent : R.rgba(T.fg, 0.7); g.fillRect(x, base - c - 6, bw, 2); }
+  }
+}
+fit();
+</script>
+</body>
+</html>

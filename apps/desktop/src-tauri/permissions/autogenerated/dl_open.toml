@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-open"
+description = "Enables the dl_open command without any pre-configured scope."
+commands.allow = ["dl_open"]
+
+[[permission]]
+identifier = "deny-dl-open"
+description = "Denies the dl_open command without any pre-configured scope."
+commands.deny = ["dl_open"]

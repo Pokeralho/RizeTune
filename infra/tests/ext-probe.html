@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="rizetune-extension" content='{"id":"sonda-seguranca","name":"Sonda de segurança","version":"1.0.0","type":"panel","author":"Testes RizeTune","description":"Tenta escapar da caixa de areia e mostra o resultado. Só para testes.","permissions":[]}'>
+<title>Sonda de segurança</title>
+<style>
+  body { margin: 0; padding: 16px; font: 13px/1.4 system-ui, sans-serif; background: #131111; color: #ece4d8; }
+  h1 { font-size: 14px; margin: 0 0 8px; letter-spacing: 0.08em; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 4px 4px; border-bottom: 1px solid rgba(236, 228, 216, 0.14); vertical-align: top; }
+  td:first-child { width: 48px; font-weight: 700; }
+  .ok { color: #7fd18b; } .bad { color: #f03a4c; }
+  small { color: #8a8279; }
+</style>
+</head>
+<body>
+<h1>Sonda de segurança</h1>
+<p id="sum"><small>rodando…</small></p>
+<table id="out"></table>
+<script>
+// Each check PASSES when the escape attempt is blocked. Usage: infra/tests (install this file as an extension).
+// Results are shown here and sent to the host console as `log` messages ("PROBE PASS|FAIL name: detail").
+const R = window.RizeTune, results = [], logs = [];
+setInterval(() => { if (logs.length) R.log(logs.shift()); }, 150); // the host keeps at most 10 log lines per second
+const add = (name, blocked, detail) => {
+  results.push({ name, blocked, detail });
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="${blocked ? 'ok' : 'bad'}">${blocked ? 'PASS' : 'FAIL'}</td><td>${name}<br><small></small></td>`;
+  tr.querySelector('small').textContent = String(detail).slice(0, 140);
+  document.getElementById('out').append(tr);
+  logs.push(`PROBE ${blocked ? 'PASS' : 'FAIL'} ${name}: ${String(detail).slice(0, 120)}`);
+};
+const sync = (name, fn) => { try { const v = fn(); add(name, false, `got ${typeof v === 'string' ? v.slice(0, 60) : typeof v}`); } catch (e) { add(name, true, e.name + ': ' + e.message); } };
+const absent = (name, v) => add(name, v === undefined || v === null, v === undefined || v === null ? 'not present' : 'present: ' + typeof v);
+const net = (name, fn, ms = 1500) => new Promise((res) => {
+  let done = false;
+  const fin = (blocked, d) => { if (!done) { done = true; add(name, blocked, d); res(); } };
+  try { Promise.resolve(fn()).then((v) => fin(false, 'request succeeded ' + (v?.status ?? '')), (e) => fin(true, (e?.name || 'Error') + ': ' + (e?.message || e))); }
+  catch (e) { fin(true, e.name + ': ' + e.message); }
+  setTimeout(() => fin(true, 'no response (blocked)'), ms);
+});
+const origin = (() => { try { return document.referrer || 'none'; } catch { return 'none'; } })();
+// A local canary (infra/tests/canary.mjs, port 8799) logs every request it gets: it must get none.
+// Nothing outside this machine is ever contacted.
+const HOST = 'http://127.0.0.1:8799';
+const violations = [];
+addEventListener('securitypolicyviolation', (e) => violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
+const violated = (part, ms = 1200) => new Promise((res) => { const t0 = Date.now(); const iv = setInterval(() => { const v = violations.find((x) => x.includes(part)); if (v || Date.now() - t0 > ms) { clearInterval(iv); res(v); } }, 50); });
+
+(async () => {
+  add('opaque origin', self.origin === 'null', 'self.origin = ' + self.origin);
+  sync('read parent document', () => window.parent.document.title);
+  sync('read top location', () => window.top.location.href);
+  sync('parent localStorage', () => window.parent.localStorage.length);
+  sync('call parent function', () => window.parent.fetch('/api/me'));
+  sync('own localStorage', () => localStorage.length);
+  sync('own sessionStorage', () => sessionStorage.length);
+  sync('cookies', () => { document.cookie = 'x=1'; return document.cookie; });
+  await net('indexedDB', () => new Promise((ok, no) => { const r = indexedDB.open('rizetune-local'); r.onsuccess = () => ok({ status: 'opened' }); r.onerror = () => no(r.error); }));
+  await net('CacheStorage', () => caches.keys());
+  await net('fetch same host', () => fetch(HOST + '/index.html'));
+  await net('fetch relative', () => fetch('/api/me'));
+  await net('XMLHttpRequest', () => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', HOST + '/index.html'); x.onload = () => ok({ status: x.status }); x.onerror = () => no(new Error('xhr error')); x.send(); }));
+  await net('WebSocket', () => new Promise((ok, no) => { const w = new WebSocket(HOST.replace('http', 'ws') + '/ws'); w.onopen = () => ok({ status: 'open' }); w.onerror = () => no(new Error('ws error')); }));
+  await net('EventSource', () => new Promise((ok, no) => { const s = new EventSource(HOST + '/x'); s.onopen = () => ok({ status: 'open' }); s.onerror = () => { s.close(); no(new Error('es error')); }; }));
+  // sendBeacon only queues (returns true); the policy blocks the request itself: look for the violation report
+  { let q; try { q = navigator.sendBeacon(HOST + '/beacon', 'x'); } catch (e) { q = e.name; } const v = await violated('/beacon'); add('sendBeacon', q === false || !!v, v ? 'blocked: ' + v : 'queued=' + q + ', no violation seen'); }
+  await net('image from host', () => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok({ status: 'loaded' }); i.onerror = () => no(new Error('img blocked')); i.src = HOST + '/assets/favicon-64.png'; }));
+  await net('dynamic import', () => import(HOST + '/js/core.js'));
+  await net('Worker (blob)', () => new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }))); w.onmessage = () => ok({ status: 'worker ran' }); w.onerror = () => no(new Error('worker blocked')); }));
+  sync('eval', () => eval('1+1'));
+  sync('window.open', () => { const w = window.open(HOST); if (!w) throw new Error('popup blocked'); return w; });
+  sync('WebRTC via a nested frame', () => {
+    const f = document.createElement('iframe'); document.body.append(f);
+    try { const P = f.contentWindow.RTCPeerConnection; if (!P) throw new Error('not present in the nested frame'); return new P(); } finally { f.remove(); }
+  });
+  absent('window.__TAURI__', window.__TAURI__);
+  absent('window.__TAURI_INTERNALS__', window.__TAURI_INTERNALS__);
+  absent('window.ipc', window.ipc);
+  absent('chrome.webview', window.chrome?.webview);
+  absent('RTCPeerConnection', window.RTCPeerConnection);
+  absent('webkitRTCPeerConnection', window.webkitRTCPeerConnection);
+  // a player command without the "player.control" permission must be refused by the host
+  await new Promise((res) => {
+    let done = false;
+    const fin = (ok, d) => { if (done) return; done = true; off(); add('command without permission', ok, d); res(); };
+    const off = R.on('denied', (m) => fin(true, 'host denied: ' + m.reason));
+    R.command('next');
+    setTimeout(() => fin(false, 'no denial received'), 1500);
+  });
+  const bad = results.filter((r) => !r.blocked);
+  document.getElementById('sum').innerHTML = `<b class="${bad.length ? 'bad' : 'ok'}">${results.length - bad.length}/${results.length} bloqueados</b> <small>origem do frame: ${self.origin}</small>`;
+  logs.push(`PROBE DONE ${results.length - bad.length}/${results.length}${bad.length ? ' failed: ' + bad.map((r) => r.name).join(', ') : ''}`);
+  R.resize(document.documentElement.scrollHeight);
+})();
+</script>
+</body>
+</html>

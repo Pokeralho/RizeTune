@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="rizetune-extension" content='{"id":"osciloscopio","name":"Osciloscópio","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"A forma de onda ao vivo, estável e suave, com rastro de fósforo.","permissions":[]}'>
+<title>Osciloscópio</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="grid"></canvas>
+<canvas id="trace"></canvas>
+<script>
+// Osciloscópio: triggered on a rising zero crossing (the wave stands still), gentle auto-gain, phosphor trail.
+const R = window.RizeTune;
+const gc = document.getElementById('grid'), tc = document.getElementById('trace');
+const gg = gc.getContext('2d', { alpha: false }), tg = tc.getContext('2d');
+let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', dark: true };
+let W = 0, H = 0, wave = new Uint8Array(2048), fresh = -1e9, last = 0, raf = 0, gain = 1.5, amp = 0, ghost = 0;
+const pts = new Float32Array(1024);
+
+function fit() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const [c, g] of [[gc, gg], [tc, tg]]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  grid(); wake();
+}
+function grid() {
+  gg.fillStyle = T.bg; gg.fillRect(0, 0, W, H);
+  const cols = 8, rows = 6, x0 = 16, y0 = 16, w = W - 32, h = H - 32;
+  gg.fillStyle = R.rgba(T.fg, 0.07);
+  for (let i = 1; i < cols; i++) gg.fillRect(Math.round(x0 + i * w / cols), y0, 1, h);
+  for (let j = 1; j < rows; j++) gg.fillRect(x0, Math.round(y0 + j * h / rows), w, 1);
+  gg.fillStyle = R.rgba(T.fg, 0.16);
+  gg.fillRect(x0, Math.round(H / 2), w, 1);
+  for (let i = 0; i <= cols * 5; i++) gg.fillRect(Math.round(x0 + i * w / (cols * 5)), Math.round(H / 2) - 2, 1, 5); // minor ticks
+  gg.strokeStyle = R.rgba(T.fg, 0.16); gg.lineWidth = 1; gg.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1);
+  gg.font = '600 10px system-ui, sans-serif'; gg.fillStyle = T.faint; gg.textBaseline = 'bottom';
+  gg.fillText('CH 1', x0 + 8, H - y0 - 6);
+}
+function theme(t) { if (t) { T = t; document.body.style.background = T.bg; } grid(); wake(); }
+R.on('hello', () => theme(R.theme));
+R.on('theme', theme);
+R.on('audio', (m) => { wave = m.wave; fresh = performance.now(); wake(); });
+R.on('state', wake);
+addEventListener('resize', fit);
+
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+function frame(now) {
+  raf = 0;
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+  const live = now - fresh < 200, N = pts.length;
+  // trigger: first rising crossing of the centre line in the first half, so the shape holds still
+  let start = 0;
+  if (live) for (let i = 1; i < wave.length - N; i++) if (wave[i - 1] < 128 && wave[i] >= 128) { start = i; break; }
+  let peak = 0;
+  for (let i = 0; i < N; i++) { const s = live ? (wave[start + i] - 128) / 128 : 0; pts[i] = s; peak = Math.max(peak, Math.abs(s)); }
+  if (live) gain += (Math.min(4, Math.max(0.5, 0.72 / Math.max(peak, 0.02))) - gain) * Math.min(1, dt * 2); // slow auto-gain: peaks at ~72 % of the height
+  amp += ((live ? 1 : 0) - amp) * Math.min(1, dt * (live ? 12 : 5)); // pause: the trace settles to a flat line
+  draw();
+  ghost = live ? 1 : Math.max(0, ghost - dt * 1.5);
+  if (live || amp > 0.004 || ghost > 0) raf = requestAnimationFrame(frame);
+  else last = 0;
+}
+function draw() {
+  // phosphor: fade the previous trace towards transparent (no trail with reduced motion)
+  tg.globalCompositeOperation = 'destination-out';
+  tg.fillStyle = `rgba(0,0,0,${R.reducedMotion ? 1 : 0.32})`; tg.fillRect(0, 0, W, H);
+  tg.globalCompositeOperation = 'source-over';
+  const x0 = 16, w = W - 32, mid = H / 2, k = (H - 48) * 0.5 * gain * amp, N = pts.length, step = 2;
+  tg.beginPath();
+  let px = x0, py = mid - Math.max(-1, Math.min(1, pts[0] * gain)) / gain * k;
+  tg.moveTo(px, py);
+  for (let i = step; i < N; i += step) {
+    const x = x0 + i / (N - 1) * w, y = mid - Math.max(-1, Math.min(1, pts[i] * gain)) / gain * k;
+    tg.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); // midpoint smoothing
+    px = x; py = y;
+  }
+  tg.lineTo(px, py);
+  tg.lineJoin = 'round'; tg.lineCap = 'round';
+  tg.strokeStyle = R.rgba(T.accent, T.dark ? 0.28 : 0.18); tg.lineWidth = 7; tg.stroke();
+  tg.strokeStyle = T.accent; tg.lineWidth = 2; tg.stroke();
+}
+fit();
+</script>
+</body>
+</html>

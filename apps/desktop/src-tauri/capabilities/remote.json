@@ -1,0 +1,36 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-server",
+  "description": "The self-hosted server page loaded by the normal edition: window controls for the Mini Player, opacity, updates, diagnostics and Discord Rich Presence (song title, artist and album) only. No filesystem or downloader commands are exposed to remote origins.",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://*",
+      "https://*",
+      "http://*:*",
+      "https://*:*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-size",
+    "core:window:allow-inner-size",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-decorations",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-resizable",
+    "core:window:allow-scale-factor",
+    "core:window:allow-outer-position",
+    "core:window:allow-set-position",
+    "allow-set-opacity",
+    "allow-apply-update",
+    "allow-debug-log",
+    "allow-discord-set",
+    "allow-discord-clear",
+    "allow-discord-status",
+    "allow-discord-config",
+    "core:event:default"
+  ]
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="rizetune-extension" content='{"id":"kakugan","name":"Kakugan","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Um olho de ghoul: a íris pulsa na batida, a pupila abre com o grave e as veias acendem com a energia.","permissions":[]}'>
+<title>Kakugan</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Kakugan: black sclera, crimson iris. The spectrum is the iris fibres (and the spikes past its rim), the pupil
+// follows the bass, a beat (bass flux) kicks the iris, the veins at the corners light up with the overall energy.
+const R = window.RizeTune;
+const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
+let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
+let W = 0, H = 0, S = 0, cx = 0, cy = 0, veins = [];
+let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
+let bass = 0, mean = 0.2, pulse = 0, energy = 0, gaze = 0, lastBeat = 0, blinkAt = 0, blinkT = -1;
+const FIB = 96, fib = new Float32Array(FIB);
+
+// seeded random, so the veins keep their shape across frames and resizes
+function rng(seed) { return () => ((seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296; }
+function growVeins() {
+  const r = rng(20), out = [];
+  const branch = (x, y, a, len, w, depth) => {
+    const pts = [[x, y]];
+    for (let i = 0; i < 9; i++) { a += (r() - 0.5) * 0.7; x += Math.cos(a) * len / 9; y += Math.sin(a) * len / 9; pts.push([x, y]); }
+    out.push({ pts, w });
+    if (depth < 2) for (let k = 0; k < 2; k++) { const p = pts[3 + Math.floor(r() * 5)]; branch(p[0], p[1], a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.5), len * 0.55, w * 0.6, depth + 1); }
+  };
+  // from both corners of the eye, outwards (units of S, around the centre)
+  for (const side of [1, -1]) for (let i = 0; i < 3; i++) branch(side * 0.4, (i - 1) * 0.03, (side > 0 ? 0 : Math.PI) + (i - 1) * 0.55, 0.22 + r() * 0.08, 0.012, 0);
+  veins = out;
+}
+function fit() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; S = Math.min(W * 0.92, H * 1.2); cx = W / 2; cy = H / 2;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wake();
+}
+function theme(t) { if (t) { T = t; document.body.style.background = T.bg; } wake(); }
+R.on('hello', () => theme(R.theme));
+R.on('theme', theme);
+R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
+R.on('state', wake);
+addEventListener('resize', fit);
+
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+function frame(now) {
+  raf = 0;
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+  const live = now - fresh < 200, calm = R.reducedMotion;
+  const b = live ? R.bands(freq, 48, { min: 30, max: 14000 }) : new Float32Array(48);
+  const lowNow = (b[0] + b[1] + b[2] + b[3] + b[4]) / 5;
+  let all = 0; for (let i = 0; i < 48; i++) all += b[i]; all /= 48;
+  // beat = the bass jumping above its own recent average
+  mean += (lowNow - mean) * Math.min(1, dt * 1.5);
+  if (live && lowNow > 0.3 && lowNow > mean * 1.18 && now - lastBeat > 200) { pulse = 1; lastBeat = now; }
+  pulse *= Math.exp(-dt / (calm ? 0.35 : 0.16));
+  bass += (lowNow - bass) * Math.min(1, dt * (lowNow > bass ? 18 : 5));
+  energy += (all - energy) * Math.min(1, dt * 4);
+  for (let i = 0; i < FIB; i++) {
+    const k = i < FIB / 2 ? i : FIB - 1 - i; // mirrored: lows at the top, highs at the bottom, on both sides
+    const v = b[Math.min(47, Math.floor(k / (FIB / 2) * 40))];
+    fib[i] += (v - fib[i]) * Math.min(1, dt * (v > fib[i] ? 20 : 6));
+  }
+  // the gaze drifts with the brightness of the sound (spectral centroid), never with reduced motion
+  let cen = 0, tot = 0; for (let i = 0; i < 48; i++) { cen += b[i] * i; tot += b[i]; }
+  gaze += ((tot > 0.5 && !calm ? (cen / tot / 47 - 0.35) * 0.09 : 0) - gaze) * Math.min(1, dt * 1.2);
+  // a blink every 6 to 11 s while playing
+  if (live && !calm) { if (!blinkAt) blinkAt = now + 6000 + Math.random() * 5000; if (now > blinkAt && blinkT < 0) { blinkT = 0; blinkAt = 0; } }
+  if (blinkT >= 0) { blinkT += dt; if (blinkT > 0.26) blinkT = -1; }
+  draw(now);
+  if (live || pulse > 0.01 || bass > 0.005 || energy > 0.005 || blinkT >= 0) raf = requestAnimationFrame(frame);
+  else last = 0;
+}
+
+function lid(open) {
+  const w = 0.42 * S, h = 0.27 * S * open;
+  g.beginPath();
+  g.moveTo(cx - w, cy);
+  g.bezierCurveTo(cx - w * 0.45, cy - h * 1.32, cx + w * 0.45, cy - h * 1.32, cx + w, cy);
+  g.bezierCurveTo(cx + w * 0.45, cy + h * 1.32, cx - w * 0.45, cy + h * 1.32, cx - w, cy);
+  g.closePath();
+}
+function draw(now) {
+  g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
+  if (!veins.length) growVeins();
+  // a glow of the deep crimson behind the eye, breathing with the bass
+  const halo = g.createRadialGradient(cx, cy, S * 0.1, cx, cy, S * 0.62);
+  halo.addColorStop(0, R.rgba(T.accentDeep, 0.25 + 0.45 * bass)); halo.addColorStop(1, R.rgba(T.accentDeep, 0));
+  g.fillStyle = halo; g.fillRect(0, 0, W, H);
+  // veins: partly drawn, longer and brighter with energy
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const reach = 0.35 + 0.65 * Math.min(1, energy * 1.8 + pulse * 0.3);
+  for (const v of veins) {
+    const n = Math.max(2, Math.round(v.pts.length * reach));
+    g.beginPath();
+    for (let i = 0; i < n; i++) { const [x, y] = v.pts[i]; i ? g.lineTo(cx + x * S, cy + y * S) : g.moveTo(cx + x * S, cy + y * S); }
+    g.strokeStyle = R.rgba(T.accent, 0.25 + 0.6 * Math.min(1, energy * 2)); g.lineWidth = Math.max(1, v.w * S * (0.8 + 0.6 * bass)); g.stroke();
+  }
+  const open = blinkT >= 0 ? Math.max(0.04, Math.abs(Math.cos(blinkT / 0.26 * Math.PI))) : 1;
+  const sclera = T.dark ? '#050404' : T.fg;
+  g.save();
+  lid(open); g.fillStyle = sclera; g.fill(); g.clip();
+  const r = S * 0.165 * (1 + 0.09 * pulse), ix = cx + gaze * S, iy = cy;
+  // iris: crimson, darker at the rim
+  const ir = g.createRadialGradient(ix, iy, r * 0.2, ix, iy, r);
+  ir.addColorStop(0, T.accentInk || T.accent); ir.addColorStop(0.55, T.accent); ir.addColorStop(1, T.accentDeep);
+  g.fillStyle = ir; g.beginPath(); g.arc(ix, iy, r, 0, Math.PI * 2); g.fill();
+  // fibres (spectrum) and the spikes past the rim
+  const p = r * (0.3 + 0.28 * Math.min(1, bass * 1.3));
+  for (let i = 0; i < FIB; i++) {
+    const a = -Math.PI / 2 + i / FIB * Math.PI * 2, v = fib[i], c = Math.cos(a), s = Math.sin(a);
+    g.strokeStyle = R.rgba(T.dark ? '#000000' : T.fg, 0.18 + 0.3 * (1 - v)); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(ix + c * p, iy + s * p); g.lineTo(ix + c * r * (0.72 + 0.28 * v), iy + s * r * (0.72 + 0.28 * v)); g.stroke();
+    if (v > 0.08) {
+      g.strokeStyle = R.rgba(T.accent, 0.35 + 0.65 * v); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(ix + c * (r + 3), iy + s * (r + 3)); g.lineTo(ix + c * (r + 3 + v * S * 0.07), iy + s * (r + 3 + v * S * 0.07)); g.stroke();
+    }
+  }
+  g.strokeStyle = R.rgba('#000000', 0.55); g.lineWidth = Math.max(2, r * 0.06); g.beginPath(); g.arc(ix, iy, r, 0, Math.PI * 2); g.stroke(); // limbal ring
+  g.fillStyle = sclera; g.beginPath(); g.arc(ix, iy, p, 0, Math.PI * 2); g.fill(); // pupil
+  g.fillStyle = R.rgba('#ffffff', 0.78); g.beginPath(); g.ellipse(ix - r * 0.38, iy - r * 0.42, r * 0.12, r * 0.08, -0.6, 0, Math.PI * 2); g.fill(); // highlight
+  g.restore();
+  lid(open); g.strokeStyle = T.fg; g.lineWidth = Math.max(2, S * 0.006); g.stroke();
+}
+fit();
+</script>
+</body>
+</html>

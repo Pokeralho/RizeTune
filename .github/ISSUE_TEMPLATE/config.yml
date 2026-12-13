@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability (Vulnerabilidade de segurança)
+    url: https://github.com/Pokeralho/RizeTune/security/advisories/new
+    about: Report it privately, never in a public issue. (Reporte em particular, nunca numa issue pública.)
+  - name: Self-hosting guide (Guia de self-hosting)
+    url: https://github.com/Pokeralho/RizeTune/blob/main/docs/SELF-HOSTING.md
+    about: Installation, configuration and troubleshooting for the server. (Instalação, configuração e solução de problemas do servidor.)

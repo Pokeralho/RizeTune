@@ -1,0 +1,333 @@
+// RizeTune Local — PC app only: the internet half of the mobile edition, with no server.
+//  • Deezer public catalog (clean title / artist / album / cover)  • YouTube search, playlists and Mix (yt-dlp in the app)
+//  • ▶ listen now (streamed through the app's local proxy)  • ⇩ download into Music/RizeTune (shows up in the library as "Baixadas")
+import { hashId, kv, lib, norm } from './library.js';
+import { rank, friendly } from './match.js';
+
+const T = window.__TAURI__;
+export const ONLINE = !!T?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
+const inv = (cmd, args) => T.core.invoke(cmd, args).catch((e) => { throw e instanceof Error ? e : new Error(String(e)); });
+
+// ---------------------------------------------------------------- registry of songs that live on the internet
+const reg = new Map(); // id (negative) → want { key, title, artist, album, durationMs, cover, thumb, deezerId, ytUrl }
+export const isOnline = (id) => reg.has(id);
+export function register(w) { const id = -(hashId('on:' + w.key) % 1_000_000_000) - 1_000_000_000; reg.set(id, w); return id; }
+export const wantOf = (id) => reg.get(id);
+export function dto(w) {
+  const id = register(w);
+  return {
+    id, title: w.title, trackNo: null, discNo: null, durationMs: w.durationMs || null,
+    artist: { id: hashId('ar:' + norm(w.artist)), name: w.artist }, album: { id: 0, title: w.album || 'Da internet', year: null, coverHash: w.cover ? 'url:' + w.cover : null },
+    audio: { container: 'M4A', codec: 'AAC', lossless: false, bitrate: 128000, sampleRate: 44100, bitDepth: null, channels: 2 },
+    replayGain: {}, genre: null, hasWaveform: false, lyrics: 'ok', remote: true, online: true, ytUrl: w.ytUrl ?? null,
+  };
+}
+
+// ---------------------------------------------------------------- search
+// Deezer's public API, fetched by the app (never as a <script> in the page). Deezer allows ~50 calls / 5 s: keep well under.
+let dzNext = 0;
+async function dz(path, tries = 3) {
+  const wait = Math.max(0, dzNext - Date.now()); dzNext = Math.max(Date.now(), dzNext) + 130;
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  let j;
+  try { j = await inv('dz_api', { path }); } catch (e) { if (tries > 1) { await new Promise((r) => setTimeout(r, 700)); return dz(path, tries - 1); } throw new Error(friendly(e).text); }
+  if (j?.error) {
+    if (j.error.code === 4 && tries > 1) { await new Promise((r) => setTimeout(r, 1500)); return dz(path, tries - 1); } // quota: wait and retry
+    throw new Error(j.error.code === 4 ? 'o Deezer pediu uma pausa; tente de novo em instantes' : 'o catálogo do Deezer falhou');
+  }
+  return j;
+}
+export async function deezer(q) {
+  const j = await dz(`search?limit=25&q=${encodeURIComponent(q)}`);
+  return (j?.data ?? []).map((o) => ({
+    key: 'dz:' + o.id, deezerId: o.id, title: o.title, artist: o.artist?.name ?? '', album: o.album?.title ?? '',
+    durationMs: (o.duration || 0) * 1000, cover: o.album?.cover_xl || o.album?.cover_big || null, thumb: o.album?.cover_medium || null, explicit: !!o.explicit_lyrics,
+  }));
+}
+const BAD_BITS = /\s*[([](official|oficial|clipe|video|vídeo|lyric|letra|audio|áudio|visualizer|hd|4k)[^)\]]*[)\]]/gi;
+/** "Artist - Title (Official Video)" → a clean want. */
+export function wantFromYt(y) {
+  const parts = y.title.split(/ [-–] /);
+  const [artist, title] = parts.length >= 2 ? [parts[0].trim(), parts.slice(1).join(' - ').replace(BAD_BITS, '').trim()] : [String(y.channel || '').replace(/ - Topic$/, ''), y.title.replace(BAD_BITS, '').trim()];
+  return { key: 'yt:' + y.id, title: title || y.title, artist: artist || 'YouTube', album: null, durationMs: y.durationMs || 0, cover: y.thumb, thumb: y.thumb, ytUrl: y.url };
+}
+export const youtube = (q) => inv('yt_search', { query: q, kind: 'videos' });
+export const youtubePlaylists = (q) => inv('yt_search', { query: q, kind: 'playlists' });
+export const playlistItems = (url, max = 200) => inv('yt_list', { url, max });
+
+/** Uploads worth trying for a catalog song, best first (memoized per song: one search, shared by ▶, ⇩ and the radio). */
+function candidates(w) {
+  if (w.ytUrl) return Promise.resolve([w.ytUrl]);
+  if (w._r) return w._r;
+  w._r = youtube(`${w.artist} ${w.title}`).then((list) => {
+    const urls = rank(w, list).map((y) => y.url);
+    if (!urls.length) throw new Error('não achei uma versão confiável dessa música');
+    return urls;
+  });
+  w._r.catch(() => { w._r = null; });
+  return w._r;
+}
+const resolve = async (w) => w.ytUrl ?? (await candidates(w))[0];
+
+// ---------------------------------------------------------------- playback
+const urls = [];
+const mime = (p) => (/\.m4a$/i.test(p) ? 'audio/mp4' : /\.(webm|opus)$/i.test(p) ? 'audio/webm' : /\.mp3$/i.test(p) ? 'audio/mpeg' : 'audio/*');
+export async function readFile(path, name) {
+  const buf = await inv('read_audio', { path });
+  return new File([buf], name || path.split(/[\\/]/).pop(), { type: mime(path) });
+}
+/** fresh = the last link stopped working (expired / changed network): resolve it again instead of using the cache. */
+export async function streamUrl(id, { fresh = false } = {}) {
+  const w = reg.get(id);
+  if (!w) throw new Error('faixa online expirou');
+  const idx = await kv.get('dlIndex', {}), done = idx[w.key];
+  if (done?.abs) { // already on the PC: play the file
+    try { return await inv('file_url', { path: done.abs }); } catch {
+      try { const u = URL.createObjectURL(await readFile(done.abs)); urls.push(u); while (urls.length > 4) URL.revokeObjectURL(urls.shift()); return u; }
+      catch { delete idx[w.key]; await kv.set('dlIndex', idx); } // the file was deleted outside the app: stream it again
+    }
+  }
+  if (fresh) w._s = null;
+  return prefetch(w, fresh); // streamed through the app's local proxy: starts after the first piece
+}
+const failed = new Map(); // key → time of a failed resolve (don't hammer YouTube for a dead video)
+// YouTube challenged this network ("not a bot"): background warm-ups stop for a while, only what the user plays goes out
+let botUntil = 0;
+const BOT = /not a bot|sign in to confirm/i;
+/** Resolve a song's stream ahead of time (hover / first results), so ▶ starts at once. Shared with the real play. */
+export function prefetch(w, fresh = false) {
+  if (w._s && Date.now() - w._s.at < 3 * 3600e3) return w._s.p;
+  const p = (async () => {
+    const list = await candidates(w);
+    let last;
+    let blocks = 0;
+    for (const url of list.slice(0, 3)) { // an age-restricted / removed upload: try the next best one
+      try { const u = await inv('yt_stream', { url, fresh }); if (!w.ytUrl || w.ytUrl !== url) w.ytUrl = url; return u; } catch (e) {
+        last = e;
+        if (BOT.test(String(e?.message ?? e))) { botUntil = Date.now() + 10 * 60e3; if (++blocks >= 2) break; } // two uploads blocked: it's the network
+        if (!friendly(e).retry || w.key.startsWith('yt:')) break;
+      }
+    }
+    throw new Error(friendly(last).text);
+  })();
+  w._s = { p, at: Date.now() };
+  p.catch(() => { if (w._s?.p === p) w._s = null; failed.set(w.key, Date.now()); });
+  return p;
+}
+let soft = 0; const softQ = [];
+/** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
+export function warm(w, hot = false) {
+  if (!ONLINE || !w || w._s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
+  if (Date.now() < botUntil) return; // YouTube is challenging this network: no speculative requests (hover included)
+  if (hot) { prefetch(w).catch(() => {}); return; }
+  if (softQ.includes(w)) return;
+  softQ.push(w);
+  const next = () => { while (soft < 2 && softQ.length) { const x = softQ.shift(); if (x._s) continue; soft++; prefetch(x).catch(() => {}).finally(() => { soft--; next(); }); } };
+  next();
+}
+/** A new search: forget the old results' warm-ups. */
+export const cancelWarm = () => { softQ.length = 0; };
+/** YouTube's own Mix for a song (≈ the mobile app's "semelhantes"). */
+export async function similar(seed) {
+  const w = reg.get(seed.id) ?? { key: 'seed', title: seed.title, artist: seed.artist?.name ?? '', durationMs: seed.durationMs };
+  const url = await resolve(w).catch(() => null);
+  if (!url) return [];
+  const vid = /[?&]v=([\w-]{11})/.exec(url)?.[1];
+  if (!vid) return [];
+  const r = await playlistItems(`https://www.youtube.com/watch?v=${vid}&list=RD${vid}`, 40);
+  return r.items.filter((y) => y.id !== vid).map((y) => dto(wantFromYt(y)));
+}
+
+// ---------------------------------------------------------------- playlists from other platforms (no account, no key)
+export const IMPORT_LINK = /(open\.spotify\.com\/(intl-[a-z-]+\/)?(playlist|album|track)\/|spotify:(playlist|album|track):|spotify\.(app\.)?link\/|deezer\.com\/([a-z]{2}\/)?(playlist|album)\/|link\.deezer\.com\/|deezer\.page\.link\/|music\.apple\.com\/[a-z]{2}\/(playlist|album)\/|youtube\.com\/\S*[?&]list=|youtu\.be\/\S*[?&]list=)/i;
+export const sourceName = (u) => (/spotify/i.test(u) ? 'Spotify' : /deezer/i.test(u) ? 'Deezer' : /apple/i.test(u) ? 'Apple Music' : /youtu/i.test(u) ? 'YouTube' : 'link');
+const page = (url) => inv('web_page', { url });
+const plain = (s) => String(s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+const keyOf = (pfx, id, artist, title) => (id ? `${pfx}:${id}` : `q:${norm(artist)}|${norm(title)}`);
+const want = (o) => ({ key: keyOf(o.pfx, o.id, o.artist, o.title), title: plain(o.title), artist: plain(o.artist) || '—', album: plain(o.album) || null, durationMs: o.durationMs || 0, cover: o.cover || null, thumb: o.thumb || o.cover || null, deezerId: o.deezerId ?? null });
+
+const dzApi = (path) => dz(path);
+const dzTrack = (t, al) => want({ pfx: 'dz', id: t.id, deezerId: t.id, title: t.title, artist: t.artist?.name, album: t.album?.title ?? al?.title, durationMs: (t.duration || 0) * 1000, cover: t.album?.cover_xl ?? al?.cover_xl, thumb: t.album?.cover_medium ?? al?.cover_medium });
+
+async function fromDeezer(url, onProgress) {
+  if (/link\.deezer\.com|deezer\.page\.link/i.test(url)) url = (await page(url)).url;
+  const m = /deezer\.com\/(?:[a-z]{2}\/)?(playlist|album)\/(\d+)/i.exec(url);
+  if (!m) throw new Error('link do Deezer não reconhecido');
+  const [, kind, id] = m;
+  const head = await dzApi(`${kind}/${id}`);
+  const items = [];
+  if (kind === 'album') items.push(...(head.tracks?.data ?? []).map((t) => dzTrack(t, head)));
+  else for (let i = 0; i < 3000; i += 100) {
+    const r = await dzApi(`playlist/${id}/tracks?index=${i}&limit=100`);
+    items.push(...(r.data ?? []).map((t) => dzTrack(t)));
+    onProgress?.(items.length, head.nb_tracks || 0);
+    if (!r.next || !r.data?.length) break;
+  }
+  return { source: 'Deezer', title: head.title, cover: head.picture_xl ?? head.cover_xl ?? null, items };
+}
+
+async function spotifyEmbed(kind, id) {
+  const { text } = await page(`https://open.spotify.com/embed/${kind}/${id}`);
+  const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(text);
+  const e = m && JSON.parse(m[1])?.props?.pageProps?.state?.data?.entity;
+  if (!e) throw new Error('playlist do Spotify vazia ou privada');
+  const list = e.trackList ?? (kind === 'track' ? [{ uri: e.uri, title: e.name ?? e.title, subtitle: (e.artists ?? []).map((a) => a.name).join(', '), duration: e.duration?.totalMilliseconds ?? e.duration }] : []);
+  const cover = (e.coverArt?.sources ?? e.visualIdentity?.image ?? []).slice().sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url ?? null;
+  return {
+    source: 'Spotify', title: e.name ?? e.title ?? 'Spotify', cover,
+    items: list.filter((t) => t.title).map((t) => want({ pfx: 'sp', id: t.uri?.split(':').pop(), title: t.title, artist: t.subtitle, album: kind === 'album' ? e.name : null, durationMs: typeof t.duration === 'number' ? t.duration : 0, cover: kind === 'album' ? cover : null })),
+  };
+}
+async function fromSpotify(url, onProgress) {
+  if (/spotify\.(app\.)?link\//i.test(url)) url = (await page(url)).url;
+  const m = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track)\/([A-Za-z0-9]+)|spotify:(playlist|album|track):([A-Za-z0-9]+)/.exec(url);
+  if (!m) throw new Error('link do Spotify não reconhecido');
+  const kind = m[1] ?? m[3], id = m[2] ?? m[4];
+  const first = await spotifyEmbed(kind, id);
+  if (kind !== 'playlist' || first.items.length < 100) return first;
+  // the public embed stops at 100: read the whole playlist page in an off-screen window
+  const off = await T.event.listen('sp-progress', (e) => onProgress?.(e.payload.n, e.payload.total));
+  try {
+    const r = JSON.parse(await inv('spotify_playlist', { id }));
+    if (!r.items?.length || r.items.length <= first.items.length) return first;
+    return { source: 'Spotify', title: r.name || first.title, cover: r.cover || first.cover, items: r.items.map((t) => want({ pfx: 'sp', id: t.id, title: t.title, artist: t.artist, album: t.album, durationMs: t.durationMs })) };
+  } catch { return { ...first, truncated: true }; }
+  finally { off(); }
+}
+
+async function fromApple(url) {
+  const { text } = await page(url.split('?')[0]);
+  const m = /<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/.exec(text);
+  const d = m && JSON.parse(m[1])?.data?.[0]?.data;
+  if (!d?.sections) throw new Error('não consegui ler a página do Apple Music');
+  const head = d.sections.find((s) => /Header/i.test(s.itemKind ?? ''))?.items?.[0] ?? {};
+  const art = (a, n) => a?.dictionary?.url?.replace('{w}x{h}bb.{f}', `${n}x${n}bb.jpg`).replace('{w}', n).replace('{h}', n).replace('{f}', 'jpg') ?? null;
+  const headArtist = (head.subtitleLinks ?? []).map((l) => l.title).join(', ');
+  const isAlbum = /\/album\//.test(url);
+  const items = d.sections.filter((s) => /track/i.test(s.itemKind ?? '') && !/Header|Footer/i.test(s.itemKind ?? '')).flatMap((s) => s.items ?? [])
+    .filter((t) => t.title && t.contentDescriptor?.kind === 'song')
+    .map((t) => want({ pfx: 'am', id: t.contentDescriptor?.identifiers?.storeAdamID, title: t.title, artist: (t.subtitleLinks ?? []).map((l) => l.title).join(', ') || (t.artistName ?? headArtist), album: isAlbum ? head.title : t.tertiaryLinks?.[0]?.title, durationMs: t.duration || 0, cover: art(t.artwork ?? head.artwork, 1000), thumb: art(t.artwork ?? head.artwork, 300) }));
+  return { source: 'Apple Music', title: head.title || d.seoData?.ogTitle || 'Apple Music', cover: art(head.artwork, 1000), items };
+}
+
+/** Any supported playlist / album link → { source, title, cover, items: want[] }. */
+export async function readLink(url, onProgress) {
+  url = url.trim();
+  if (/spotify/i.test(url)) return fromSpotify(url, onProgress);
+  if (/deezer/i.test(url)) return fromDeezer(url, onProgress);
+  if (/music\.apple\.com/i.test(url)) return fromApple(url);
+  if (/youtu/i.test(url)) {
+    const r = await playlistItems(url, 500);
+    return { source: 'YouTube', title: r.title, cover: r.items[0]?.thumb ?? null, items: r.items.map(wantFromYt) };
+  }
+  throw new Error('link não suportado — use Spotify, Deezer, Apple Music ou YouTube');
+}
+
+/** Songs without a catalog cover (Spotify / YouTube): look them up on Deezer in the background for cover + album. */
+export async function enrich(ws, onEach) {
+  let i = 0;
+  const one = async () => {
+    while (i < ws.length) {
+      const w = ws[i++];
+      if (w.deezerId || (w.cover && !/ytimg/.test(w.cover))) continue;
+      try {
+        const nt = norm(w.title.replace(/\s*[([](feat|ft|with|com)\.?\s[^)\]]*[)\]]/gi, '')), na = norm(w.artist.split(',')[0]).split(' ')[0];
+        const pick = (r) => (r.data ?? []).filter((t) => (norm(t.title).includes(nt) || nt.includes(norm(t.title))) && norm(t.artist?.name).includes(na) && (!w.durationMs || Math.abs(t.duration * 1000 - w.durationMs) < 25000)).sort((x, y) => Math.abs(x.duration * 1000 - w.durationMs) - Math.abs(y.duration * 1000 - w.durationMs))[0] ?? null;
+        let hit = pick(await dzApi(`search?limit=8&q=${encodeURIComponent(`artist:"${w.artist.split(',')[0]}" track:"${w.title}"`)}`));
+        if (!hit) hit = pick(await dzApi(`search?limit=8&q=${encodeURIComponent(`${w.artist.split(',')[0]} ${nt}`)}`));
+        if (hit && (!w.durationMs || !hit.duration || Math.abs(hit.duration * 1000 - w.durationMs) < 25000)) {
+          Object.assign(w, { cover: hit.album?.cover_xl ?? w.cover, thumb: hit.album?.cover_medium ?? w.thumb, album: w.album || hit.album?.title || null, deezerId: hit.id, durationMs: w.durationMs || hit.duration * 1000 });
+          onEach?.(w);
+        }
+      } catch { /* keep going */ }
+    }
+  };
+  await Promise.all([one(), one()]);
+}
+
+// ---------------------------------------------------------------- Início: neighbours and new releases of the artists you play
+const artistIds = new Map(); // normalized name → Deezer artist id (or 0: not found)
+async function dzArtist(name) {
+  const k = norm(name);
+  if (!artistIds.has(k)) {
+    const hit = ((await dzApi(`search/artist?limit=3&q=${encodeURIComponent(name)}`))?.data ?? []).find((a) => norm(a.name) === k);
+    artistIds.set(k, hit?.id ?? 0);
+  }
+  return artistIds.get(k);
+}
+/** Top songs of the artists Deezer relates to `name` (a few per artist). */
+export async function relatedTop(name, { artists = 5, per = 2 } = {}) {
+  const id = await dzArtist(name);
+  if (!id) return [];
+  const rel = ((await dzApi(`artist/${id}/related?limit=${artists}`))?.data ?? []).slice(0, artists);
+  const out = [];
+  for (const a of rel) out.push(...((await dzApi(`artist/${a.id}/top?limit=${per}`))?.data ?? []).slice(0, per).map((t) => dto(dzTrack(t))));
+  return out;
+}
+/** Albums / singles the given artists released in the last `days` days, newest first. */
+export async function newReleases(names, days = 120) {
+  const since = Date.now() - days * 86400e3, out = [];
+  for (const name of names) {
+    const id = await dzArtist(name).catch(() => 0);
+    if (!id) continue;
+    for (const al of (await dzApi(`artist/${id}/albums?limit=12`).catch(() => null))?.data ?? []) {
+      const at = Date.parse(al.release_date);
+      if (at >= since && at <= Date.now() + 86400e3) out.push({ id: al.id, title: al.title, artist: name, date: al.release_date, type: al.record_type, cover: al.cover_xl || al.cover_big || null });
+    }
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+/** The songs of a Deezer album, ready to play. */
+export async function albumTracks(id) {
+  const al = await dzApi(`album/${id}`);
+  return (al?.tracks?.data ?? []).map((t) => dto(dzTrack(t, al)));
+}
+
+// ---------------------------------------------------------------- downloads → Music/RizeTune
+export const progress = new Map(); // key → 0..1
+const subs = new Set();
+export const onProgress = (fn) => (subs.add(fn), () => subs.delete(fn));
+const tell = () => subs.forEach((f) => { try { f(); } catch { /* view gone */ } });
+if (ONLINE) T.event?.listen?.('yt-progress', (e) => { if (progress.has(e.payload.key)) { progress.set(e.payload.key, Math.min(0.97, e.payload.p)); tell(); } });
+
+export async function downloaded() { return kv.get('dlIndex', {}); }
+async function coverBlob(url) {
+  if (!url) return null;
+  try { return new Blob([await inv('fetch_image', { url })], { type: 'image/jpeg' }); } catch { return null; }
+}
+let dlRunning = 0; const dlQueue = [];
+/** ⇩: queued (2 at a time), so a burst of clicks doesn't start dozens of downloads at once. */
+export function download(w, onDone) {
+  if (progress.has(w.key)) return;
+  progress.set(w.key, 0); tell();
+  dlQueue.push([w, onDone]);
+  pump();
+}
+function pump() {
+  while (dlRunning < 2 && dlQueue.length) {
+    const [w, onDone] = dlQueue.shift();
+    dlRunning++;
+    fetchOne(w).then(() => onDone?.(null, w), (e) => onDone?.(new Error(friendly(e).text), w))
+      .finally(() => { dlRunning--; progress.delete(w.key); tell(); pump(); });
+  }
+}
+async function fetchOne(w) {
+  let path, last;
+  for (const url of (await candidates(w)).slice(0, 3)) {
+    try { path = await inv('yt_audio', { url, save: true, name: `${w.artist} - ${w.title}`, key: w.key }); break; }
+    catch (e) { last = e; if (!friendly(e).retry || w.key.startsWith('yt:')) break; }
+  }
+  if (!path) throw last ?? new Error('não consegui baixar');
+  const name = path.split(/[\\/]/).pop();
+  const idx = await kv.get('dlIndex', {}); idx[w.key] = { abs: path, name }; await kv.set('dlIndex', idx);
+  const meta = await kv.get('dlMeta', {});
+  meta[name] = { key: w.key, title: w.title, artist: w.artist, album: w.album || null, durationMs: w.durationMs || null, deezerId: w.deezerId ?? null, cover: null };
+  await kv.set('dlMeta', meta);
+  const pic = await Promise.race([coverBlob(w.cover), new Promise((r) => setTimeout(() => r(null), 8000))]);
+  if (pic) { const m2 = await kv.get('dlMeta', {}); if (m2[name]) { m2[name].cover = pic; await kv.set('dlMeta', m2); } }
+  const { scan } = await import('./library.js');
+  await scan();
+}
+export const openFolder = () => inv('dl_open');
+export async function listDownloads() { return inv('dl_list'); }
+export { lib };

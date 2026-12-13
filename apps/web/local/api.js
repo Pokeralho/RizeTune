@@ -1,0 +1,357 @@
+// The "server" of the local edition: answers the web UI's /api/* calls from this browser's library.
+import { lib, kv, norm, hashId, playUrl, fileOf, get, unplayableHere, aiffToWav } from './library.js';
+import * as on from './online.js';
+import { parseLrc, cleanTitle, lyricText, pickHit } from './lrc.js';
+export { parseLrc };
+
+// ---------------------------------------------------------------- Waveseek: peaks computed on this device after a song first plays
+const wfReady = new Set();
+kv.get('wfIndex', []).then((ids) => ids.forEach((id) => wfReady.add(id)));
+let wfBusy = false;
+async function buildWaveform(t) {
+  if (wfBusy || wfReady.has(t.id) || t.size > 40e6 || unplayableHere(t)) return;
+  wfBusy = true;
+  try {
+    let file = await fileOf(t);
+    if (/\.(aiff?|aifc)$/i.test(t.path)) file = await aiffToWav(file).catch(() => file); // the PC app already serves it as WAV
+    const buf = await file.arrayBuffer();
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const audio = await ctx.decodeAudioData(buf);
+    const bins = 600, ch = audio.getChannelData(0), step = Math.max(1, Math.floor(ch.length / bins));
+    const peaks = new Array(bins).fill(0); let max = 1e-6;
+    for (let b = 0; b < bins; b++) { let m = 0; for (let i = b * step, e = Math.min(ch.length, i + step); i < e; i += 4) { const v = Math.abs(ch[i]); if (v > m) m = v; } peaks[b] = m; if (m > max) max = m; }
+    await kv.set(`wf:${t.id}`, { v: 1, bins, peaks: peaks.map((p) => Math.round(Math.pow(p / max, 0.7) * 100) / 100) });
+    wfReady.add(t.id); await kv.set('wfIndex', [...wfReady]);
+  } catch (e) { console.warn('waveform', e); } finally { wfBusy = false; }
+}
+
+// ---------------------------------------------------------------- DTOs (same shape as the real server)
+const artistId = (name) => hashId('ar:' + norm(name));
+const albumId = (t) => hashId('al:' + norm(t.albumArtistName) + '|' + norm(t.albumTitle));
+export function dto(t) {
+  return {
+    id: t.id, title: t.title, trackNo: t.trackNo, discNo: t.discNo, durationMs: t.durationMs,
+    artist: { id: artistId(t.artistName), name: t.artistName },
+    album: { id: albumId(t), title: t.albumTitle, year: t.year, coverHash: t.coverHash },
+    audio: { container: t.codec, codec: t.codec, lossless: t.lossless, bitrate: t.bitrate, sampleRate: t.sampleRate, bitDepth: t.bitDepth, channels: t.channels, sizeBytes: t.size },
+    replayGain: { trackDb: t.rgTrackDb, albumDb: t.rgAlbumDb }, genre: t.genre, hasWaveform: wfReady.has(t.id), lyrics: 'ok', remote: false,
+  };
+}
+function albums(list = lib.tracks) {
+  const m = new Map();
+  for (const t of list) {
+    const id = albumId(t);
+    const a = m.get(id) ?? m.set(id, { id, title: t.albumTitle, year: t.year, coverHash: t.coverHash, artist: { id: artistId(t.albumArtistName), name: t.albumArtistName }, trackCount: 0, addedAt: 0, tracks: [] }).get(id);
+    a.trackCount++; a.tracks.push(t); a.coverHash ??= t.coverHash; a.year ??= t.year; a.addedAt = Math.max(a.addedAt, t.addedAt);
+  }
+  return [...m.values()];
+}
+const albumDto = ({ tracks, addedAt, ...a }) => a;
+
+// ---------------------------------------------------------------- user data
+const likes = () => kv.get('likes', []);              // [{ id, at }]
+const playlists = () => kv.get('playlists', []);      // [{ id, name, description, color, createdAt, updatedAt, entries: [{ e, t, at }] }]
+const plays = () => kv.get('plays', []);              // [{ t, at, ms, done, skip }]
+
+// a track record (library) or an internet song (want) → the fields the DTOs / radio need
+const asT = (e) => lib.byId.get(e.t) ?? (e.o ? { _o: on.dto(e.o) } : null);
+const tDto = (t) => (t._o ? t._o : dto(t));
+function plDto(p, withTracks) {
+  const ts = p.entries.map((e) => [e, asT(e)]).filter(([, t]) => t);
+  const base = {
+    id: p.id, name: p.name, description: p.description ?? null, collaborative: false, color: p.color ?? null,
+    owner: { id: 1, username: 'você' }, mine: true, canEdit: true, customCover: false,
+    trackCount: ts.length, durationMs: ts.reduce((s, [, t]) => s + ((t._o ?? t).durationMs || 0), 0),
+    covers: [...new Set(ts.map(([, t]) => t._o?.album.coverHash ?? t.coverHash).filter(Boolean))].slice(0, 4),
+  };
+  return withTracks ? { ...base, tracks: ts.map(([e, t]) => ({ ...tDto(t), entryId: e.e, addedBy: 'você', addedAt: new Date(e.at).toISOString() })) } : base;
+}
+
+// ---------------------------------------------------------------- Smart Radio / Smart Shuffle (same ideas as the Android local edition)
+function similarity(a, b) {
+  let s = 0;
+  if (norm(a.artistName) === norm(b.artistName)) s += 0.35;
+  if (albumId(a) === albumId(b)) s += 0.1;
+  if (a.genre && b.genre && norm(a.genre) === norm(b.genre)) s += 0.3;
+  if (a.year && b.year) s += Math.max(0, 0.15 - Math.abs(a.year - b.year) * 0.015);
+  return s;
+}
+async function radio(seed, limit = 50) {
+  const s = lib.byId.get(seed) ?? lib.tracks[Math.floor(Math.random() * lib.tracks.length)];
+  if (!s) return [];
+  const liked = new Set((await likes()).map((l) => l.id));
+  const counts = new Map(); for (const p of await plays()) counts.set(p.t, (counts.get(p.t) ?? 0) + 1);
+  const scored = lib.tracks.filter((t) => t.id !== s.id).map((t) => [t, similarity(s, t) + (liked.has(t.id) ? 0.15 : 0) + Math.min(0.1, (counts.get(t.id) ?? 0) * 0.02) + Math.random() * 0.25]).sort((a, b) => b[1] - a[1]);
+  const out = [s]; const per = new Map([[norm(s.artistName), 1]]);
+  for (const [t] of scored) {
+    if (out.length >= limit) break;
+    const k = norm(t.artistName), n = per.get(k) ?? 0;
+    if (n >= 3 || norm(out.at(-1).artistName) === k) continue;
+    per.set(k, n + 1); out.push(t);
+  }
+  // small or single-artist libraries: fill up with the closest leftovers
+  for (const [t] of scored) { if (out.length >= Math.min(limit, lib.tracks.length)) break; if (!out.includes(t)) out.push(t); }
+  return out.map(dto);
+}
+async function smartShuffle(ids) {
+  const liked = new Set((await likes()).map((l) => l.id));
+  const rest = ids.map((i) => lib.byId.get(i)).filter(Boolean);
+  if (!rest.length) return ids;
+  const out = [rest.splice(Math.floor(Math.random() * rest.length), 1)[0]];
+  while (rest.length) {
+    const prev = out.at(-1);
+    const pool = rest.length > 400 ? rest.slice().sort(() => Math.random() - 0.5).slice(0, 400) : rest;
+    let best = pool[0], bs = -Infinity;
+    for (const t of pool) { const sc = (norm(t.artistName) === norm(prev.artistName) ? -1 : 0) + similarity(prev, t) + (liked.has(t.id) ? 0.1 : 0) + Math.random() * 0.35; if (sc > bs) { bs = sc; best = t; } }
+    rest.splice(rest.indexOf(best), 1); out.push(best);
+  }
+  return out.map((t) => t.id);
+}
+
+// ---------------------------------------------------------------- Rewind
+async function rewind(period) {
+  const days = { week: 7, month: 30, year: 365 }[period];
+  const since = days ? Date.now() - days * 86400e3 : 0;
+  const ps = await plays();
+  const firstByArtist = new Map();
+  for (const p of ps) { const t = lib.byId.get(p.t); if (t && !firstByArtist.has(norm(t.artistName))) firstByArtist.set(norm(t.artistName), p.at); }
+  const inP = ps.filter((p) => p.at >= since && lib.byId.has(p.t));
+  const clock = Array(24).fill(0), art = new Map(), trk = new Map(), alb = new Map();
+  let ms = 0, skips = 0;
+  for (const p of inP) {
+    const t = lib.byId.get(p.t); ms += p.ms; if (p.skip) skips++;
+    clock[new Date(p.at).getHours()] += p.ms;
+    const ak = norm(t.artistName), a = art.get(ak) ?? art.set(ak, { id: artistId(t.artistName), name: t.artistName, ms: 0, plays: 0, coverHash: t.coverHash }).get(ak); a.ms += p.ms; a.plays++; a.coverHash ??= t.coverHash;
+    const x = trk.get(t.id) ?? trk.set(t.id, { plays: 0, ms: 0 }).get(t.id); x.plays++; x.ms += p.ms;
+    const bk = albumId(t), b = alb.get(bk) ?? alb.set(bk, { id: bk, title: t.albumTitle, artist: t.albumArtistName, coverHash: t.coverHash, ms: 0, plays: 0 }).get(bk); b.ms += p.ms; b.plays++;
+  }
+  const min = (x) => Math.round(x / 60000);
+  const parts = { madrugada: [0, 6], manha: [6, 12], tarde: [12, 18], noite: [18, 24] };
+  const type = Object.entries(parts).map(([k, [a, b]]) => [k, clock.slice(a, b).reduce((s, x) => s + x, 0)]).sort((a, b) => b[1] - a[1])[0];
+  const recent = new Map(); for (const p of ps) if (p.at > Date.now() - 14 * 86400e3) recent.set(p.t, (recent.get(p.t) ?? 0) + 1);
+  return {
+    period, minutes: min(ms), plays: inP.length, uniqueTracks: trk.size, uniqueArtists: art.size, skips,
+    topArtists: [...art.values()].sort((a, b) => b.ms - a.ms).slice(0, 10).map((a) => ({ id: a.id, name: a.name, minutes: min(a.ms), plays: a.plays, coverHash: a.coverHash })),
+    topTracks: [...trk.entries()].sort((a, b) => b[1].plays - a[1].plays || b[1].ms - a[1].ms).slice(0, 10).map(([id, x]) => ({ ...dto(lib.byId.get(id)), plays: x.plays })),
+    topAlbums: [...alb.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((a) => ({ id: a.id, title: a.title, artist: a.artist, coverHash: a.coverHash, minutes: min(a.ms), plays: a.plays })),
+    clock: clock.map(min), listenerType: inP.length && type[1] > 0 ? type[0] : null,
+    discoveredArtists: since ? [...art.values()].filter((a) => (firstByArtist.get(norm(a.name)) ?? 0) >= since).slice(0, 12).map((a) => ({ id: a.id, name: a.name })) : [],
+    onRepeat: [...recent.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => dto(lib.byId.get(id))).filter(Boolean),
+    jam: { minutes: 0, sessions: 0 },
+  };
+}
+
+// ---------------------------------------------------------------- lyrics: embedded / cache → LRCLIB
+async function lrclib(t) {
+  let failed = false;
+  const getj = async (path, q) => {
+    try {
+      const r = await fetch(`https://lrclib.net/api/${path}?${new URLSearchParams(q)}`, { signal: AbortSignal.timeout(7000) });
+      if (r.ok) return r.json();
+      if (r.status !== 404) failed = true;
+    } catch { failed = true; }
+    return null;
+  };
+  let artist = t.artistName === 'Artista desconhecido' ? null : t.artistName, title = cleanTitle(t.title);
+  if (!artist && title.includes(' - ')) [artist, title] = title.split(' - ').map((x) => x.trim());
+  const secs = t.durationMs ? Math.round(t.durationMs / 1000) : null;
+  if (artist && secs) { // exact lookups, both at once (album first: it's the most precise)
+    const q = { track_name: title, artist_name: artist, duration: secs };
+    const tries = [t.albumTitle && t.albumTitle !== 'Sem álbum' ? getj('get', { ...q, album_name: t.albumTitle }) : null, getj('get', q)].filter(Boolean);
+    for (const j of await Promise.all(tries)) { const x = lyricText(j); if (x) return { text: x }; }
+  }
+  for (const q of [artist ? { track_name: title, artist_name: artist } : null, { q: [artist, title].filter(Boolean).join(' ') }].filter(Boolean)) {
+    const arr = await getj('search', q);
+    const best = Array.isArray(arr) && pickHit(arr, { title, artist, secs });
+    if (best) return { text: lyricText(best) };
+  }
+  return { text: null, failed };
+}
+async function lyrics(id) {
+  const w = on.wantOf(id);
+  const t = lib.byId.get(id) ?? (w && { artistName: w.artist, title: w.title, durationMs: w.durationMs, albumTitle: w.album || 'Sem álbum' });
+  if (!t) throw err(404, 'not found');
+  const emb = await kv.get(`emb:${id}`, null); // lyrics inside the file always win
+  if (emb) return { ...parseLrc(emb), source: 'arquivo' };
+  const cached = await kv.get(`lyr:${id}`, null);
+  if (cached && (cached.text || Date.now() - cached.at < 86400e3)) return { ...parseLrc(cached.text), source: 'LRCLIB' };
+  if ((await kv.get('profile', {})).prefs?.lyricsOff) return { synced: false, lines: [], status: 'off' };
+  const r = await lrclib(t);
+  if (r.failed && !r.text) return { synced: false, lines: [], status: 'error' };
+  await kv.set(`lyr:${id}`, { text: r.text, at: Date.now() });
+  return { ...parseLrc(r.text), source: 'LRCLIB' };
+}
+
+// ---------------------------------------------------------------- router
+const err = (status, message) => Object.assign(new Error(message), { status });
+const search = (q) => {
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const hit = (s) => { const n = norm(s); return words.every((w) => n.includes(w)); };
+  const tracks = lib.tracks.filter((t) => hit(`${t.title} ${t.artistName} ${t.albumTitle}`)).sort((a, b) => +hit(b.title) - +hit(a.title)).slice(0, 50).map(dto);
+  const al = albums().filter((a) => hit(`${a.title} ${a.artist.name}`)).slice(0, 12).map(albumDto);
+  const ar = [...new Map(lib.tracks.filter((t) => hit(t.artistName)).map((t) => [artistId(t.artistName), { id: artistId(t.artistName), name: t.artistName }])).values()].slice(0, 12);
+  return { tracks, albums: al, artists: ar };
+};
+
+export async function handle(method, url, body) {
+  const u = new URL(url, location.origin), p = u.pathname, q = u.searchParams;
+  const limit = +(q.get('limit') || 0) || Infinity;
+  let m;
+  // identity
+  if (p === '/api/me') return { id: 1, username: (await kv.get('profile', {})).displayName || 'ouvinte', isAdmin: false, local: true };
+  if (p === '/api/me/profile') {
+    const prof = await kv.get('profile', {});
+    if (method === 'PATCH' || method === 'POST') {
+      // the photo is a small JPEG data: URL (resized in the page), kept with the profile on this device
+      const photo = body.avatar === null ? { avatar: null }
+        : typeof body.avatar === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.avatar) && body.avatar.length < 400_000 ? { avatar: body.avatar } : {};
+      const next = { ...prof, ...(body.displayName ? { displayName: String(body.displayName).trim().slice(0, 40) } : {}), ...photo, prefs: { ...(prof.prefs ?? {}), ...(body.prefs ?? {}) } };
+      await kv.set('profile', next); return { ok: true };
+    }
+    return { id: 1, username: 'ouvinte', isAdmin: false, displayName: prof.displayName || 'ouvinte', avatarHash: prof.avatar || null, prefs: prof.prefs ?? {} };
+  }
+  if (p === '/api/me/recent') {
+    const seen = []; const ps = await plays();
+    for (let i = ps.length - 1; i >= 0 && seen.length < (limit === Infinity ? 12 : limit); i--) if (lib.byId.has(ps[i].t) && !seen.includes(ps[i].t)) seen.push(ps[i].t);
+    return seen.map((id) => dto(lib.byId.get(id)));
+  }
+  if (p === '/api/me/history') { // Início + Smart Shuffle: [trackId, startedAt, playedMs, completed, skipped], oldest first
+    const ps = await plays();
+    return { events: ps.slice(-(limit === Infinity ? 5000 : limit)).map((x) => [x.t, x.at, x.ms, x.done ? 1 : 0, x.skip ? 1 : 0]) };
+  }
+  if (p === '/api/play-events') {
+    const ps = await plays();
+    for (const e of body.events ?? []) if (lib.byId.has(e.trackId) && e.playedMs >= 1000) ps.push({ t: e.trackId, at: Date.parse(e.startedAt) || Date.now(), ms: e.playedMs, done: !!e.completed, skip: !!e.skipped });
+    await kv.set('plays', ps.slice(-20000));
+    return { accepted: (body.events ?? []).length };
+  }
+  // catalog
+  if (p === '/api/tracks') return lib.tracks.slice(0, limit).map(dto);
+  if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p)) && on.isOnline(+m[1])) return on.dto(on.wantOf(+m[1]));
+  if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p)) && on.isOnline(+m[1])) return { url: await on.streamUrl(+m[1], { fresh: q.get('fresh') === '1' }), expiresInSec: 3 * 3600 };
+  if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); return dto(t); }
+  if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); const url = await playUrl(t); setTimeout(() => buildWaveform(t), 4000); return { url, expiresInSec: 86400 }; }
+  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return lyrics(+m[1]);
+  if ((m = /^\/api\/tracks\/(\d+)\/waveform$/.exec(p))) { const w = await kv.get(`wf:${+m[1]}`, null); if (!w) throw err(404, 'sem waveform'); return w; }
+  if (p === '/api/albums') {
+    const list = albums();
+    // the home page asks for a short list: show the most recently added first there
+    if (limit <= 50) return list.sort((a, b) => b.addedAt - a.addedAt).slice(0, limit).map(albumDto);
+    return list.sort((a, b) => norm(a.artist.name).localeCompare(norm(b.artist.name)) || (a.year ?? 0) - (b.year ?? 0)).slice(0, limit).map(albumDto);
+  }
+  if ((m = /^\/api\/albums\/(\d+)$/.exec(p))) {
+    const a = albums().find((x) => x.id === +m[1]); if (!a) throw err(404, 'not found');
+    return { ...albumDto(a), tracks: a.tracks.map(dto) };
+  }
+  if (p === '/api/artists') {
+    const m2 = new Map();
+    for (const t of lib.tracks) { const id = artistId(t.artistName); const a = m2.get(id) ?? m2.set(id, { id, name: t.artistName, albums: new Set(), trackCount: 0 }).get(id); a.albums.add(albumId(t)); a.trackCount++; }
+    return [...m2.values()].sort((a, b) => norm(a.name).localeCompare(norm(b.name))).slice(0, limit).map((a) => ({ id: a.id, name: a.name, albumCount: a.albums.size, trackCount: a.trackCount }));
+  }
+  if ((m = /^\/api\/artists\/(\d+)$/.exec(p))) {
+    const id = +m[1]; const ts = lib.tracks.filter((t) => artistId(t.artistName) === id || artistId(t.albumArtistName) === id);
+    if (!ts.length) throw err(404, 'not found');
+    return { id, name: ts.find((t) => artistId(t.artistName) === id)?.artistName ?? ts[0].albumArtistName, albums: albums(ts).sort((a, b) => (a.year ?? 0) - (b.year ?? 0)).map(albumDto) };
+  }
+  if (p === '/api/search') return search(q.get('q') || '');
+  // grades: 1..6 per track ({ [id]: { g, at, o? } }); the theme decides how they are named
+  if (p === '/api/grades') return Object.fromEntries(Object.entries(await kv.get('grades', {})).map(([k, v]) => [k, v.g]));
+  if (p === '/api/grades/tracks') {
+    return Object.entries(await kv.get('grades', {})).map(([k, v]) => {
+      const id = +k, d = lib.byId.has(id) ? dto(lib.byId.get(id)) : v.o ? on.dto(v.o) : null;
+      return d && { ...d, grade: v.g, gradedAt: v.at };
+    }).filter(Boolean).sort((a, b) => b.grade - a.grade || b.gradedAt - a.gradedAt);
+  }
+  if ((m = /^\/api\/grades\/(-?\d+)$/.exec(p))) {
+    const id = +m[1], gs = await kv.get('grades', {});
+    if (method === 'PUT') {
+      const g = Math.round(+body?.grade);
+      if (!(g >= 1 && g <= 6)) throw err(400, 'nota inválida');
+      gs[id] = { g, at: Date.now(), ...(on.isOnline(id) ? { o: on.wantOf(id) } : {}) };
+    } else delete gs[id];
+    await kv.set('grades', gs); return { grade: gs[id]?.g ?? 0 };
+  }
+  // likes
+  if (p === '/api/likes/ids') return (await likes()).map((l) => l.id);
+  if (p === '/api/likes') return (await likes()).slice().sort((a, b) => b.at - a.at).map((l) => (lib.byId.has(l.id) ? dto(lib.byId.get(l.id)) : l.o ? on.dto(l.o) : null)).filter(Boolean);
+  if ((m = /^\/api\/likes\/(-?\d+)$/.exec(p))) {
+    const id = +m[1], ls = (await likes()).filter((l) => l.id !== id);
+    if (method === 'PUT') ls.push({ id, at: Date.now(), ...(on.isOnline(id) ? { o: on.wantOf(id) } : {}) });
+    await kv.set('likes', ls); return { liked: method === 'PUT' };
+  }
+  // playlists
+  if (p === '/api/playlists') {
+    const pls = await playlists();
+    if (method === 'POST') {
+      const id = hashId('pl:' + Date.now() + Math.random());
+      pls.push({ id, name: String(body.name).slice(0, 100), description: body.description ?? null, createdAt: Date.now(), updatedAt: Date.now(), entries: (body.trackIds ?? []).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.wantOf(t) } : {}) })) });
+      await kv.set('playlists', pls); return { id };
+    }
+    return pls.slice().sort((a, b) => b.updatedAt - a.updatedAt).map((x) => plDto(x, false));
+  }
+  if ((m = /^\/api\/playlists\/(\d+)(\/.*)?$/.exec(p))) {
+    const id = +m[1], rest = m[2] || '', pls = await playlists(), pl = pls.find((x) => x.id === id);
+    if (!pl) throw err(404, 'not found');
+    const save = async () => { pl.updatedAt = Date.now(); await kv.set('playlists', pls); return { ok: true }; };
+    if (!rest && method === 'GET') return plDto(pl, true);
+    if (!rest && method === 'PATCH') { if (body.name) pl.name = String(body.name).slice(0, 100); if (body.description !== undefined) pl.description = body.description; if (body.color !== undefined) pl.color = body.color || null; return save(); }
+    if (!rest && method === 'DELETE') { await kv.set('playlists', pls.filter((x) => x.id !== id)); return { ok: true }; }
+    if (rest === '/import') return null;
+    if (rest === '/tracks' && method === 'POST') { pl.entries.push(...body.trackIds.filter((t) => lib.byId.has(t) || on.isOnline(t)).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.wantOf(t) } : {}) }))); return save(); }
+    if ((m = /^\/tracks\/(\d+)$/.exec(rest)) && method === 'DELETE') { pl.entries = pl.entries.filter((e) => e.e !== +m[1]); return save(); }
+    if (rest === '/sort') {
+      const T = (e) => lib.byId.get(e.t) ?? {};
+      const by = { title: (a, b) => norm(T(a).title).localeCompare(norm(T(b).title)), artist: (a, b) => norm(T(a).artistName).localeCompare(norm(T(b).artistName)) || norm(T(a).albumTitle).localeCompare(norm(T(b).albumTitle)) || (T(a).trackNo ?? 0) - (T(b).trackNo ?? 0),
+        album: (a, b) => norm(T(a).albumTitle).localeCompare(norm(T(b).albumTitle)) || (T(a).trackNo ?? 0) - (T(b).trackNo ?? 0), added: (a, b) => b.at - a.at, duration: (a, b) => (T(a).durationMs ?? 0) - (T(b).durationMs ?? 0) }[body.by];
+      if (by) pl.entries.sort(by); else if (body.by === 'reverse') pl.entries.reverse(); else if (body.by === 'shuffle') pl.entries.sort(() => Math.random() - 0.5);
+      return save();
+    }
+    if (rest === '/shift') { const i = pl.entries.findIndex((e) => e.e === body.entryId), j = i + body.delta; if (i >= 0 && j >= 0 && j < pl.entries.length) [pl.entries[i], pl.entries[j]] = [pl.entries[j], pl.entries[i]]; return save(); }
+    throw err(400, 'indisponível na edição local');
+  }
+  // radio / shuffle / rewind
+  if (p === '/api/radio' && on.isOnline(+q.get('seed'))) { const s = +q.get('seed'); return [on.dto(on.wantOf(s)), ...(await on.similar({ id: s }).catch(() => []))]; }
+  if (p === '/api/radio/similar' && on.isOnline(body.trackId ?? body.seed)) { const s = body.trackId ?? body.seed; return (await on.similar({ id: s }).catch(() => [])).filter((x) => !(body.exclude ?? []).includes(x.id)).slice(0, body.count ?? 8); }
+  if (p === '/api/radio') return radio(+q.get('seed'), Math.min(200, limit === Infinity ? 50 : limit));
+  if (p === '/api/radio/similar') return radio(body.trackId ?? body.seed, 50);
+  // PC app: import a playlist / album from YouTube, Spotify, Deezer or Apple Music as a local playlist
+  // (songs already on the PC link to the file; the rest stream on demand and ⇩ keeps them)
+  if ((p === '/api/local/import-yt' || p === '/api/local/import-link') && on.ONLINE) {
+    const r = await on.readLink(body.url, (n, total) => window.dispatchEvent(new CustomEvent('rm-import-progress', { detail: { n, total } })));
+    if (!r.items.length) throw err(400, 'playlist vazia ou privada');
+    const mine = new Map();
+    for (const t of lib.byId.values()) mine.set(`${norm(t.artistName).split(' ')[0]}|${norm(t.title)}`, t.id);
+    const pls = await playlists(), id = hashId('pl:' + Date.now() + Math.random()), now = Date.now();
+    let existing = 0;
+    const entries = r.items.map((w, i) => {
+      const hit = mine.get(`${norm(w.artist).split(' ')[0]}|${norm(w.title)}`);
+      if (hit) { existing++; return { e: now * 1000 + i, t: hit, at: now }; }
+      return { e: now * 1000 + i, t: on.register(w), at: now, o: w };
+    });
+    pls.push({ id, name: String(body.name || r.title || `Playlist do ${r.source}`).slice(0, 100), description: `Importada do ${r.source}`, createdAt: now, updatedAt: now, cover: r.cover ?? null, entries });
+    await kv.set('playlists', pls);
+    // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
+    const need = entries.filter((e) => e.o && !e.o.deezerId).map((e) => e.o);
+    if (need.length) {
+      let dirty = 0;
+      const flush = async () => {
+        const all = await playlists(), pl = all.find((x) => x.id === id); if (!pl) return;
+        const by = new Map(need.map((w) => [w.key, w]));
+        pl.entries.forEach((e) => { if (e.o && by.has(e.o.key)) e.o = { ...e.o, ...by.get(e.o.key) }; });
+        await kv.set('playlists', all); dirty = 0;
+        window.dispatchEvent(new CustomEvent('rm-playlist', { detail: id }));
+      };
+      on.enrich(need, () => { if (++dirty >= 15) flush(); }).then(() => dirty && flush()).catch(() => {});
+    }
+    return { playlistId: id, total: r.items.length, existing, name: r.title, source: r.source, truncated: !!r.truncated };
+  }
+  if (p === '/api/smart-shuffle') return { order: await smartShuffle(body.trackIds ?? []) };
+  if (p === '/api/rewind') return rewind(q.get('period') || 'month');
+  // features that need the shared server: answered empty, the UI hides them in the local edition
+  if (/^\/api\/(chat|blends|invites|uploads|jobs|discover|youtube|imports|remote|users|admin)/.test(p)) return method === 'GET' ? [] : {};
+  if (p === '/api/ws-ticket') throw err(503, 'sem servidor');
+  throw err(404, `indisponível na edição local (${p})`);
+}
+
+export const coverOf = (hash) => lib.covers.get(hash) ?? null;
+export { get };

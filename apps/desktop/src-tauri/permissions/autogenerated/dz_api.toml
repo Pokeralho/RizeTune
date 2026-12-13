@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dz-api"
+description = "Enables the dz_api command without any pre-configured scope."
+commands.allow = ["dz_api"]
+
+[[permission]]
+identifier = "deny-dz-api"
+description = "Denies the dz_api command without any pre-configured scope."
+commands.deny = ["dz_api"]

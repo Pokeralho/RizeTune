@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-delete"
+description = "Enables the dl_delete command without any pre-configured scope."
+commands.allow = ["dl_delete"]
+
+[[permission]]
+identifier = "deny-dl-delete"
+description = "Denies the dl_delete command without any pre-configured scope."
+commands.deny = ["dl_delete"]

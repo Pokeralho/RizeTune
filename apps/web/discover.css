@@ -1,0 +1,88 @@
+/* Início: personal shelves (js/discover.js) and Smart Shuffle marks. Tokens only, so Ghoul / Humano / CCG and the
+   accents all work. Motion: transform/opacity only, under 300 ms, off with reduced motion. */
+
+/* ============================================================ shelves */
+.shelf { margin-top: 32px; }
+.shelf-h { margin: 0 0 8px; align-items: flex-end; }
+.shelf-title { display: grid; gap: 4px; min-width: 0; }
+.shelf-title h2 { overflow-wrap: anywhere; }
+.shelf-sub { margin: 0; color: var(--ink-3); font: 500 12px/1.3 var(--font-sans); letter-spacing: 0; }
+.shelf-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.shelf-play { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; }
+.shelf-play svg { width: 14px; height: 14px; }
+.section-h .shelf-all { padding: 8px 4px; margin-right: 4px; }
+.shelf-nav:disabled { opacity: 0.3; cursor: default; background: none; }
+.shelf.fits .shelf-nav { display: none; }
+@media (hover: none) { .shelf-nav { display: none; } }
+
+/* one row of manga panels; room above/left for the hover step and its offset shadow */
+.shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: 168px; gap: 12px; overflow-x: auto; overflow-y: hidden;
+  margin: 0 -4px; padding: 4px 8px 12px 4px; scroll-snap-type: x mandatory; scroll-padding-inline: 4px;
+  overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+[data-density="compact"] .shelf-row { grid-auto-columns: 144px; gap: 8px; }
+[data-density="roomy"] .shelf-row { grid-auto-columns: 192px; gap: 16px; }
+.shelf-item { position: relative; min-width: 0; scroll-snap-align: start; display: grid; }
+.shelf-item > .card { height: 100%; }
+
+/* track / mix / release card */
+.dcard { width: 100%; text-align: left; font: inherit; color: inherit; }
+.dcard .cover { position: relative; }
+.dcard .t1, .dcard .t2 { display: block; }
+.dcard-play { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--kakugan-btn); color: var(--on-kakugan); opacity: 0; transform: translateY(4px) scale(0.92);
+  transition: opacity 170ms ease, transform 220ms var(--ease-out); }
+.dcard-play svg { width: 18px; height: 18px; margin-left: 2px; }
+.dcard:hover .dcard-play, .dcard:focus-visible .dcard-play { opacity: 1; transform: none; }
+.dcard .grade.on-cover { position: absolute; left: 8px; top: 8px; background: var(--page); }
+.dcard .grade.on-cover.g5, .dcard .grade.on-cover.g6 { background: var(--kakugan-btn); }
+.dcard.mix .t2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mix-tag { position: absolute; left: 8px; top: 8px; padding: 2px 6px; background: var(--kakugan-btn); color: var(--on-kakugan);
+  font: 600 11px/1.2 var(--font-tech); letter-spacing: 0.12em; text-transform: uppercase; }
+.net-tag { color: var(--kakugan-ink); font: 600 11px/1 var(--font-tech); letter-spacing: 0.08em; text-transform: uppercase; }
+.dcard-more { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--page) 82%, transparent); color: var(--ink); opacity: 0; transition: opacity 170ms ease; }
+.dcard-more svg { width: 18px; height: 18px; }
+.shelf-item:hover .dcard-more, .shelf-item:focus-within .dcard-more { opacity: 1; }
+.dcard-more:focus-visible { opacity: 1; outline: 2px solid var(--kakugan); outline-offset: 0; }
+@media (hover: none) {
+  .dcard-play { opacity: 1; transform: none; width: 32px; height: 32px; }
+  .dcard-play svg { width: 14px; height: 14px; }
+  .dcard-more { opacity: 1; }
+}
+
+/* first run: what to do next */
+.home-start { margin-top: 24px; background: radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0.7px, transparent 0.9px) 0 0 / 5px 5px, var(--sheet); }
+.home-start p { margin: 0; max-width: 60ch; }
+
+@media (max-width: 640px) {
+  .shelf { margin-top: 24px; }
+  .shelf-row { grid-auto-columns: 136px; gap: 8px; }
+  .shelf-h { align-items: center; }
+  .shelf-h h2 { font-size: 18px; }
+  .shelf-h h2::before { height: 14px; }
+  .shelf-play { padding: 0 8px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .shelf { animation: shelf-in 220ms var(--ease-out) both; }
+  :root:not([data-motion="reduce"]) .shelf:nth-of-type(2) { animation-delay: 30ms; }
+  :root:not([data-motion="reduce"]) .shelf:nth-of-type(3) { animation-delay: 60ms; }
+  :root:not([data-motion="reduce"]) .shelf:nth-of-type(n+4) { animation-delay: 80ms; }
+}
+@keyframes shelf-in { from { opacity: 0; transform: translateY(8px); } }
+[data-motion="reduce"] :is(.dcard-play, .dcard-more) { transition: none; }
+
+/* ============================================================ Smart Shuffle */
+/* shuffle button: Smart = the shuffle glyph plus a small "+" (it mixes in suggestions) */
+.ctl.shuffle.smart::before { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px;
+  background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat, linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat; }
+/* queue: a suggested song carries a quiet tag, and can be kept (+) or removed (x) */
+.sugg-badge { display: inline-block; margin-right: 4px; padding: 0 4px; border: 1px solid currentColor; color: var(--kakugan-ink);
+  font: 600 11px/14px var(--font-tech); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 1px; }
+.sugg-toggle { min-height: 28px; padding: 0 8px; border: 1px solid var(--rule-2); color: var(--ink-3);
+  font: 600 11px/1 var(--font-tech); letter-spacing: 0.1em; text-transform: uppercase; align-self: center; }
+.sugg-toggle[aria-pressed="true"] { color: var(--kakugan-ink); border-color: currentColor; }
+.sugg-toggle:hover { color: var(--ink); }
+.panel-h #queueMeta + .sugg-toggle { margin-left: 8px; }
+.panel-h #queueMeta { white-space: nowrap; }
+.row.compact:has(> [data-qkeep]) { grid-template-columns: 22px 40px minmax(0, 1fr) auto auto; gap: 6px; }

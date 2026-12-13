@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-login-status"
+description = "Enables the yt_login_status command without any pre-configured scope."
+commands.allow = ["yt_login_status"]
+
+[[permission]]
+identifier = "deny-yt-login-status"
+description = "Denies the yt_login_status command without any pre-configured scope."
+commands.deny = ["yt_login_status"]

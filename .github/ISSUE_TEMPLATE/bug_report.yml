@@ -1,0 +1,88 @@
+name: Bug report (Relatar um bug)
+description: Something does not work as expected. (Algo não funciona como deveria.)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search the existing issues first. Do not report security vulnerabilities here: use the private advisory form linked on the "New issue" page.
+
+        (Obrigado por reportar um bug. Procure antes nas issues existentes. Não reporte vulnerabilidades de segurança aqui: use o formulário privado indicado na página "New issue".)
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition (Edição)
+      description: Which edition is affected? Select all that apply. (Qual edição é afetada? Marque todas que se aplicam.)
+      multiple: true
+      options:
+        - Server + Web/PWA (Servidor + Web/PWA)
+        - Desktop
+        - Desktop Local
+        - Android
+        - Android Local
+        - Not sure (Não sei)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version (Versão)
+      description: App version, and server version if you use one. (Versão do app e, se usar, do servidor.)
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: System (Sistema)
+      description: Operating system, device or browser. (Sistema operacional, aparelho ou navegador.)
+      placeholder: "Windows 11 / Ubuntu 24.04 / Android 14 / Firefox 133"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened? (O que aconteceu?)
+      description: Describe the problem. (Descreva o problema.)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (Passos para reproduzir)
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior (Comportamento esperado)
+      description: What did you expect to happen? (O que você esperava que acontecesse?)
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Server: `docker compose logs api worker`. Linux desktop: start the app from a terminal with `RM_DEBUG=1`. Remove passwords, tokens and private addresses before pasting.
+        (Servidor: `docker compose logs api worker`. Desktop no Linux: abra o app pelo terminal com `RM_DEBUG=1`. Remova senhas, tokens e endereços privados antes de colar.)
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues. (Procurei nas issues existentes.)
+          required: true
+        - label: This is not a security vulnerability. (Isto não é uma vulnerabilidade de segurança.)
+          required: true

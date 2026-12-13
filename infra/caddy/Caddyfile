@@ -1,0 +1,52 @@
+# SITE_ADDRESS (set in .env):
+#   :80                       plain HTTP on HTTP_PORT (default 8080). Fine on a LAN or inside Tailscale/WireGuard.
+#   music.example.com         a public domain: Caddy gets a Let's Encrypt certificate automatically
+#                             (point DNS at this machine, and set HTTP_PORT=80 + HTTPS_PORT=443 or forward them).
+#   server.your-name.ts.net   HTTPS with a Tailscale certificate (enable HTTPS in the Tailscale admin console).
+{$SITE_ADDRESS}
+
+# Caddy's default encode matcher only compresses text-like types, so audio streams pass through untouched.
+encode zstd gzip
+
+handle /ws {
+	reverse_proxy api:3000
+}
+
+handle /api/* {
+	reverse_proxy api:3000 {
+		flush_interval -1 # stream audio immediately, no buffering
+	}
+}
+
+# The app shell is always revalidated (ETag → 304), so phones never keep old JS after an update and never mix
+# versions, yet an unchanged file costs a few hundred bytes instead of a full download
+@shell path / /index.html /sw.js /manifest.webmanifest /app.css /tokens.css /js/* /downloads/* /local/* /extensions/*
+header @shell Cache-Control "no-cache"
+
+redir /local /local/ 308
+
+# App updates: android.json / rizetune.apk etc. Files placed in apps/web/downloads win; anything else is
+# redirected to the latest GitHub release (RELEASES_URL), so phones on this server get official updates.
+handle_path /downloads/* {
+	root * /srv/web/downloads
+	@missing not file
+	redir @missing {$RELEASES_URL}{path} 302
+	file_server
+}
+
+handle /tokens.css {
+	root * /srv/tokens
+	file_server
+}
+
+handle /assets/* {
+	header Cache-Control "public, max-age=604800"
+	root * /srv/web
+	file_server
+}
+
+handle {
+	root * /srv/web
+	try_files {path} {path}index.html /index.html
+	file_server
+}

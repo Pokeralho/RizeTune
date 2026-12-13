@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-BR" data-side="ghoul">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a0a">
+<script>try{var d=document.documentElement,rtS=localStorage.getItem('rt_side'),M={ghoul:'#0b0a0a',human:'#ebe3d6',ccg:'#eef1f4'};if(!M[rtS])rtS='ghoul';d.dataset.side=rtS;document.querySelector('meta[name=theme-color]').content=M[rtS];var L=JSON.parse(localStorage.getItem('rt_look')||'{}');['accent','text','density','motion'].forEach(function(k){if(L[k])d.dataset[k]=L[k]});if(L.lyrics)d.style.setProperty('--lyric-scale',L.lyrics)}catch(e){}</script>
+<title>RizeTune Local</title>
+<meta name="description" content="Sua rádio com as músicas do seu aparelho: sem conta, sem servidor.">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+<link rel="icon" type="image/png" href="/assets/favicon-64.png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/local/manifest.webmanifest">
+<link rel="preload" href="/assets/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/Rajdhani-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/Rajdhani-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/look.css">
+<link rel="stylesheet" href="/discover.css">
+<link rel="stylesheet" href="/share.css">
+</head>
+<body>
+
+<section id="login" class="login" hidden>
+  <div class="login-art rt-tone" aria-hidden="true">
+    <span class="login-kanji rt-kanji">喰種</span>
+    <p class="login-ch rt-tech">Capítulo 00 · 20区</p>
+    <p class="login-title"><span>Rize</span><span>Tune</span></p>
+    <p class="login-ch rt-tech">Uma rádio para quem ouve no escuro</p>
+  </div>
+  <div class="login-side">
+    <div class="login-card">
+      <svg class="rt-logo login-logo" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="rt-lg-1" gradientUnits="userSpaceOnUse" x1="0" y1="106" x2="0" y2="406"><stop offset="0" class="hi"/><stop offset="1" class="lo"/></linearGradient></defs><g class="bars" stroke="url(#rt-lg-1)" stroke-width="26" stroke-linecap="round"><line x1="56" y1="230.5" x2="56" y2="281.5"/><line x1="106" y1="181.7" x2="106" y2="330.3"/><line x1="156" y1="146.9" x2="156" y2="365.1"/><line x1="206" y1="126" x2="206" y2="211.8"/><line x1="206" y1="300.2" x2="206" y2="386"/><line x1="256" y1="119" x2="256" y2="181"/><line x1="256" y1="331" x2="256" y2="393"/><line x1="306" y1="126" x2="306" y2="211.8"/><line x1="306" y1="300.2" x2="306" y2="386"/><line x1="356" y1="146.9" x2="356" y2="365.1"/><line x1="406" y1="181.7" x2="406" y2="330.3"/><line x1="456" y1="230.5" x2="456" y2="281.5"/></g></svg>
+      <h1 class="rt-wordmark login-word">RIZE<span>TUNE</span></h1>
+      <p class="rt-tech login-sub">Sintonize sua frequência</p>
+      <form id="loginForm">
+        <label class="field"><span class="rt-tech">Usuário</span><input id="u" autocomplete="username" autocapitalize="none" required></label>
+        <label class="field"><span class="rt-tech">Senha</span><input id="p" type="password" autocomplete="current-password" required></label>
+        <button class="btn-primary">Entrar</button>
+        <p id="loginErr" class="err" role="alert"></p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<div id="app" class="shell" hidden>
+  <aside class="spine" aria-label="Navegação principal">
+    <a href="#/home" class="brand" aria-label="RizeTune — Início"><svg class="rt-logo" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="rt-lg-2" gradientUnits="userSpaceOnUse" x1="0" y1="106" x2="0" y2="406"><stop offset="0" class="hi"/><stop offset="1" class="lo"/></linearGradient></defs><g class="bars" stroke="url(#rt-lg-2)" stroke-width="26" stroke-linecap="round"><line x1="56" y1="230.5" x2="56" y2="281.5"/><line x1="106" y1="181.7" x2="106" y2="330.3"/><line x1="156" y1="146.9" x2="156" y2="365.1"/><line x1="206" y1="126" x2="206" y2="211.8"/><line x1="206" y1="300.2" x2="206" y2="386"/><line x1="256" y1="119" x2="256" y2="181"/><line x1="256" y1="331" x2="256" y2="393"/><line x1="306" y1="126" x2="306" y2="211.8"/><line x1="306" y1="300.2" x2="306" y2="386"/><line x1="356" y1="146.9" x2="356" y2="365.1"/><line x1="406" y1="181.7" x2="406" y2="330.3"/><line x1="456" y1="230.5" x2="456" y2="281.5"/></g></svg></a>
+    <nav class="nav" aria-label="Principal">
+      <a href="#/home" data-tab="home"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg><span>Início</span></a>
+      <a href="#/search" data-tab="search"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><span>Buscar</span></a>
+      <a href="#/library" data-tab="library"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16M9.5 4v16M14 4.6l5.4 14.8"/></svg><span>Biblioteca</span></a>
+      <a href="#/station" data-tab="station"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-station-ico><path d="M5 9h11v4.5A5.5 5.5 0 0 1 10.5 19h0A5.5 5.5 0 0 1 5 13.5zM16 10.5h1.25a2.75 2.75 0 0 1 0 5.5H15.5M8.5 3.5v2.5M12 3.5v2.5"/></svg><span data-station-label>Anteiku</span></a>
+      <a href="#/settings" data-tab="settings" class="nav-set"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Ajustes</span></a>
+    </nav>
+  </aside>
+
+  <aside class="index" aria-label="Índice">
+    <header class="index-h">
+      <span class="rt-wordmark">RIZE<span>TUNE</span></span>
+      <p class="index-kicker rt-tech"><i class="rt-kanji" aria-hidden="true">目次</i>Índice</p>
+    </header>
+    <div class="side-section">
+      <p class="side-h rt-tech">Playlists <button class="ctl tiny" data-act="new-playlist" aria-label="Nova playlist"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></p>
+      <div id="sidePlaylists" class="side-list"></div>
+    </div>
+    <div class="onair-side" id="onairSide" hidden></div>
+    <div class="sidebar-foot">
+      <a href="#/settings" class="user-tag rt-tech" id="userTag"></a>
+      <div class="foot-row">
+        <button class="side-flip rt-tech" data-act="side" aria-label="Trocar de tema (Ghoul, Humano, CCG)"><i class="side-eye" aria-hidden="true"></i><span data-side-label>Ghoul</span></button>
+        <button id="logout" class="btn-ghost rt-tech">Sair</button>
+      </div>
+    </div>
+  </aside>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <aside class="panel" id="panel" aria-label="Fila e letras">
+    <header class="panel-h"><span class="rt-tech" data-panel-title>Próximas</span><span class="rt-tech dim" id="queueMeta"></span>
+      <button class="ctl panel-close" data-act="close-panel" aria-label="Fechar a fila"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></header>
+    <div class="panel-tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-ptab="queue">Fila</button>
+      <button role="tab" aria-selected="false" data-ptab="lyrics">Letras</button>
+    </div>
+    <ol id="queueList" class="queue" data-ppane="queue"></ol>
+    <div class="lyrics-box side" data-lyrics data-ppane="lyrics" hidden></div>
+  </aside>
+
+  <footer class="dock ink-scope" id="dock" aria-label="Player">
+    <div class="dock-now-wrap">
+      <button class="dock-now" id="dockNow" aria-label="Abrir o player">
+        <span class="cover cover-sm empty" data-cover="128"></span>
+        <span class="dock-meta"><span class="t1" data-np-title>Nada tocando</span><span class="t2row"><span class="tech-badge rt-tech dock-badge" data-badge></span><span class="t2" data-np-sub>escolha uma faixa</span></span></span>
+      </button>
+      <button class="ctl like" data-act="like" data-like aria-label="Curtir"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button><button class="ctl grade-ctl" data-act="grade" data-grade-cur aria-label="Dar nota"><span class="grade-add rt-tech">Nota</span></button>
+    </div>
+    <div class="dock-center">
+      <div class="controls">
+        <button class="ctl shuffle" data-act="shuffle" aria-label="Aleatório"><svg viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M14 9.5c1-1.5 2-2.5 3.5-2.5H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
+        <button class="ctl" data-act="prev" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z" class="fill"/></svg></button>
+        <button class="ctl play" data-act="toggle" aria-label="Tocar"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z" class="fill"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/></svg></button>
+        <button class="ctl" data-act="next" aria-label="Próxima"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z" class="fill"/></svg></button>
+        <button class="ctl" data-act="queue" aria-label="Fila" aria-pressed="false" title="Fila"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h8M18 15v6l4-3z"/></svg></button>
+        <button class="ctl" data-act="side-lyrics" aria-label="Letras ao lado" aria-pressed="false" title="Letras ao lado"><svg viewBox="0 0 24 24"><path d="M12 3.5a3 3 0 0 1 3 3v4.5a3 3 0 0 1-6 0V6.5a3 3 0 0 1 3-3zM6.5 11a5.5 5.5 0 0 0 11 0M12 16.5v4"/></svg></button>
+      </div>
+      <div class="seek" data-seek>
+        <span class="rt-tech time" data-cur>0:00</span>
+        <div class="seek-track"><div class="seek-fill"></div><i class="seek-head"></i></div>
+        <span class="rt-tech time" data-dur>0:00</span>
+      </div>
+    </div>
+    <div class="dock-right">
+      <span class="onair-pill rt-tech" id="onairPill" hidden></span>
+      <span class="tech-badge rt-tech" data-badge></span>
+      <div class="vol" data-vol>
+        <button class="ctl vol-btn" data-act="mute" aria-label="Silenciar" title="Silenciar (M)"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" class="fill"/><path class="w1" d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M18 7a7 7 0 0 1 0 10"/><path class="x" d="m16 9.5 5 5M21 9.5l-5 5"/></svg></button>
+        <div class="vol-track" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="vol-fill"></div><i class="vol-head"></i><output class="vol-tip rt-tech">100</output></div>
+      </div>
+      <button class="ctl ab-ctl" data-act="ab" aria-haspopup="menu" aria-label="Loop A-B" title="Loop A-B (Shift+L)"><svg viewBox="0 0 24 24"><path d="M4 6v12M20 6v12"/><path d="M8 10h8l-2.5-2.5M16 14H8l2.5 2.5"/></svg></button>
+      <button class="ctl" data-act="eq" aria-label="Equalizador"><svg viewBox="0 0 24 24"><path d="M5 4v6M5 14v6M12 4v2M12 10v10M19 4v10M19 18v2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="19" cy="16" r="2"/></svg></button>
+      <button class="ctl" data-act="viz" aria-label="Visualizador" title="Visualizer (V)"><svg viewBox="0 0 24 24"><path d="M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5"/></svg></button>
+      <button class="ctl" data-act="mini" aria-label="Mini player"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><rect x="11" y="11" width="8" height="6" class="fill"/></svg></button>
+      <button class="ctl" data-act="fullscreen" aria-label="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div class="mini-progress" aria-hidden="true"><div class="seek-fill"></div></div>
+  </footer>
+
+  <nav class="tabbar" aria-label="Navegação">
+    <a href="#/home" data-tab="home"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg><span>Início</span></a>
+    <a href="#/search" data-tab="search"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><span>Buscar</span></a>
+    <a href="#/library" data-tab="library"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16M9.5 4v16M14 4.6l5.4 14.8"/></svg><span>Biblioteca</span></a>
+    <a href="#/station" data-tab="station"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-station-ico><path d="M5 9h11v4.5A5.5 5.5 0 0 1 10.5 19h0A5.5 5.5 0 0 1 5 13.5zM16 10.5h1.25a2.75 2.75 0 0 1 0 5.5H15.5M8.5 3.5v2.5M12 3.5v2.5"/></svg><span data-station-label>Anteiku</span></a>
+    <a href="#/settings" data-tab="settings"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Ajustes</span></a>
+  </nav>
+</div>
+
+<section id="np" class="np ink-scope" aria-label="Tocando agora">
+  <div class="np-bg" aria-hidden="true"><i class="np-tone"></i><span class="np-kanji rt-kanji">喰種</span></div>
+  <header class="np-top">
+    <button class="ctl" data-act="close-np" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <span class="rt-tech np-source" data-np-source></span>
+    <button class="ctl np-queue" data-act="queue" aria-label="Fila" title="Fila"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h10M17 15v6l4-3z"/></svg></button>
+    <div class="np-modes" role="tablist">
+      <button role="tab" aria-selected="true" data-mode="cinema">Cinema</button>
+      <button role="tab" aria-selected="false" data-mode="lyrics">Letras</button>
+      <button role="tab" aria-selected="false" data-mode="milkdrop">MilkDrop</button>
+      <button role="tab" aria-selected="false" data-mode="kagune">Kagune</button>
+    </div>
+  </header>
+  <div class="np-body" data-np-body>
+    <div class="np-cinema" data-pane="cinema"><div class="cover cover-lg empty" data-cover="1024"></div></div>
+    <div class="lyrics-box big" data-lyrics data-pane="lyrics" hidden></div>
+    <div class="np-info">
+      <div class="np-badges"><button class="tech-badge rt-tech" data-badge data-act="eq" title="DSP / Equalizador"></button><span class="onair-pill rt-tech" data-onair hidden></span></div>
+      <h2 data-np-title>—</h2>
+      <p data-np-sub></p>
+      <div class="seek seek-lg" data-seek>
+        <span class="rt-tech time" data-cur>0:00</span>
+        <div class="seek-track"><div class="seek-fill"></div><i class="seek-head"></i></div>
+        <span class="rt-tech time" data-dur>0:00</span>
+      </div>
+      <div class="controls controls-lg">
+        <button class="ctl shuffle" data-act="shuffle" aria-label="Aleatório"><svg viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M14 9.5c1-1.5 2-2.5 3.5-2.5H21M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
+        <button class="ctl" data-act="prev" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z" class="fill"/></svg></button>
+        <button class="ctl play" data-act="toggle" aria-label="Tocar"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z" class="fill"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/></svg></button>
+        <button class="ctl" data-act="next" aria-label="Próxima"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z" class="fill"/></svg></button>
+        <button class="ctl ab-ctl" data-act="ab" aria-haspopup="menu" aria-label="Loop A-B" title="Loop A-B (Shift+L)"><svg viewBox="0 0 24 24"><path d="M4 6v12M20 6v12"/><path d="M8 10h8l-2.5-2.5M16 14H8l2.5 2.5"/></svg></button>
+        <button class="ctl like" data-act="like" data-like aria-label="Curtir"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button><button class="ctl grade-ctl" data-act="grade" data-grade-cur aria-label="Dar nota"><span class="grade-add rt-tech">Nota</span></button>
+        <button class="ctl" data-act="add-playlist" aria-label="Adicionar à playlist" title="Adicionar à playlist"><svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7M18 13v8M14 17h8"/></svg></button>
+        <button class="ctl" data-act="share" aria-label="Compartilhar" title="Compartilhar"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M6 11H4v9h16v-9h-2"/></svg></button>
+      </div>
+      <p class="rt-tech shuffle-label" data-shuffle-label>EM ORDEM</p>
+    </div>
+  </div>
+  <canvas class="milkdrop" id="milkdrop" data-pane="milkdrop" hidden title="Clique para trocar o preset"></canvas>
+  <canvas class="milkdrop" id="kagune" data-pane="kagune" hidden></canvas>
+</section>
+
+<!-- Mini player: Document PiP, Tauri mini mode (400 × 172) or a floating card. Always ink. -->
+<div id="mini" class="mini ink-scope" hidden data-view="lyrics" data-haslyr="no">
+  <div class="mp-cover cover empty" data-cover="256"></div>
+  <div class="mp-head">
+    <div class="mp-meta"><span class="t1" data-mp-title>RizeTune</span><span class="t2" data-mp-artist></span><i class="mp-badge rt-tech" data-mp-badge></i></div>
+    <div class="mp-tools">
+      <button class="mp-tool" data-mp="view" aria-label="Alternar letra e onda" title="Letra ⇄ onda"><svg viewBox="0 0 24 24" class="i-lyr"><path d="M4 6h11M4 10h16M4 14h9M4 18h13"/></svg><svg viewBox="0 0 24 24" class="i-wave"><path d="M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5"/></svg></button>
+      <button class="mp-tool" data-mp="overlay" aria-label="Modo overlay" title="Overlay: transparente, fica por cima"><svg viewBox="0 0 24 24"><path d="m12 4 9 5-9 5-9-5z"/><path d="m3 14 9 5 9-5" opacity=".55"/></svg></button>
+      <button class="mp-tool" data-act="mini-close" aria-label="Voltar ao player completo" title="Expandir"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
+    </div>
+  </div>
+  <div class="mp-stage">
+    <canvas id="miniWave" class="mp-wave"></canvas>
+    <div class="mp-lyric" data-mp-lyric><p class="ml-cur"></p><p class="ml-next"></p></div>
+  </div>
+  <div class="mp-foot">
+    <div class="mp-controls">
+      <button class="mp-ctl" data-act="prev" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z" class="fill"/></svg></button>
+      <button class="mp-ctl mp-play" data-act="toggle" aria-label="Tocar / pausar"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z" class="fill"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/></svg></button>
+      <button class="mp-ctl" data-act="next" aria-label="Próxima"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z" class="fill"/></svg></button>
+    </div>
+    <div class="mp-seek"><span class="rt-tech" data-mp-cur>0:00</span><div class="mp-bar" data-mp-seek><div class="mp-fill"></div></div><span class="rt-tech" data-mp-dur>0:00</span></div>
+    <button class="mp-ctl like" data-act="like" data-like aria-label="Curtir"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
+  </div>
+  <div class="mp-pop" data-mp-pop hidden>
+    <span class="rt-tech">OVERLAY</span>
+    <input type="range" min="20" max="100" step="5" value="70" data-mp-alpha aria-label="Opacidade do overlay">
+    <output class="rt-tech" data-mp-alpha-o>70%</output>
+    <button class="mp-off rt-tech" data-mp="overlay-off">DESLIGAR</button>
+  </div>
+</div>
+
+<div id="toast" class="toast rt-tech" role="status" hidden></div>
+<audio id="audio" preload="auto" crossorigin="anonymous"></audio>
+<script src="/local/shim.js"></script>
+<script src="/js/app.js" type="module"></script>
+</body>
+</html>

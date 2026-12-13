@@ -1,0 +1,24 @@
+{
+  "name": "RizeTune Local",
+  "short_name": "RizeTune Local",
+  "id": "/local/",
+  "start_url": "/local/",
+  "scope": "/local/",
+  "description": "Sua rádio com as músicas do seu aparelho: sem conta, sem servidor.",
+  "display": "standalone",
+  "background_color": "#0b0a0a",
+  "theme_color": "#0b0a0a",
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable any"
+    }
+  ]
+}

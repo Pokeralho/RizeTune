@@ -1,0 +1,303 @@
+package com.rizetune.app.ui
+
+import androidx.compose.ui.graphics.graphicsLayer
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.rizetune.app.App
+import com.rizetune.app.data.Track
+import com.rizetune.app.ui.theme.*
+import kotlinx.coroutines.launch
+
+// ---------------------------------------------------------------- haptics (DESIGN §6.4)
+enum class Haptic { Light, Tick, Detent, Success }
+@Composable
+fun rememberHaptic(): (Haptic) -> Unit {
+    val view = LocalView.current
+    return remember(view) {
+        { h: Haptic ->
+            view.performHapticFeedback(when (h) {
+                Haptic.Light -> HapticFeedbackConstants.VIRTUAL_KEY
+                Haptic.Tick -> HapticFeedbackConstants.CLOCK_TICK
+                Haptic.Detent -> HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+                Haptic.Success -> HapticFeedbackConstants.CONFIRM
+            })
+        }
+    }
+}
+
+fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
+
+@Composable
+fun Cover(hash: String?, size: Int, modifier: Modifier = Modifier, radius: Dp = 0.dp, art: String? = null) {
+    val api = App.instance.api
+    Box(modifier.clip(if (radius >= 20.dp) androidx.compose.ui.graphics.RectangleShape else androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) {
+        Mark(Rize.TextMuted.copy(alpha = 0.5f), 10.dp)
+        val model = art ?: hash?.let { api.coverUrl(it, size) }
+        if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+    }
+}
+
+@Composable
+fun IconBtn(icon: ImageVector, desc: String, modifier: Modifier = Modifier, tint: Color = Rize.TextSecondary, size: Dp = 40.dp, iconSize: Dp = 22.dp, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.9f else 1f, RizeMotion.snappy(), label = "press")
+    Box(modifier.size(size).scale(scale)
+        .pointerInput(onClick) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); onClick() }) },
+        contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+@Composable
+fun Kicker(text: String, color: Color = Rize.Kakugan) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Mark(color, 6.dp); Text(text.uppercase(), style = Type.tech.copy(color = Rize.TextMuted))
+}
+
+@Composable
+fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) = Row(
+    Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+    Column { Text(title.uppercase(), style = Type.h2); InkStroke(Modifier.padding(top = 2.dp), width = 34.dp, height = 4.dp) }
+    if (action != null) Text(action.uppercase(), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.clickable { onAction?.invoke() }.padding(4.dp))
+}
+
+/** Primary button: solid crimson, one clipped corner (CCG ID tag), Rajdhani uppercase in bone. Press = 1 dp nudge. */
+@Composable
+fun AccentButton(text: String, modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") magenta: Boolean = false, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    var pressed by remember { mutableStateOf(false) }
+    Box(modifier.graphicsLayer { if (pressed) { translationX = 1.dp.toPx(); translationY = 1.dp.toPx() } }.clip(Notch).background(Rize.Kakugan)
+        .heightIn(min = 42.dp)
+        .pointerInput(onClick) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); onClick() }) }
+        .padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Text(text.uppercase(), style = Type.tech.copy(color = Rize.OnAccent, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = Rize.TextSecondary, onClick: () -> Unit) =
+    Box(modifier.heightIn(min = 42.dp).border(1.5.dp, Rize.Border).clickable { onClick() }.padding(horizontal = 14.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+        Text(text.uppercase(), style = Type.tech.copy(color = color), maxLines = 1, softWrap = false)
+    }
+
+@Composable
+fun MChip(text: String, selected: Boolean, @Suppress("UNUSED_PARAMETER") color: Color = Rize.Accent, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    Box(Modifier.background(if (selected) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (selected) Rize.Kakugan else Rize.Border)
+        .clickable { haptic(Haptic.Tick); onClick() }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+        Text(text.uppercase(), style = Type.tech.copy(color = if (selected) Rize.Text else Rize.TextSecondary), maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+fun TechBadge(text: String, lossless: Boolean, modifier: Modifier = Modifier) {
+    val c = if (lossless) Rize.Ok else Rize.TextSecondary
+    Row(modifier.border(1.dp, if (lossless) Rize.Ok.copy(alpha = 0.3f) else Rize.Border, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (lossless) Mark(c, 6.dp)
+        Text(text, style = Type.tech.copy(color = c), maxLines = 1)
+    }
+}
+
+/** Offline state indicator: nothing · accent progress ring · green bar. */
+@Composable
+fun OfflineMark(trackId: Int) {
+    val app = App.instance
+    val entries by app.offline.entries.collectAsState()
+    val prog by app.offline.progress.collectAsState()
+    when {
+        entries.containsKey(trackId) -> Mark(Rize.Ok, 7.dp)
+        prog.containsKey(trackId) -> ProgressRing(prog[trackId] ?: 0f, 16.dp)
+    }
+}
+
+@Composable
+fun ProgressRing(p: Float, size: Dp, color: Color = Rize.Accent) {
+    val anim by animateFloatAsState(p, label = "ring")
+    Canvas(Modifier.size(size)) {
+        val s = Stroke(width = 2.5.dp.toPx())
+        drawArc(color.copy(alpha = 0.2f), 0f, 360f, false, style = s)
+        drawArc(color, -90f, 360f * anim.coerceAtLeast(0.03f), false, style = s)
+    }
+}
+
+// ---------------------------------------------------------------- track row + menu
+/** Ledger row (docs/DESIGN.md §4.10): Nº index (iris dot on the current track), hairline separator, no pills —
+ *  pressed = raised sheet + 2 dp crimson tick on the left. */
+@Composable
+fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo: Boolean = false, extra: String? = null, onRemove: (() -> Unit)? = null) {
+    val app = App.instance
+    val likes by app.store.likes.collectAsState()
+    val liked = t.id in likes
+    var menu by remember { mutableStateOf(false) }
+    val haptic = rememberHaptic()
+    var pressed by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth()
+        .background(if (pressed) Rize.Elevated else Color.Transparent)
+        .drawWithContent {
+            drawContent()
+            drawLine(Rize.Rule, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx())
+            if (current || pressed) drawRect(Rize.Kakugan, Offset.Zero, Size(2.dp.toPx(), size.height))
+        }
+        .pointerInput(t.id) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Tick); onPlay() }, onLongPress = { haptic(Haptic.Light); menu = true }) }
+        .padding(start = 6.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LedgerNo(if (showNo) t.trackNo ?: (index + 1) else index + 1, current)
+        Cover(t.album.coverHash, 128, Modifier.size(44.dp), art = t.localArt)
+        Column(Modifier.weight(1f)) {
+            Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OfflineMark(t.id)
+                Text(listOfNotNull(t.artist.name, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
+        Box {
+            IconBtn(Ico.More, "Mais", size = 34.dp, iconSize = 18.dp) { menu = true }
+            TrackMenu(t, menu, { menu = false }, onRemove)
+        }
+    }
+}
+
+/** Little animated equalizer shown over the cover of the track that is playing (frozen when paused). */
+@Composable
+fun EqBars(playing: Boolean, color: Color = Rize.Accent) {
+    val t = rememberInfiniteTransition(label = "eq")
+    val phases = listOf(0, 180, 90, 270).map { d ->
+        t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520 + d, easing = FastOutSlowInEasing), RepeatMode.Reverse, StartOffset(d)), label = "b$d")
+    }
+    Canvas(Modifier.size(20.dp, 16.dp)) {
+        val w = size.width / 7f
+        phases.forEachIndexed { i, a ->
+            val h = size.height * (if (playing) a.value else 0.3f)
+            drawRoundRect(color, Offset(i * w * 2f, size.height - h), Size(w, h), CornerRadius(w / 2))
+        }
+    }
+}
+
+@Composable
+fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null) {
+    val app = App.instance
+    val nav = LocalNav.current
+    val likes by app.store.likes.collectAsState()
+    val offline by app.offline.entries.collectAsState()
+    var pickPlaylist by remember { mutableStateOf(false) }
+    var override by remember { mutableStateOf(false) }
+    DropdownMenu(open, onDismiss, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
+        @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, onClick = { onDismiss(); onClick() })
+        item("Tocar a seguir") { app.hub.addToQueue(listOf(t), true); app.store.toast.tryEmit("Toca a seguir") }
+        item("Adicionar à fila") { app.hub.addToQueue(listOf(t), false); app.store.toast.tryEmit("Adicionada à fila") }
+        item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
+        item("Iniciar Smart Radio") { app.hub.startRadio(t) }
+        item("Adicionar à playlist…") { pickPlaylist = true }
+        if (t.id > 0) { if (t.id in offline) item("Remover do celular") { app.offline.remove(t.id) } else item("Baixar no celular") { app.offline.enqueue(listOf(t)); app.store.toast.tryEmit("Baixando no celular…") } }
+        onRemove?.let { item("Remover desta playlist") { it() } }
+        item("Ir para o álbum") { nav.go(Route.Album(t.album.id)) }
+        item("Ir para o artista") { nav.go(Route.Artist(t.artist.id)) }
+        if (t.id < 0) item("Enviar ao servidor") { App.instance.scope.launch { runCatching { com.rizetune.app.data.DeviceMusic.upload(App.instance, app.api, t) }
+            .onSuccess { app.store.toast.tryEmit(if (it.optBoolean("existing")) "Já estava no acervo" else if (it.has("error")) "Falhou: ${it.optString("error")}" else "Enviada ao servidor") }
+            .onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") } } }
+        if (t.id > 0 && com.rizetune.app.data.ServerFeatures.ingest) item("Corrigir faixa (Override)") { override = true }
+    }
+    if (pickPlaylist) PlaylistPicker(listOf(t)) { pickPlaylist = false }
+    if (override) OverrideDialog(t) { override = false }
+}
+
+@Composable
+fun PlaylistPicker(tracks: List<Track>, onDone: () -> Unit) {
+    val app = App.instance
+    val pls by app.store.playlists.collectAsState()
+    val scope = rememberCoroutineScope()
+    val haptic = rememberHaptic()
+    var newName by remember { mutableStateOf("") }
+    val added = remember { mutableStateListOf<Int>() }
+    AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
+        title = { Text(if (tracks.size == 1) "Adicionar “${tracks[0].title}”" else "Adicionar ${plural(tracks.size, "música", "músicas")}", style = Type.h2, maxLines = 2) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Toque nas playlists — dá para escolher várias.", style = Type.sub)
+                pls.filter { it.mine || it.collaborative }.forEach { p ->
+                    val done = p.id in added
+                    Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).background(if (done) Rize.Accent.copy(alpha = 0.12f) else Color.Transparent).clickable(enabled = !done) {
+                        haptic(Haptic.Tick)
+                        scope.launch { runCatching { app.api.addToPlaylist(p.id, tracks.map { it.id }) }.onSuccess { added += p.id; app.refresh() }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+                    }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Cover(p.covers.firstOrNull(), 128, Modifier.size(40.dp))
+                        Column(Modifier.weight(1f)) { Text(p.name, style = Type.title, maxLines = 2); Text(plural(p.trackCount, "música", "músicas"), style = Type.sub) }
+                        if (done) Text("ADICIONADA", style = Type.tech.copy(color = Rize.Kakugan))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newName, { newName = it }, placeholder = { Text("Nova playlist…") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(enabled = newName.isNotBlank(), onClick = {
+                        val n = newName.trim(); newName = ""
+                        scope.launch { runCatching { app.api.createPlaylist(n, false, tracks.map { it.id }) }.onSuccess { id -> added += id; app.refresh(); app.store.toast.tryEmit("“$n” criada") } }
+                    }) { Text("Criar", color = Rize.Accent) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDone) { Text(if (added.isEmpty()) "Fechar" else "Pronto", color = Rize.Accent) } })
+}
+
+@Composable
+fun OverrideDialog(t: Track, onDone: () -> Unit) {
+    val app = App.instance
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
+        title = { Text("Corrigir faixa", style = Type.h2) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Substitui o áudio de “${t.title}” para todos. Cole um link do YouTube, SoundCloud ou Bandcamp.", style = Type.sub)
+            OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://www.youtube.com/watch?v=…") }, modifier = Modifier.fillMaxWidth())
+        } },
+        confirmButton = { TextButton(enabled = url.startsWith("https://"), onClick = {
+            scope.launch { runCatching { app.api.override(t.id, url.trim()) }.onSuccess { app.store.toast.tryEmit("Override na fila do worker") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") }; onDone() }
+        }) { Text("Substituir", color = Rize.Accent) } },
+        dismissButton = { TextButton(onDone) { Text("Cancelar", color = Rize.TextSecondary) } })
+}
+
+// ---------------------------------------------------------------- seek: the zipper (waveform as tooth bars when known)
+@Composable
+fun Waveseek(peaks: FloatArray?, progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, showTimes: Boolean = true) =
+    ZipperSeek(progress, durationMs, onSeek, modifier, peaks = peaks, height = height, showTimes = showTimes)
+
+@Composable
+fun EmptyState(text: String) = KanjiEmpty(text)
+
+val GreetingStyle: TextStyle get() = Type.display

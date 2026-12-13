@@ -1,0 +1,30 @@
+[English](README.md) · **Português (Brasil)**
+
+# RizeTune — Edição Local (Android)
+
+Fork do app Android (`apps/mobile`) **sem servidor e sem login**: o acervo é a música que já está no celular (MediaStore).
+No celular aparece como **RizeTune**; instala ao lado do app do servidor (`applicationId = com.rizetune.local`).
+
+- `data/Api.kt` mantém a mesma interface usada pela UI, mas responde tudo localmente: catálogo via MediaStore,
+  curtidas/playlists/histórico em JSON no armazenamento privado do app, Smart Radio / Smart Shuffle / Rize Recap calculados no aparelho.
+- Letras: LRCLIB direto do celular (opcional, desligável em Ajustes) com cache local.
+- **Frequência** busca no acervo e na internet direto do celular: catálogo Deezer (metadados/capas) + áudio do YouTube Music via
+  [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). ▶ ouve na hora sem salvar; ⇩ salva em `Música/RizeTune`
+  (metadados limpos guardados em `downloads.json` do app, já que o arquivo do YouTube vem sem tags).
+- Áudios do WhatsApp (notas de voz/áudios recebidos) ficam ocultos — desligável em Ajustes.
+- Auto-update: lê só `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (arquivo estático no GitHub Releases).
+- Removidos: login, Conversa/chat, Jam, Connect, Blends, importação Spotify/YouTube, envio de arquivos.
+- Gesto L: curte/descurte a música que está tocando (no app normal ele envia para a conversa).
+- Backup/restauração de curtidas, playlists e histórico em JSON (Ajustes).
+- Rádio da busca: tocar uma música pela Frequência emenda músicas parecidas (o "Mix" do YouTube daquela música, resolvido no celular;
+  sem internet cai no Smart Radio do acervo). Playlists do YouTube aparecem numa seção própria da busca e tocam na hora.
+- Mesma camada visual/sonora do app do servidor: batida sincronizada com o que sai do alto-falante (`SyncedSink` + `Spectrum`),
+  visualizers Kagune / Espectro / Vinil / Warp, letras com temas (Aa), verso quebrado preenchendo linha a linha,
+  "• • •" nos instrumentais e botão AO VIVO, modo paisagem, mini player com swipe/flick e atalhos pro visualizer
+  (toque duplo na capa, botão na barra, segurar o mini player). Visual "20区 · Ink & Kakugan" ([docs/DESIGN.pt-BR.md](../../docs/DESIGN.pt-BR.md)): lados Ghoul/Humano (Ajustes), Rajdhani em caixa alta nos títulos e rótulos, Inter no texto.
+
+```powershell
+cd apps/mobile-local; $env:JAVA_HOME="<pasta do JDK 17>"; ./gradlew.bat :app:assembleRelease
+```
+APK: `app/build/outputs/apk/release/app-release.apk`. Sem as variáveis `RIZETUNE_KEYSTORE*` (veja `app/build.gradle.kts`) o build usa a chave de debug.
+As versões publicadas saem do GitHub Actions (`.github/workflows/release.yml`) como `rizetune-local.apk`.

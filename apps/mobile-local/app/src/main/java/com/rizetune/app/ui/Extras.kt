@@ -1,0 +1,340 @@
+package com.rizetune.app.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import coil3.compose.AsyncImage
+import com.rizetune.app.App
+import com.rizetune.app.BuildConfig
+import com.rizetune.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.security.MessageDigest
+
+// ======================================================================= profile & customization
+data class Profile(val displayName: String, val avatarHash: String?, val prefs: JSONObject)
+
+/** Local edition: name, photo and accent are stored only on this phone. */
+object ProfileStore {
+    val profile = mutableStateOf<Profile?>(null)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("profile", Context.MODE_PRIVATE)
+    private fun avatarFile(ctx: Context) = File(ctx.filesDir, "avatar.jpg")
+
+    fun applyCached(ctx: Context) {
+        prefs(ctx).getString("accent", null)?.let { Rize.applyAccent(it) }
+    }
+
+    fun load() {
+        val ctx = App.instance
+        val p = prefs(ctx)
+        val av = avatarFile(ctx).takeIf { it.exists() }?.let { "${it.absolutePath}?v=${it.lastModified()}" }
+        profile.value = Profile(p.getString("name", "") ?: "", av, JSONObject().apply { p.getString("accent", null)?.let { put("accent", it) } })
+    }
+
+    suspend fun save(displayName: String? = null, prefs: JSONObject? = null) = withContext(Dispatchers.IO) {
+        val e = prefs(App.instance).edit()
+        displayName?.let { e.putString("name", it) }
+        prefs?.optString("accent")?.takeIf { it.isNotEmpty() }?.let { e.putString("accent", it) }
+        e.apply()
+        withContext(Dispatchers.Main) { load() }
+    }
+
+    suspend fun uploadAvatar(ctx: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val src = ctx.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it) } ?: error("imagem inválida")
+        val side = minOf(src.width, src.height)
+        val sq = android.graphics.Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+        val small = android.graphics.Bitmap.createScaledBitmap(sq, 256, 256, true)
+        avatarFile(ctx).outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+        withContext(Dispatchers.Main) { load() }
+    }
+
+    /** avatarHash holds the local file path in this edition. */
+    fun avatarUrl(hash: String?) = hash?.substringBefore('?')?.let { File(it) }?.takeIf { it.exists() }
+}
+
+
+@Composable
+fun Avatar(size: Int = 40) {
+    val p by ProfileStore.profile
+    val name = p?.displayName?.takeIf { it.isNotBlank() } ?: "R"
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Rize.AccentGradient), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), style = Type.h2.copy(color = Rize.OnAccent, fontSize = (size / 2.4f).sp))
+        ProfileStore.avatarUrl(p?.avatarHash)?.let { AsyncImage(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+@Composable
+fun CustomizeCard() {
+    val ctx = LocalContext.current
+    val app = App.instance
+    val scope = rememberCoroutineScope()
+    val p by ProfileStore.profile
+    var name by remember(p) { mutableStateOf(p?.displayName ?: "") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { runCatching { ProfileStore.uploadAvatar(ctx, uri) }.onSuccess { app.store.toast.tryEmit("Foto atualizada") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+    }
+    Column(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).inkPanel().padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Kicker("Personalizar")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Avatar(72) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Seu nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Toque na foto para trocar", style = Type.sub)
+            }
+        }
+        AccentButton("Salvar nome") { scope.launch { runCatching { ProfileStore.save(displayName = name.trim()) }.onSuccess { app.store.toast.tryEmit("Salvo") } } }
+        Text("LADO", style = Type.tech.copy(color = Rize.TextMuted))
+        Text("Ghoul: página de tinta. Humano: papel. O player e o visualizer usam sempre a máscara (tinta).", style = Type.sub)
+        // the iris grows from the chip that was tapped
+        var ghoulAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        var humanAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.onGloballyPositioned { ghoulAt = it.boundsInRoot().center }) { MChip("喰 Ghoul", !Rize.human) { SideFlip.to(false, ghoulAt) } }
+            Box(Modifier.onGloballyPositioned { humanAt = it.boundsInRoot().center }) { MChip("人 Humano", Rize.human) { SideFlip.to(true, humanAt) } }
+        }
+    }
+}
+
+// ======================================================================= weather (Open-Meteo, no key)
+data class Weather(val city: String, val temp: Int, val feels: Int, val code: Int, val isDay: Boolean, val hum: Int, val wind: Int, val days: List<Triple<String, Int, Pair<Int, Int>>>)
+
+/** WMO weather code -> (kanji, label). Kanji ornaments instead of emoji (docs/DESIGN.md §3). */
+private fun wmo(code: Int, day: Boolean): Pair<String, String> = when (code) {
+    0 -> (if (day) "晴" else "月") to "Céu limpo"
+    1, 2 -> "薄" to "Poucas nuvens"
+    3 -> "曇" to "Nublado"
+    45, 48 -> "霧" to "Neblina"
+    in 51..57 -> "霖" to "Garoa"
+    in 61..67, in 80..82 -> "雨" to "Chuva"
+    in 71..77, 85, 86 -> "雪" to "Neve"
+    in 95..99 -> "雷" to "Tempestade"
+    else -> "天" to "—"
+}
+
+object WeatherStore {
+    val weather = mutableStateOf<Weather?>(null)
+    val needsCity = mutableStateOf(false)
+    private fun p(ctx: Context) = ctx.getSharedPreferences("weather", Context.MODE_PRIVATE)
+
+    suspend fun refresh(ctx: Context) {
+        val sp = p(ctx)
+        val lat = sp.getFloat("lat", Float.NaN); val lon = sp.getFloat("lon", Float.NaN)
+        if (lat.isNaN()) { needsCity.value = true; return }
+        needsCity.value = false
+        runCatching {
+            val j = withContext(Dispatchers.IO) { JSONObject(httpGet("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4")) }
+            val c = j.getJSONObject("current"); val d = j.getJSONObject("daily")
+            val dayNames = listOf("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
+            val days = (1 until d.getJSONArray("time").length()).map { i ->
+                val date = java.time.LocalDate.parse(d.getJSONArray("time").getString(i))
+                Triple(dayNames[date.dayOfWeek.value % 7], d.getJSONArray("weather_code").getInt(i), d.getJSONArray("temperature_2m_min").getDouble(i).toInt() to d.getJSONArray("temperature_2m_max").getDouble(i).toInt())
+            }
+            weather.value = Weather(sp.getString("city", "") ?: "", c.getDouble("temperature_2m").toInt(), c.getDouble("apparent_temperature").toInt(), c.getInt("weather_code"),
+                c.getInt("is_day") == 1, c.getInt("relative_humidity_2m"), c.getDouble("wind_speed_10m").toInt(), days)
+        }
+    }
+
+    suspend fun setCity(ctx: Context, name: String): Boolean {
+        val j = withContext(Dispatchers.IO) { JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=${URLEncoder.encode(name, "UTF-8")}")) }
+        val r = j.optJSONArray("results")?.optJSONObject(0) ?: return false
+        p(ctx).edit().putFloat("lat", r.getDouble("latitude").toFloat()).putFloat("lon", r.getDouble("longitude").toFloat()).putString("city", r.getString("name")).apply()
+        refresh(ctx); return true
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun useLocation(ctx: Context): Boolean {
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val loc = lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time } ?: return false
+        val city = runCatching { withContext(Dispatchers.IO) {
+            JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/reverse?latitude=${loc.latitude}&longitude=${loc.longitude}&language=pt&count=1"))
+                .optJSONArray("results")?.optJSONObject(0)?.optString("name") } }.getOrNull() ?: "Sua localização"
+        p(ctx).edit().putFloat("lat", loc.latitude.toFloat()).putFloat("lon", loc.longitude.toFloat()).putString("city", city).apply()
+        refresh(ctx); return true
+    }
+
+    private fun httpGet(url: String) = App.instance.api.http.newCall(Request.Builder().url(url).header("User-Agent", "RizeTune/1.0").build()).execute().use { it.body.string() }
+}
+
+@Composable
+fun WeatherCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val w by WeatherStore.weather
+    val needs by WeatherStore.needsCity
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { WeatherStore.refresh(ctx) }
+    val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scope.launch { if (!WeatherStore.useLocation(ctx)) editing = true }
+    }
+    val card = Modifier.fillMaxWidth().padding(top = 18.dp).clip(androidx.compose.ui.graphics.RectangleShape)
+        .screentone(alpha = 0.06f).background(Rize.Surface).border(1.dp, Rize.Border, androidx.compose.ui.graphics.RectangleShape)
+        .clickable { editing = true }.padding(16.dp)
+    if (needs && w == null) {
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("天", style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 30.sp, color = Rize.Text))
+                Column {
+                    Text("CLIMA NA SUA RÁDIO", style = Type.tech.copy(color = Rize.Text))
+                    Text("Mostre a previsão do tempo aqui na home.", style = Type.sub)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccentButton("Localização", Modifier.weight(1f)) { locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                GhostButton("Cidade", Modifier.weight(1f)) { editing = true }
+            }
+        }
+    } else w?.let { x ->
+        val (kanji, label) = wmo(x.code, x.isDay)
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(kanji, style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 40.sp, color = Rize.Text))
+                Column(Modifier.weight(1f)) {
+                    Text("${x.temp}°", style = Type.display.copy(fontSize = 38.sp))
+                    Text("$label • sensação ${x.feels}°", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(x.city.uppercase(), style = Type.tech.copy(color = Rize.Accent), maxLines = 1)
+                    Text("UMIDADE ${x.hum}% · VENTO ${x.wind} KM/H", style = Type.tech, maxLines = 1)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                x.days.forEach { (d, code, mm) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(d.uppercase(), style = Type.tech); Text(wmo(code, true).first, style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 18.sp, color = Rize.TextSecondary)); Text("${mm.first}° / ${mm.second}°", style = Type.sub)
+                    }
+                }
+            }
+        }
+    }
+    if (editing) {
+        var city by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { editing = false }, containerColor = Rize.Elevated, title = { Text("Cidade do clima", style = Type.h2) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(city, { city = it }, placeholder = { Text("Ex.: Bauru") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton({ editing = false; locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text("Usar minha localização", color = Rize.Accent) }
+            } },
+            confirmButton = { TextButton(enabled = city.isNotBlank(), onClick = {
+                // offline / bad answer must not crash the app (this scope has no exception handler)
+                scope.launch {
+                    com.rizetune.app.data.catching { WeatherStore.setCity(ctx, city.trim()) }
+                        .onSuccess { if (!it) App.instance.store.toast.tryEmit("Cidade não encontrada") }
+                        .onFailure { App.instance.store.toast.tryEmit("Não deu para buscar a cidade: ${com.rizetune.app.data.friendlyError(it).replaceFirstChar { c -> c.lowercase() }}") }
+                    editing = false
+                }
+            }) { Text("Salvar", color = Rize.Accent) } },
+            dismissButton = { TextButton({ editing = false }) { Text("Cancelar", color = Rize.TextSecondary) } })
+    }
+}
+
+// ======================================================================= auto-update
+/** Public release feed on GitHub Releases (a static JSON + APK — no account, no API). Only used to check/download new versions. */
+const val UPDATE_FEED = "https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json"
+
+object Updater {
+    data class Release(val code: Long, val name: String, val url: String, val sha: String, val size: Long)
+    val available = mutableStateOf<Release?>(null)
+    val progress = mutableStateOf<Float?>(null)
+
+    suspend fun check(): Release? = runCatching {
+        val api = App.instance.api
+        val j = withContext(Dispatchers.IO) { api.http.newCall(Request.Builder().url(UPDATE_FEED).build()).execute().use { JSONObject(it.body.string()) } }
+        val r = Release(j.getLong("versionCode"), j.getString("versionName"), j.getString("url"), j.optString("sha256"), j.optLong("size"))
+        if (r.code > BuildConfig.VERSION_CODE.toLong()) r else null
+    }.getOrNull().also { available.value = it }
+
+    suspend fun install(ctx: Context, r: Release) {
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            App.instance.store.toast.tryEmit("Permita “instalar apps” para o RizeTune e toque em Atualizar de novo")
+            return
+        }
+        val api = App.instance.api
+        val f = File(ctx.cacheDir, "updates/rizetune.apk").apply { parentFile?.mkdirs() }
+        progress.value = 0f
+        withContext(Dispatchers.IO) {
+            api.http.newCall(Request.Builder().url(r.url.toHttpUrlOrNull() ?: UPDATE_FEED.toHttpUrl().resolve(r.url) ?: error("url de atualização inválida")).build()).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}") // never hand an error page to the installer
+                val total = resp.body.contentLength().takeIf { it > 0 } ?: r.size
+                val md = MessageDigest.getInstance("SHA-256")
+                resp.body.byteStream().use { input -> f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024); var done = 0L
+                    while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); md.update(buf, 0, n); done += n; progress.value = done.toFloat() / total }
+                } }
+                val sha = md.digest().joinToString("") { "%02x".format(it) }
+                if (r.sha.isNotEmpty() && !sha.equals(r.sha, true)) { f.delete(); error("arquivo corrompido") }
+            }
+        }
+        progress.value = null
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+@Composable
+fun UpdateDialog() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val r by Updater.available
+    val prog by Updater.progress
+    var dismissed by remember { mutableStateOf(false) }
+    // check at launch and whenever the app comes back to the foreground (at most every 30 min)
+    var lastCheck by remember { mutableLongStateOf(0L) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        if (System.currentTimeMillis() - lastCheck > 30 * 60_000L) { lastCheck = System.currentTimeMillis(); dismissed = false; scope.launch { Updater.check() } }
+        onPauseOrDispose { }
+    }
+    val rel = r ?: return
+    if (dismissed) return
+    AlertDialog(onDismissRequest = { if (prog == null) dismissed = true }, containerColor = Rize.Elevated,
+        title = { Text("Nova versão", style = Type.h2) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("RizeTune ${rel.name} está disponível. Atualize para receber as novidades.", style = Type.sub)
+            prog?.let { LinearProgressIndicator(progress = { it }, color = Rize.Accent, trackColor = Rize.Surface, modifier = Modifier.fillMaxWidth()) }
+        } },
+        confirmButton = { TextButton(enabled = prog == null, onClick = {
+            scope.launch { runCatching { Updater.install(ctx, rel) }.onFailure { Updater.progress.value = null; App.instance.store.toast.tryEmit("Falha: ${it.message}") } }
+        }) { Text(if (prog == null) "Atualizar" else "Baixando…", color = Rize.Accent) } },
+        dismissButton = { TextButton({ dismissed = true }, enabled = prog == null) { Text("Depois", color = Rize.TextSecondary) } })
+}

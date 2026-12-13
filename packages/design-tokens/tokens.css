@@ -1,0 +1,207 @@
+/* RizeTune — "20区 · Ink & Kakugan" design tokens (framework-free CSS). Spec: docs/DESIGN.md.
+   Source of truth for web + Tauri. Tailwind v4 users: import ./tailwind.css instead (same values).
+   Two sides of the same page: <html data-side="ghoul"> (default, ink page) or data-side="human" (bone paper).
+   Fonts are bundled (OFL) under /assets/fonts/ — nothing loads from the internet at runtime. */
+
+/* ---------- Fonts: Rajdhani (display + labels), Inter (body). Kanji ornaments use the system Mincho. ---------- */
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/assets/fonts/Rajdhani-Bold.woff2") format("woff2"); font-weight: 700 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-SemiBold.woff2") format("woff2"); font-weight: 600 900; font-style: normal; font-display: swap; }
+
+/* ---------- Ghoul side (default) — and every surface that "wears the mask" (dock, Now Playing, mini player) ---------- */
+:root, [data-side="ghoul"], .ink-scope, [data-side="human"] .ink-scope {
+  color-scheme: dark;
+  --page: #0b0a0a;
+  --sheet: #131111;
+  --sheet-2: #1c1919;
+  --ink: #ece4d8;               /* primary text + 2 px panel borders */
+  --ink-2: #a69e93;             /* secondary text */
+  --ink-3: #8a8279;             /* muted / captions (lifted from #6f6861 to keep 4.5:1 on --sheet-2) */
+  --rule: rgba(236, 228, 216, 0.14);
+  --rule-2: rgba(236, 228, 216, 0.26);   /* zipper teeth, input borders */
+  --kakugan: #e0142f;           /* the only accent: fills, ticks, focus, progress */
+  --kakugan-ink: #f03a4c;       /* crimson used as small text (4.5:1 on ink) */
+  --kakugan-btn: #b8102a;       /* crimson behind bone text (primary button, 4.5:1) */
+  --kakugan-deep: #5c0915;      /* fills behind crimson: pressed chips, selection */
+  --on-kakugan: #ece4d8;
+  --ok: #7fd18b;
+  --warn: #e0a43a;
+  --shadow: rgba(0, 0, 0, 0.72);         /* hard offset shadows of menus / modals (no blur) */
+  --tone-a: 0.08;                        /* screentone opacity */
+}
+[data-side="human"] {
+  color-scheme: light;
+  --page: #ebe3d6;
+  --sheet: #e1d8c9;
+  --sheet-2: #d6ccbb;
+  --ink: #0b0a0a;
+  --ink-2: #4a4540;
+  --ink-3: #615a52;             /* darkened from #7d766d: 4.5:1 on paper */
+  --rule: rgba(11, 10, 10, 0.16);
+  --rule-2: rgba(11, 10, 10, 0.32);
+  --kakugan: #c20e27;
+  --kakugan-ink: #a80c22;
+  --kakugan-btn: #c20e27;
+  --kakugan-deep: #f3c9cd;
+  --on-kakugan: #ece4d8;
+  --ok: #2f7a3b;
+  --warn: #9a6512;
+  --shadow: rgba(11, 10, 10, 0.88);
+  --tone-a: 0.07;
+}
+/* the mask never changes: dock, Now Playing and the mini player stay ink on both sides */
+[data-side="human"] .ink-scope { color-scheme: dark; }
+
+/* ---------- CCG side: the investigators' lab. Clinical white page, steel ink, quinque-blue accent;
+   the "mask" surfaces become a dark steel case instead of ink. ---------- */
+[data-side="ccg"] {
+  color-scheme: light;
+  --page: #eef1f4;
+  --sheet: #e2e7ec;
+  --sheet-2: #d4dbe2;
+  --ink: #0d1117;
+  --ink-2: #3c4652;
+  --ink-3: #56616d;             /* 4.6:1 on --sheet-2 */
+  --rule: rgba(13, 17, 23, 0.14);
+  --rule-2: rgba(13, 17, 23, 0.3);
+  --kakugan: #1f5fc4;
+  --kakugan-ink: #174fa8;
+  --kakugan-btn: #1f5fc4;
+  --kakugan-deep: #cfdcf2;
+  --on-kakugan: #f4f7fa;
+  --ok: #24733a;
+  --warn: #8f5d0c;
+  --shadow: rgba(13, 17, 23, 0.85);
+  --tone-a: 0.06;
+}
+[data-side="ccg"] .ink-scope {
+  color-scheme: dark;
+  --page: #0c1015;
+  --sheet: #121820;
+  --sheet-2: #1a222c;
+  --ink: #e6ebf0;
+  --ink-2: #9aa6b2;
+  --ink-3: #7f8b97;
+  --rule: rgba(230, 235, 240, 0.14);
+  --rule-2: rgba(230, 235, 240, 0.26);
+  --kakugan: #3d8bff;
+  --kakugan-ink: #6aa6ff;
+  --kakugan-btn: #2463c7;
+  --kakugan-deep: #0f2547;
+  --on-kakugan: #f4f7fa;
+  --shadow: rgba(0, 0, 0, 0.72);
+}
+
+/* ---------- Accent override (Ajustes > Aparência). No attribute = the side's own accent.
+   Each accent has an ink-page set and a paper-page set; text variants keep 4.5:1. ---------- */
+[data-accent="crimson"], [data-accent="crimson"] .ink-scope { --kakugan: #e0142f; --kakugan-ink: #f03a4c; --kakugan-btn: #b8102a; --kakugan-deep: #5c0915; }
+[data-accent="crimson"]:is([data-side="human"], [data-side="ccg"]) { --kakugan: #c20e27; --kakugan-ink: #a80c22; --kakugan-btn: #c20e27; --kakugan-deep: #f3c9cd; }
+[data-accent="steel"], [data-accent="steel"] .ink-scope { --kakugan: #3d8bff; --kakugan-ink: #6aa6ff; --kakugan-btn: #2463c7; --kakugan-deep: #0f2547; }
+[data-accent="steel"]:is([data-side="human"], [data-side="ccg"]) { --kakugan: #1f5fc4; --kakugan-ink: #174fa8; --kakugan-btn: #1f5fc4; --kakugan-deep: #cfdcf2; }
+[data-accent="amber"], [data-accent="amber"] .ink-scope { --kakugan: #f0a020; --kakugan-ink: #f5b445; --kakugan-btn: #8a5200; --kakugan-deep: #4a2c00; }
+[data-accent="amber"]:is([data-side="human"], [data-side="ccg"]) { --kakugan: #b86e00; --kakugan-ink: #8a5200; --kakugan-btn: #8a5200; --kakugan-deep: #f3dcb0; }
+[data-accent="violet"], [data-accent="violet"] .ink-scope { --kakugan: #a05cff; --kakugan-ink: #b98aff; --kakugan-btn: #6d32c9; --kakugan-deep: #2c1450; }
+[data-accent="violet"]:is([data-side="human"], [data-side="ccg"]) { --kakugan: #7a35d6; --kakugan-ink: #6227b8; --kakugan-btn: #6d32c9; --kakugan-deep: #e4d6f7; }
+[data-accent="green"], [data-accent="green"] .ink-scope { --kakugan: #2fc46b; --kakugan-ink: #5ad98a; --kakugan-btn: #17693a; --kakugan-deep: #0d3a20; }
+[data-accent="green"]:is([data-side="human"], [data-side="ccg"]) { --kakugan: #1f8a4c; --kakugan-ink: #17693a; --kakugan-btn: #17693a; --kakugan-deep: #cfeeda; }
+
+:root {
+  /* Adaptive album mood (overwritten at runtime from the cover) — tints the Now Playing screentone */
+  --dyn-1: #5c0915;
+  --dyn-2: #1c1919;
+
+  /* Typography */
+  --font-display: "Rajdhani", "Arial Narrow", system-ui, sans-serif;
+  --font-tech: "Rajdhani", "Arial Narrow", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Lyrics in Japanese / Chinese / Korean: Inter keeps the Latin letters, then the system's CJK UI gothic */
+  --font-cjk: "Inter", "Yu Gothic UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", Meiryo,
+    "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --font-kanji: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "MS Mincho", serif;
+
+  /* Spacing (4 px grid) */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+
+  /* Shape: radius 0 everywhere except the iris and avatars */
+  --border-panel: 1.5px;
+  --notch: 8px;                 /* clipped corner of primary buttons (CCG ID tag) */
+
+  /* Ink stroke (brush) and splatter masks */
+  --stroke: url("/assets/ink-stroke.svg");
+  --splatter: url("/assets/ink-splatter.svg");
+
+  /* Motion — cut-like */
+  --ease-cut: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-cut: 140ms;
+  --dur-wipe: 180ms;
+  --dur-side: 240ms;
+}
+/* legacy aliases (older markup / desktop builds) — re-declared on every scope so they follow the side */
+:root, [data-side], .ink-scope {
+  --bg-void: var(--page);
+  --bg-surface: var(--sheet);
+  --bg-elevated: var(--sheet-2);
+  --border-subtle: var(--rule);
+  --border-focus: var(--ink-3);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+  --text-on-accent: var(--on-kakugan);
+  --accent: var(--kakugan);
+  --accent-hi: var(--kakugan);
+  --accent-lo: var(--kakugan);
+  --accent-2: var(--kakugan);
+  --danger: var(--kakugan-ink);
+  --ease-snappy: var(--ease-cut);
+  --ease-sheet: var(--ease-cut);
+  --dur-snappy: var(--dur-cut);
+  --dur-sheet: 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-cut: 1ms; --dur-wipe: 1ms; --dur-side: 1ms; }
+  :root, [data-side], .ink-scope { --dur-sheet: 1ms; }
+}
+
+/* ---------- Reusable primitives ---------- */
+/* Kept for old markup: a solid sheet, never glass. */
+.rt-glass { background: var(--sheet); border: var(--border-panel) solid var(--rule); }
+
+/* The kakugan mark: a 3 × 12 px crimson bar echoing the logo's centre bar. `.rt-diamond` is a legacy alias. */
+.rt-mark, .rt-diamond {
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  color: var(--kakugan);
+  background: currentColor;
+  vertical-align: -1px;
+  flex: none;
+}
+
+/* Label: timecodes, tags, buttons — Rajdhani SemiBold, uppercase, tracked, tabular */
+.rt-tech {
+  font-family: var(--font-tech);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Screentone: halftone dots for hero areas, chapter headers, empty states (never behind body text) */
+.rt-tone { position: relative; isolation: isolate; }
+.rt-tone::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--tone-a);
+  background: radial-gradient(var(--ink) 0.7px, transparent 0.9px) 0 0 / 5px 5px;
+}
+
+/* Kanji ornament (decorative only — always aria-hidden) */
+.rt-kanji { font-family: var(--font-kanji); font-weight: 600; font-style: normal; line-height: 1; }
+
+/* Wordmark: RIZE in ink + TUNE in crimson */
+.rt-wordmark { font: 700 16px/1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.rt-wordmark span { color: var(--kakugan-ink); }

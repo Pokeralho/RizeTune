@@ -1,0 +1,452 @@
+package com.rizetune.app.playback
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.rizetune.app.data.Api
+import com.rizetune.app.data.Track
+import com.rizetune.app.offline.Offline
+import com.rizetune.app.offline.Scrobbler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.time.Instant
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.pow
+
+enum class Shuffle { OFF, REAL, SMART }
+
+/** PlayerHub.setSleep value for "stop at the end of this song". */
+const val SLEEP_END_OF_TRACK = -1
+
+data class PlayerUi(
+    val track: Track? = null, val playing: Boolean = false, val buffering: Boolean = false,
+    val queue: List<Track> = emptyList(), val index: Int = -1, val shuffle: Shuffle = Shuffle.OFF,
+    val source: String = "", val error: String? = null,
+)
+
+/** Shared Jam state as broadcast by the server. */
+data class JamState(
+    val code: String, val members: List<Pair<Int, String>>, val online: Set<Int>, val trackId: Int?, val playing: Boolean,
+    val positionMs: Long, val anchor: Long, val queue: List<Triple<Int, String, String>>, val lastAction: String?,
+)
+
+@OptIn(UnstableApi::class)
+class PlayerHub(private val ctx: Context, private val api: Api, private val offline: Offline, private val scrobbler: Scrobbler) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val dsp = Dsp(ctx)
+    val ui = MutableStateFlow(PlayerUi(shuffle = runCatching { Shuffle.valueOf(ctx.getSharedPreferences("settings", 0).getString("shuffle", "OFF")!!) }.getOrDefault(Shuffle.OFF)))
+
+    private val http = DefaultHttpDataSource.Factory().setUserAgent("RizeTune-Android/1.0").setAllowCrossProtocolRedirects(true)
+    private val authed = ResolvingDataSource.Factory(http) { spec ->
+        val h = api.authHeader()
+        if (h != null && spec.uri.scheme?.startsWith("http") == true) spec.withAdditionalHeaders(mapOf("Authorization" to h)) else spec
+    }
+    val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
+                SyncedSink(androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(androidx.media3.exoplayer.audio.TeeAudioProcessor(Spectrum)))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build())
+        })
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, authed)))
+        // start as soon as ~0.5 s is buffered (default waits 2.5 s) — the source is our own server, rebuffers are rare
+        .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 500, 1_500).build())
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    private var tracks: List<Track> = emptyList() // in playback order (== exo media items)
+    private var original: List<Track> = emptyList() // context order, restored when shuffle is turned off
+
+    // Jam: when set, user actions are sent to the server instead of applied locally
+    var jamSend: ((String, JSONObject) -> Unit)? = null
+    val jam = MutableStateFlow<JamState?>(null)
+    val drift = MutableStateFlow(0L)
+    var serverNow: () -> Long = { System.currentTimeMillis() }
+    var onStateChanged: (() -> Unit)? = null
+
+    init {
+        dsp.attach(exo.audioSessionId)
+        applyDsp()
+        exo.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                finishScrobble(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+                startScrobble()
+                applyDsp()
+                publish()
+                warmNext()
+                topUpRadio()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { accumulate(); publish() }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepEndOfTrack()
+                publish()
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) {
+                    finishScrobble(true)
+                    if (sleep.value.endOfTrack) sleepEndOfTrack()
+                    else if (ui.value.shuffle == Shuffle.SMART) current()?.let { startRadio(it) }
+                }
+                publish()
+            }
+            override fun onPlayerError(error: PlaybackException) { ui.update { it.copy(error = error.message) }; publish() }
+            override fun onAudioSessionIdChanged(audioSessionId: Int) { dsp.attach(audioSessionId) }
+        })
+        scope.launch { dsp.state.collect { applyDsp() } }
+        scope.launch { while (isActive) { delay(500); jamTick() } }
+    }
+
+    /** Streaming-only tracks take a few seconds to resolve on the server: ask for the next one early (HEAD). */
+    private fun warmNext() {
+        val nxt = tracks.getOrNull(exo.currentMediaItemIndex + 1) ?: return
+        if (!nxt.remote || offline.isOffline(nxt.id)) return
+        val req = okhttp3.Request.Builder().url(api.streamUrl(nxt.id)).head().apply { api.authHeader()?.let { header("Authorization", it) } }.build()
+        api.http.newCall(req).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+        })
+    }
+
+    fun current(): Track? = exo.currentMediaItem?.mediaId?.toIntOrNull()?.let { id -> tracks.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.id == id } ?: tracks.firstOrNull { it.id == id } }
+    fun positionMs() = exo.currentPosition
+    /** A song still being fetched streams from a growing file: the player's length is only "what arrived so far".
+     *  Trust the catalog length unless the file says something close to it (else the bar fills up mid-song). */
+    fun durationMs(): Long {
+        val meta = current()?.durationMs ?: 0L
+        val real = exo.duration.takeIf { it > 0 } ?: return meta
+        return if (meta > 0 && real < meta - 2000) meta else real
+    }
+    /** "Playing" for the UI = the user wants it to play (also while it buffers), minus a fade-out in progress. */
+    private fun wantsPlay() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
+
+    private fun publish() {
+        ui.update { it.copy(track = current(), playing = wantsPlay(), buffering = exo.playbackState == Player.STATE_BUFFERING, queue = tracks, index = exo.currentMediaItemIndex) }
+        onStateChanged?.invoke()
+    }
+
+    private fun item(t: Track): MediaItem = MediaItem.Builder()
+        .setMediaId(t.id.toString())
+        .setUri(t.localUri?.let(Uri::parse) ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.name).setAlbumTitle(t.album.title)
+            .setArtworkUri((t.localArt ?: api.coverUrl(t.album.coverHash, 512))?.let(Uri::parse)).setIsPlayable(true).build())
+        .build()
+
+    private fun applyDsp() {
+        val s = dsp.state.value
+        exo.skipSilenceEnabled = s.skipSilence
+        exo.playbackParameters = PlaybackParameters(s.speed, s.pitch)
+        Spectrum.speed = s.speed
+        // ReplayGain (attenuation only) + negative preamp via player volume
+        val rg = if (s.replayGain) current()?.replayGainDb ?: 0.0 else 0.0
+        val pre = if (s.enabled && s.preampDb < 0) s.preampDb.toDouble() else 0.0
+        baseVolume = 10.0.pow((rg + pre) / 20).toFloat().coerceIn(0f, 1f)
+        pushVolume()
+    }
+
+    // ---------------------------------------------------------------- click-free transport (short volume fades instead of hard cuts)
+    private var baseVolume = 1f
+    private var fadeLevel = 1f
+    private var fadeJob: kotlinx.coroutines.Job? = null
+    private var pausing = false
+    private fun pushVolume() { exo.volume = (baseVolume * fadeLevel).coerceIn(0f, 1f) }
+    private fun fadeTo(to: Float, ms: Long, then: (() -> Unit)? = null) {
+        fadeJob?.cancel()
+        val from = fadeLevel
+        fadeJob = scope.launch {
+            val steps = (ms / 12).toInt().coerceAtLeast(1)
+            for (i in 1..steps) {
+                val x = i / steps.toFloat()
+                fadeLevel = from + (to - from) * (if (to > from) 1f - (1f - x) * (1f - x) else x * x) // ease-out in, ease-in out
+                pushVolume(); delay(12)
+            }
+            fadeLevel = to; pushVolume()
+            then?.invoke()
+        }
+    }
+    /** Wait until the new position is audible, then fade back in. */
+    private fun fadeInWhenReady(ms: Long = 160) {
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            var waited = 0
+            while ((exo.playbackState == Player.STATE_BUFFERING || !exo.isPlaying) && waited < 3000) { delay(16); waited += 16 }
+            delay(40) // the audio output needs a moment to actually start
+            fadeTo(1f, ms)
+        }
+    }
+    private fun dipAround(action: () -> Unit) {
+        if (!exo.isPlaying || pausing) { action(); return }
+        fadeTo(0f, 70) { action(); fadeLevel = 0f; pushVolume(); fadeInWhenReady() }
+    }
+
+    // ---------------------------------------------------------------- sleep timer (mirrors web setSleep): lives here, so it survives the UI closing
+    /** endsAt = wall-clock deadline (0 = none); endOfTrack = stop when the current song ends instead of advancing. */
+    data class Sleep(val endsAt: Long = 0L, val endOfTrack: Boolean = false)
+    val sleep = MutableStateFlow(Sleep())
+    /** Messages for the app-wide toast. */
+    val toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private var sleepJob: Job? = null
+    /** minutes > 0: slow fade-out and pause after that long · SLEEP_END_OF_TRACK: stop at the end of this song · 0: off. */
+    fun setSleep(minutes: Int) {
+        sleepJob?.cancel(); sleepJob = null
+        exo.pauseAtEndOfMediaItems = minutes == SLEEP_END_OF_TRACK
+        sleep.value = when {
+            minutes > 0 -> Sleep(endsAt = System.currentTimeMillis() + minutes * 60_000L)
+            minutes == SLEEP_END_OF_TRACK -> Sleep(endOfTrack = true)
+            else -> Sleep()
+        }
+        if (minutes > 0) sleepJob = scope.launch {
+            // wall clock, in short naps: delay() alone runs on uptime, which stops while the phone sleeps
+            while (isActive) { val left = sleep.value.endsAt - System.currentTimeMillis(); if (left <= 0) break; delay(left.coerceAtMost(15_000)) }
+            sleepJob = null
+            sleep.value = Sleep()
+            sleepNow()
+        }
+    }
+    private fun sleepNow() {
+        if (!wantsPlay()) return
+        if (jamSend != null) { pause(); toasts.tryEmit("Timer: boa noite"); return }
+        // a slow 8 s fade, then pause (the next ▶ fades back in as usual)
+        fadeTo(0f, 8000) { if (exo.playWhenReady) exo.pause(); fadeLevel = 1f; pushVolume(); publish(); toasts.tryEmit("Timer: boa noite") }
+    }
+    private fun sleepEndOfTrack() {
+        if (!sleep.value.endOfTrack) return
+        exo.pauseAtEndOfMediaItems = false
+        sleep.value = Sleep()
+        toasts.tryEmit("Timer: fim da faixa")
+    }
+
+    // ---------------------------------------------------------------- queue & shuffle
+    private fun realShuffle(list: List<Track>, first: Track?): List<Track> {
+        val rest = list.filter { it !== first }.shuffled().toMutableList() // Fisher–Yates
+        val out = mutableListOf<Track>().apply { first?.let(::add) }
+        while (rest.isNotEmpty()) {
+            val prev = out.lastOrNull()?.artist?.id
+            val k = rest.indexOfFirst { it.artist.id != prev }.takeIf { it >= 0 } ?: 0
+            out += rest.removeAt(k)
+        }
+        return out
+    }
+
+    fun playContext(list: List<Track>, index: Int, source: String, radio: Boolean = false) {
+        if (list.isEmpty()) return
+        radioOn = radio
+        jamSend?.let { send -> send("jam.load", JSONObject().put("trackId", list[index.coerceAtLeast(0)].id).put("positionMs", 0)); return }
+        scope.launch {
+            val first = if (index >= 0) list[index] else if (ui.value.shuffle == Shuffle.OFF) list[0] else list.random()
+            val ordered = when (ui.value.shuffle) {
+                Shuffle.OFF -> list
+                Shuffle.REAL -> realShuffle(list, first)
+                Shuffle.SMART -> runCatching {
+                    val byId = list.associateBy { it.id }
+                    val o = api.smartShuffle(list.map { it.id }).mapNotNull { byId[it] }
+                    listOf(first) + o.filter { it.id != first.id }
+                }.getOrElse { realShuffle(list, first) }
+            }
+            val start = if (ui.value.shuffle == Shuffle.OFF) ordered.indexOf(first) else 0
+            tracks = ordered; original = list
+            ui.update { it.copy(source = source, error = null) }
+            exo.setMediaItems(ordered.map(::item), start, 0)
+            exo.prepare(); exo.play()
+            publish()
+        }
+    }
+
+    fun addToQueue(list: List<Track>, next: Boolean) {
+        jamSend?.let { send -> list.forEach { send("jam.enqueue", JSONObject().put("trackId", it.id)) }; return }
+        if (exo.mediaItemCount == 0) return playContext(list, 0, "FILA")
+        val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
+        exo.addMediaItems(at, list.map(::item))
+        tracks = tracks.toMutableList().apply { addAll(at.coerceAtMost(size), list) }
+        publish()
+    }
+
+    fun removeAt(i: Int) {
+        if (i <= exo.currentMediaItemIndex || i >= exo.mediaItemCount) return
+        exo.removeMediaItem(i); tracks = tracks.toMutableList().apply { removeAt(i) }; publish()
+    }
+
+    fun setShuffle(mode: Shuffle) {
+        ctx.getSharedPreferences("settings", 0).edit().putString("shuffle", mode.name).apply()
+        ui.update { it.copy(shuffle = mode) }
+        val cur = exo.currentMediaItemIndex
+        if (jamSend != null || cur < 0 || exo.mediaItemCount <= cur + 1) return
+        scope.launch {
+            val upcoming = tracks.drop(cur + 1)
+            val reordered = when (mode) {
+                Shuffle.OFF -> { val cur0 = original.indexOf(tracks[cur]); original.drop(cur0 + 1).filter { it in upcoming } }
+                Shuffle.REAL -> realShuffle(upcoming, null)
+                Shuffle.SMART -> runCatching { val byId = upcoming.associateBy { it.id }; api.smartShuffle(upcoming.map { it.id }).mapNotNull { byId[it] } }.getOrElse { realShuffle(upcoming, null) }
+            }
+            exo.removeMediaItems(cur + 1, exo.mediaItemCount)
+            exo.addMediaItems(reordered.map(::item))
+            tracks = tracks.take(cur + 1) + reordered
+            publish()
+        }
+    }
+    fun cycleShuffle() = setShuffle(when (ui.value.shuffle) { Shuffle.OFF -> Shuffle.REAL; Shuffle.REAL -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
+
+    // ---------------------------------------------------------------- search radio: the song, then similar ones (random), refilled as it plays
+    private var radioOn = false
+    private var radioLoading = false
+    /** Played from search: this track now, and a never-ending tail of similar songs after it. */
+    fun playWithRadio(t: Track) {
+        if (jamSend != null) return playContext(listOf(t), 0, "BUSCA")
+        playContext(listOf(t), 0, "RÁDIO • ${t.title}".uppercase(), radio = true)
+        topUpRadio(force = true, seed = t)
+    }
+    private fun topUpRadio(force: Boolean = false, seed: Track? = null) {
+        if (!radioOn || radioLoading || jamSend != null) return
+        val left = tracks.size - 1 - exo.currentMediaItemIndex
+        if (!force && left > 2) return
+        val s = seed ?: tracks.lastOrNull() ?: return
+        radioLoading = true
+        scope.launch {
+            runCatching { api.radioSimilar(s.id, tracks.map { it.id } + s.id, 8) }.onSuccess { more ->
+                val have = tracks.map { it.id }.toSet()
+                val fresh = more.filter { it.id !in have }
+                if (radioOn && fresh.isNotEmpty()) {
+                    if (exo.mediaItemCount == 0) { radioLoading = false; return@launch }
+                    exo.addMediaItems(fresh.map(::item))
+                    tracks = tracks + fresh; original = original + fresh
+                    publish()
+                }
+            }
+            radioLoading = false
+        }
+    }
+
+    fun startRadio(seed: Track) = scope.launch {
+        runCatching { api.radio(seed.id) }.onSuccess { list ->
+            if (list.isEmpty()) return@onSuccess
+            val prev = ui.value.shuffle
+            ui.update { it.copy(shuffle = Shuffle.OFF) }
+            playContext(list, 0, "RÁDIO • ${seed.title}".uppercase())
+            delay(50); ui.update { it.copy(shuffle = prev) }
+        }
+    }
+
+    // ---------------------------------------------------------------- transport (Jam-aware)
+    private fun jam(action: String, data: JSONObject = JSONObject()): Boolean { val s = jamSend ?: return false; s(action, data); return true }
+    fun toggle() {
+        val playing = wantsPlay() // buffering counts as playing: the button can always pause
+        if (jam(if (playing) "jam.pause" else "jam.play")) return
+        if (playing) {
+            pausing = true; publishPausing(true)
+            fadeTo(0f, 120) { pausing = false; exo.pause(); fadeLevel = 1f; pushVolume() }
+        } else if (pausing) {
+            pausing = false; publishPausing(false); fadeTo(1f, 140)
+        } else {
+            if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+            fadeJob?.cancel(); fadeLevel = 0f; pushVolume()
+            exo.play(); fadeInWhenReady(200)
+        }
+    }
+    private fun publishPausing(p: Boolean) { ui.update { it.copy(playing = !p && exo.playWhenReady) }; onStateChanged?.invoke() }
+    fun play() { if (!wantsPlay()) toggle() }
+    fun pause() { if (wantsPlay()) toggle() }
+    /** Notification swiped away: stop and drop the queue so nothing is left "now playing". */
+    fun close() { radioOn = false; setSleep(0); pause(); exo.stop(); exo.clearMediaItems(); tracks = emptyList(); publish() }
+    fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART) startRadio(it) } }
+    fun prev() { if (jam("jam.prev")) return; dipAround { if (exo.currentPosition > 3000 || !exo.hasPreviousMediaItem()) exo.seekTo(0) else exo.seekToPreviousMediaItem() } }
+    fun seekTo(ms: Long) { if (jam("jam.seek", JSONObject().put("positionMs", ms))) return; dipAround { exo.seekTo(ms) }; onStateChanged?.invoke() }
+    fun jumpTo(i: Int) { if (i in 0 until exo.mediaItemCount) { dipAround { exo.seekTo(i, 0); exo.play() }; if (!exo.isPlaying) exo.play() } }
+
+    /** Load a list without touching shuffle state (Connect handoff / Jam). */
+    fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: String) {
+        radioOn = false
+        tracks = list; original = list
+        ui.update { it.copy(source = source) }
+        exo.setMediaItems(list.map(::item), index, positionMs)
+        exo.prepare(); exo.playWhenReady = play
+        publish()
+    }
+
+    /** Swap stream → local file when a download completes for an upcoming item. */
+    fun refreshSources() {
+        val cur = exo.currentMediaItemIndex
+        for (i in cur + 1 until exo.mediaItemCount) tracks.getOrNull(i)?.let { if (offline.isOffline(it.id)) exo.replaceMediaItem(i, item(it)) }
+    }
+
+    // ---------------------------------------------------------------- scrobbling (offline queue)
+    private var scrobbleTrack: Track? = null
+    private var scrobbleStart: String? = null
+    private var playedMs = 0L
+    private var playingSince = 0L
+    private fun accumulate() {
+        val now = System.currentTimeMillis()
+        if (playingSince > 0) playedMs += now - playingSince
+        playingSince = if (exo.isPlaying) now else 0
+    }
+    private fun startScrobble() { scrobbleTrack = current(); scrobbleStart = Instant.now().toString(); playedMs = 0; playingSince = if (exo.isPlaying) System.currentTimeMillis() else 0 }
+    private fun finishScrobble(completed: Boolean) {
+        accumulate()
+        val t = scrobbleTrack ?: return
+        if (t.id < 0) { scrobbleTrack = null; return } // device files aren't in the server catalog
+        val played = playedMs
+        scrobbleTrack = null
+        if (played < 1000) return
+        val j = jam.value
+        scrobbler.add(JSONObject().put("clientEventId", UUID.randomUUID().toString()).put("trackId", t.id).put("startedAt", scrobbleStart)
+            .put("playedMs", played).put("completed", completed || played > t.durationMs * 0.9).put("skipped", !completed && played < 15000)
+            .put("device", "android").put("source", if (j != null) "jam" else when (ui.value.shuffle) { Shuffle.OFF -> "library"; Shuffle.REAL -> "shuffle"; Shuffle.SMART -> "smart" })
+            .apply { if (j != null) put("jamId", j.code) })
+    }
+
+    // ---------------------------------------------------------------- Jam sync: <40 ms ignore · 40–180 ms ±2% speed · >180 ms seek
+    private var loadingJamTrack: Int? = null
+    fun applyJam(state: JamState?, resolve: suspend (Int) -> Track) {
+        jam.value = state
+        if (state == null) { exo.playbackParameters = PlaybackParameters(dsp.state.value.speed, dsp.state.value.pitch); return }
+        val tid = state.trackId ?: return
+        if (current()?.id != tid && loadingJamTrack != tid) {
+            loadingJamTrack = tid
+            scope.launch {
+                runCatching { resolve(tid) }.onSuccess { t -> loadExternal(listOf(t), 0, expected(state).coerceAtLeast(0), state.playing, "JAM • ${state.code}") }
+                loadingJamTrack = null
+            }
+        } else jamTick(hard = true)
+    }
+    private fun expected(j: JamState) = if (j.playing) j.positionMs + (serverNow() - j.anchor) else j.positionMs
+    private fun jamTick(hard: Boolean = false) {
+        val j = jam.value ?: return
+        if (current()?.id != j.trackId || exo.playbackState != Player.STATE_READY) return
+        val exp = expected(j)
+        if (!j.playing) { if (exo.playWhenReady) exo.pause(); if (abs(exo.currentPosition - exp) > 250) exo.seekTo(exp); drift.value = 0; return }
+        if (exp < 0) { exo.pause(); return }
+        if (!exo.playWhenReady) { exo.seekTo(exp); exo.play() }
+        val diff = exo.currentPosition - exp
+        drift.value = diff
+        val base = PlaybackParameters(1f, 1f)
+        exo.playbackParameters = when {
+            hard || abs(diff) > 180 -> { exo.seekTo(exp); base }
+            abs(diff) > 40 -> PlaybackParameters(if (diff > 0) 0.98f else 1.02f, 1f)
+            else -> base
+        }
+    }
+
+    fun release() { sleepJob?.cancel(); dsp.release(); exo.release() }
+}

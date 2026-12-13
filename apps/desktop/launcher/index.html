@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>RizeTune</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face { font-family: "Rajdhani"; src: url("fonts/Rajdhani-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  :root { color-scheme: dark; --ink: #ece4d8; --ink-2: #b9b0a5; --ink-3: #8a8279; --paper: #0b0a0a; --sheet: #141212; --rule: #2b2927;
+    --kakugan: #e0142f; --kakugan-ink: #f03a4c; --kakugan-btn: #b8102a; --display: "Rajdhani", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; overflow: hidden; color: var(--ink); font: 500 15px system-ui, sans-serif;
+    background: radial-gradient(circle, rgba(236,228,216,.05) 1px, transparent 1.2px) 0 0 / 6px 6px, var(--paper); }
+  /* vertical chapter kanji behind the panel */
+  .kj { position: fixed; top: 4vh; right: 3vw; writing-mode: vertical-rl; white-space: nowrap; font: 700 min(46vh, 30vw)/1 "Yu Mincho", "MS Mincho", "Hiragino Mincho ProN", serif;
+    color: rgba(236,228,216,.035); pointer-events: none; user-select: none; }
+  .card { position: relative; width: min(400px, calc(100vw - 32px)); padding: 26px 26px 22px; background: var(--sheet); border: 2px solid var(--ink);
+    box-shadow: 6px 6px 0 var(--kakugan); display: grid; gap: 14px; }
+  .no { margin: 0; font: 700 13px/1 var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--kakugan-ink); }
+  h1 { margin: 0; font: 700 44px/.9 var(--display); letter-spacing: .01em; text-transform: uppercase; } h1 span { color: var(--kakugan); }
+  h1::after { content: ""; display: block; width: 96px; height: 4px; margin-top: 10px; background: var(--kakugan); clip-path: polygon(0 40%, 100% 0, 92% 100%, 0 100%); }
+  p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+  label { font: 700 12px/1 var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); }
+  input { width: 100%; margin-top: 6px; background: var(--paper); border: 1.5px solid var(--rule); border-radius: 0; padding: 12px; color: inherit; font: inherit; outline: none; }
+  input:focus { border-color: var(--ink); box-shadow: 3px 3px 0 var(--kakugan); }
+  button { background: var(--kakugan-btn); color: var(--ink); border: 0; border-radius: 0; padding: 13px 16px; font: 700 16px/1 var(--display); letter-spacing: .16em; text-transform: uppercase;
+    cursor: pointer; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); transition: transform .14s ease-out, background-color .14s ease; }
+  button:hover { background: var(--kakugan); }
+  button:active { transform: translate(1px, 1px); }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .err { color: var(--kakugan-ink); min-height: 1em; font-size: 13px; }
+  .err:empty { display: none; }
+  .hint { padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-3); }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+</style>
+</head>
+<body>
+<span class="kj" aria-hidden="true">喰種</span>
+<form class="card" id="f">
+  <p class="no">Capítulo 00 · 接続</p>
+  <h1>Rize<span>Tune</span></h1>
+  <p>Conecte ao seu servidor RizeTune: domínio, IP da rede local ou Tailscale.</p>
+  <label for="url">Endereço do servidor
+    <input id="url" placeholder="https://music.example.com" autocomplete="url" required autofocus>
+  </label>
+  <button id="go">Conectar</button>
+  <p class="err" id="err" role="alert"></p>
+  <p class="hint">Ainda não tem um servidor? O guia de self-hosting está em github.com/Pokeralho/RizeTune</p>
+</form>
+<script>
+  // Remembers the server and jumps straight to it on later launches (?change=1, from the tray, shows this form again).
+  // There is no built-in default: on first run the user types the address of their own server.
+  const KEY = 'rt_server';
+  const saved = localStorage.getItem(KEY);
+  const input = document.getElementById('url');
+  const err = document.getElementById('err');
+  const btn = document.getElementById('go');
+  if (saved) input.value = saved;
+  function normalize(u) {
+    u = u.trim().replace(/\/+$/, '');
+    // no scheme typed: plain HTTP for LAN / localhost addresses, HTTPS for everything else
+    if (u && !/^https?:\/\//i.test(u)) u = (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u) ? 'http://' : 'https://') + u;
+    return u;
+  }
+  async function go(u) {
+    const url = normalize(u);
+    if (!url) return;
+    err.textContent = ''; btn.disabled = true;
+    try {
+      // opaque reachability probe (the server sends no CORS headers to the launcher origin)
+      await fetch(url + '/api/health', { mode: 'no-cors', signal: AbortSignal.timeout(5000) });
+      localStorage.setItem(KEY, url);
+      location.replace(url + '/');
+    } catch (e) {
+      err.textContent = 'Servidor inacessível: ' + ((e && e.message) || e);
+      btn.disabled = false;
+      input.value = url;
+    }
+  }
+  document.getElementById('f').onsubmit = (e) => { e.preventDefault(); go(input.value); };
+  // a saved server opens straight away; the form shows on first run, via tray → "Trocar servidor…", or when unreachable
+  if (saved && !location.search.includes('change')) go(saved);
+</script>
+</body>
+</html>

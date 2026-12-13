@@ -1,0 +1,722 @@
+//! RizeTune Local (desktop): the internet half of the mobile app, without a server.
+//! YouTube search / playlists / Mix and audio fetch run through yt-dlp, which the app downloads on first use and keeps
+//! updated by itself. Downloads go to Music/RizeTune. Only the local edition answers these commands, and every
+//! input is validated (fixed arguments, YouTube URLs only), so a web page can never pass its own yt-dlp options.
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tauri::{AppHandle, Emitter, Manager};
+
+const LOCAL: bool = option_env!("RM_LOCAL").is_some();
+
+// Windows uses the "onedir" build (yt-dlp_win.zip): it starts in ~1 s instead of ~2 s, since nothing is unpacked per run.
+#[cfg(windows)]
+const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip";
+#[cfg(all(not(windows), target_arch = "aarch64"))]
+const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64";
+#[cfg(all(not(windows), not(target_arch = "aarch64")))]
+const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
+
+pub(crate) fn guard() -> Result<(), String> {
+    if LOCAL { Ok(()) } else { Err("disponível só no RizeTune Local".into()) }
+}
+fn bin_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("bin"))
+}
+fn bin_path(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    return Ok(bin_dir(app)?.join("ytdlp").join("yt-dlp.exe"));
+    #[cfg(not(windows))]
+    return Ok(bin_dir(app)?.join("yt-dlp"));
+}
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let d = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("stream");
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+pub fn music_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().audio_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Music"))).map_err(|e| e.to_string())?;
+    let d = base.join("RizeTune");
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// One HTTP agent with timeouts for everything the app fetches itself (a stalled server never pins a thread forever).
+fn http() -> &'static ureq::Agent {
+    static A: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    A.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout_read(std::time::Duration::from_secs(30)).build())
+}
+
+/// Arguments every yt-dlp run gets: never read the user's own yt-dlp config, and give up on dead connections.
+const BASE: [&str; 5] = ["--ignore-config", "--no-warnings", "--socket-timeout", "10", "--no-playlist"];
+
+// ---------------------------------------------------------------- YouTube's bot check
+// yt-dlp answers YouTube's JavaScript challenges with a JS engine (its solver scripts ship inside the official build).
+// Without one it drops its best client and YouTube asks "Sign in to confirm you're not a bot" far more often.
+// Priority (yt-dlp's own): Deno if installed > Node 22+ if installed > the small QuickJS-NG the app keeps in bin/qjs.
+#[cfg(windows)]
+const QJS_ASSET: &str = "qjs-windows-x86_64.exe";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const QJS_ASSET: &str = "qjs-linux-aarch64";
+#[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
+const QJS_ASSET: &str = "qjs-linux-x86_64";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const QJS_ASSET: &str = "qjs-darwin-arm64";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const QJS_ASSET: &str = "qjs-darwin-x86_64";
+fn qjs_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(bin_dir(app)?.join("qjs").join(if cfg!(windows) { "qjs.exe" } else { "qjs" })) // yt-dlp wants it named qjs
+}
+/// Download QuickJS-NG (~2 MB, official release) into bin/qjs. Never installs an error page as the program.
+fn install_qjs(app: &AppHandle) -> Result<(), String> { download_qjs(&qjs_path(app)?) }
+fn download_qjs(path: &Path) -> Result<(), String> {
+    let dir = path.parent().ok_or("pasta inválida")?.to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let url = format!("https://github.com/quickjs-ng/quickjs/releases/latest/download/{QJS_ASSET}");
+    let resp = http().get(&url).call().map_err(|e| e.to_string())?;
+    let mut buf = vec![];
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).map_err(|e| e.to_string())?;
+    let magic_ok = buf.starts_with(b"MZ") || buf.starts_with(b"\x7fELF") || buf.starts_with(&[0xcf, 0xfa, 0xed, 0xfe]) || buf.starts_with(&[0xca, 0xfe, 0xba, 0xbe]);
+    if buf.len() < 500_000 || !magic_ok { return Err("download do QuickJS inválido".into()); }
+    let tmp = dir.join("qjs.part");
+    std::fs::write(&tmp, &buf).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)); }
+    let _ = std::fs::remove_file(path);
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(dir.join("qjs.checked"), now().to_string());
+    Ok(())
+}
+static QJS_FETCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Install QuickJS if missing (or 30+ days old). Quiet: without it yt-dlp still runs, just with fewer clients.
+fn ensure_qjs(app: &AppHandle) {
+    let Ok(path) = qjs_path(app) else { return };
+    let _one = QJS_FETCH.lock().unwrap_or_else(|e| e.into_inner());
+    let checked = path.parent().map(|d| d.join("qjs.checked")).and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+    if !path.exists() || now().saturating_sub(checked) > 30 * 86_400 { let _ = install_qjs(app); }
+}
+/// `<prog> --version` of a program on the PATH ("v26.1.0", "deno 2.9.9 (...)"), None when missing.
+fn version_of(prog: &str) -> Option<String> {
+    let mut c = Command::new(prog);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+    let o = c.arg("--version").stdin(Stdio::null()).output().ok().filter(|o| o.status.success())?;
+    String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+}
+fn node_version() -> Option<String> {
+    static NODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NODE.get_or_init(|| version_of("node")).clone()
+}
+fn deno_version() -> Option<String> {
+    static DENO: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DENO.get_or_init(|| version_of("deno")).clone()
+}
+/// Node.js 22+ on the PATH (yt-dlp's minimum for its challenge solver).
+fn node_ok() -> bool {
+    node_version().and_then(|v| v.trim_start_matches('v').split('.').next().and_then(|m| m.parse::<u32>().ok())).is_some_and(|major| major >= 22)
+}
+/// The --js-runtimes arguments for this machine (Deno stays enabled by yt-dlp's own default).
+fn js_args(app: &AppHandle) -> Vec<String> {
+    let mut a = vec![];
+    if node_ok() { a.extend(["--js-runtimes".to_string(), "node".to_string()]); }
+    if let Ok(q) = qjs_path(app) { if q.exists() { a.extend(["--js-runtimes".to_string(), format!("quickjs:{}", q.to_string_lossy())]); } }
+    a
+}
+/// "Sign in to confirm you're not a bot" and friends: YouTube is challenging this network, not refusing the video.
+pub(crate) fn bot_blocked(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    e.contains("not a bot") || e.contains("sign in to confirm") || (e.contains("confirm you") && e.contains("bot"))
+}
+/// Each try of an extraction: yt-dlp's defaults first, then YouTube clients that are challenged less often.
+const CLIENT_TRIES: [Option<&str>; 3] = [None, Some("youtube:player_client=android_vr"), Some("youtube:player_client=tv_simply,web_embedded,mweb")]; // android_vr: what YoutubeExplode-based apps use; needs no PO token
+/// One try of an extraction: which YouTube clients, and whether it goes with the user's YouTube session.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Try { pub clients: Option<&'static str>, pub login: bool }
+/// When YouTube last challenged this network (unix s): right after a block, a signed-in user goes with the session first.
+static BLOCKED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The order of tries: anonymous ones first (no account involved), the session last — or first while the block is fresh.
+pub(crate) fn order(logged_in: bool, recently_blocked: bool) -> Vec<Try> {
+    let mut v: Vec<Try> = CLIENT_TRIES.iter().map(|c| Try { clients: *c, login: false }).collect();
+    if logged_in {
+        let l = Try { clients: None, login: true };
+        if recently_blocked { v.insert(0, l) } else { v.push(l) }
+    }
+    v
+}
+fn tries(app: &AppHandle, for_test: bool) -> Vec<Try> {
+    let recent = now().saturating_sub(BLOCKED_AT.load(std::sync::atomic::Ordering::Relaxed)) < 30 * 60;
+    order(crate::ytlogin::cookie_file(app).is_some(), recent && !for_test)
+}
+/// The session copy for a signed-in try (None for anonymous ones).
+fn session_for(app: &AppHandle, t: Try) -> Option<crate::ytlogin::Session> { if t.login { crate::ytlogin::session(app) } else { None } }
+/// Everything a run needs besides its own arguments: base flags, JS engine, other YouTube clients, the session.
+fn yt_args(app: &AppHandle, base: &[&str], t: Try, sess: Option<&crate::ytlogin::Session>) -> Vec<String> {
+    let mut a: Vec<String> = base.iter().map(|x| x.to_string()).collect();
+    a.extend(js_args(app));
+    if let Some(c) = t.clients { a.extend(["--extractor-args".to_string(), c.to_string()]); }
+    if let Some(s) = sess { a.extend(["--cookies".to_string(), s.path()]); }
+    a
+}
+
+/// Run yt-dlp and collect its output, killing it after `secs` (a hung extraction must not leave ▶ spinning forever).
+fn run(bin: &Path, args: &[&str], secs: u64) -> Result<std::process::Output, String> {
+    let mut child = cmd(bin).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let (mut so, mut se) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let a = std::thread::spawn(move || { let mut v = vec![]; let _ = std::io::Read::read_to_end(&mut so, &mut v); v });
+    let b = std::thread::spawn(move || { let mut v = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut v); v });
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? { break st; }
+        if std::time::Instant::now() > end { let _ = child.kill(); let _ = child.wait(); return Err("o YouTube demorou para responder (timeout)".into()); }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    };
+    Ok(std::process::Output { status, stdout: a.join().unwrap_or_default(), stderr: b.join().unwrap_or_default() })
+}
+fn last_error(stderr: &[u8], fallback: &str) -> String {
+    let e: String = String::from_utf8_lossy(stderr).lines().filter(|l| l.contains("ERROR")).last().unwrap_or(fallback).replace("ERROR: ", "").chars().take(200).collect();
+    remember(&e);
+    e
+}
+/// The last thing yt-dlp complained about (with when), shown in Ajustes → Diagnóstico do YouTube.
+static LAST_ERR: std::sync::Mutex<Option<(u64, String)>> = std::sync::Mutex::new(None);
+fn remember(err: &str) {
+    if bot_blocked(err) { BLOCKED_AT.store(now(), std::sync::atomic::Ordering::Relaxed); }
+    *LAST_ERR.lock().unwrap_or_else(|e| e.into_inner()) = Some((now(), err.to_string()));
+}
+
+fn cmd(bin: &Path) -> Command {
+    let mut c = Command::new(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashing
+    }
+    c
+}
+
+/// Latest yt-dlp release tag (GitHub redirects /releases/latest → /releases/tag/<version>).
+fn latest_tag() -> Option<String> {
+    let r = http().get("https://github.com/yt-dlp/yt-dlp/releases/latest").call().ok()?;
+    r.get_url().rsplit('/').next().map(String::from).filter(|t| !t.is_empty() && t != "latest")
+}
+
+/// Download + install the official yt-dlp build into bin/ (atomic swap; the old copy keeps working until then).
+fn install(app: &AppHandle) -> Result<(), String> {
+    let dir = bin_dir(app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let resp = http().get(YTDLP_URL).call().map_err(|e| format!("não consegui baixar o motor do YouTube: {e}"))?;
+    let mut buf = vec![];
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).map_err(|e| e.to_string())?;
+    // never install an error page or a truncated download as the program
+    if buf.len() < 1_000_000 { return Err("download do motor do YouTube incompleto — tente de novo".into()); }
+    #[cfg(not(windows))]
+    if !buf.starts_with(b"ELF") { return Err("download do motor do YouTube inválido".into()); }
+    #[cfg(windows)]
+    {
+        let fresh = dir.join("ytdlp.new");
+        let _ = std::fs::remove_dir_all(&fresh);
+        zip::ZipArchive::new(std::io::Cursor::new(buf)).map_err(|e| e.to_string())?.extract(&fresh).map_err(|e| e.to_string())?;
+        if !fresh.join("yt-dlp.exe").exists() { return Err("pacote do yt-dlp inesperado".into()); }
+        let live = dir.join("ytdlp");
+        let old = dir.join("ytdlp.old");
+        let _ = std::fs::remove_dir_all(&old);
+        if live.exists() { std::fs::rename(&live, &old).map_err(|e| e.to_string())?; }
+        std::fs::rename(&fresh, &live).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = bin_path(app)?;
+        let tmp = bin.with_extension("part");
+        std::fs::write(&tmp, &buf).map_err(|e| e.to_string())?;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+        std::fs::rename(&tmp, &bin).map_err(|e| e.to_string())?;
+    }
+    if let Some(tag) = latest_tag() { let _ = std::fs::write(dir.join("ytdlp.version"), tag); }
+    let _ = std::fs::write(dir.join("ytdlp.checked"), now().to_string()); // only after a good install: a failed one retries next launch
+    Ok(())
+}
+
+/// yt-dlp is fetched on first use (official release).
+static FETCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn ensure(app: &AppHandle) -> Result<PathBuf, String> {
+    let bin = bin_path(app)?;
+    if bin.exists() { return Ok(bin); }
+    let _one = FETCH.lock().unwrap_or_else(|e| e.into_inner()); // two searches at once: download it only once
+    if !bin.exists() { install(app)?; }
+    Ok(bin)
+}
+fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+
+/// Background, at startup: install yt-dlp ahead of the first search, and keep it current (checked at most once a day —
+/// YouTube changes often and an old yt-dlp is the #1 cause of "não toca").
+pub fn auto_update(app: AppHandle) {
+    if !LOCAL { return; }
+    std::thread::spawn(move || {
+        let Ok(dir) = bin_dir(&app) else { return };
+        ensure_qjs(&app); // the JS engine yt-dlp uses for YouTube's challenges (small, once a month)
+        let _one = FETCH.lock().unwrap_or_else(|e| e.into_inner());
+        if !bin_path(&app).is_ok_and(|b| b.exists()) { let _ = install(&app); return; }
+        let last = std::fs::read_to_string(dir.join("ytdlp.checked")).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+        if now().saturating_sub(last) < 86_400 { return; }
+        let have = std::fs::read_to_string(dir.join("ytdlp.version")).unwrap_or_default();
+        match latest_tag() {
+            Some(tag) if tag.trim() != have.trim() => { let _ = install(&app); }
+            Some(_) => { let _ = std::fs::write(dir.join("ytdlp.checked"), now().to_string()); } // up to date
+            None => {} // offline: check again next launch
+        }
+    });
+}
+
+fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
+    let bin = ensure(app)?;
+    let mut last = String::new();
+    for t in tries(app, false) {
+        let sess = session_for(app, t);
+        let mut all = yt_args(app, &["--ignore-config", "--socket-timeout", "10"], t, sess.as_ref());
+        all.extend(args.iter().map(|x| x.to_string()));
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let out = run(&bin, &all, 45)?;
+        if out.status.success() { if let Some(s) = &sess { s.save(); } return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
+        last = last_error(&out.stderr, "falhou");
+        if !bot_blocked(&last) { break; }
+        ensure_qjs(app);
+    }
+    Err(last)
+}
+
+fn yt_url_ok(u: &str) -> bool {
+    let u = u.trim();
+    (u.starts_with("https://www.youtube.com/") || u.starts_with("https://music.youtube.com/") || u.starts_with("https://m.youtube.com/")
+        || u.starts_with("https://youtube.com/") || u.starts_with("https://youtu.be/"))
+        && !u.contains(char::is_whitespace)
+}
+
+/// The 11-character id of a single YouTube video → its canonical watch URL (None for channels, playlists, anything else).
+pub(crate) fn video_url(u: &str) -> Option<String> {
+    if !yt_url_ok(u) { return None; }
+    let rest = u.trim().split_once("://")?.1;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let id = if host.ends_with("youtu.be") { path.split(['?', '&', '#', '/']).next() }
+        else if let Some(q) = path.strip_prefix("watch?").or_else(|| path.split_once("watch?").map(|x| x.1)) { q.split('&').find_map(|kv| kv.strip_prefix("v=")) }
+        else { path.strip_prefix("shorts/").or_else(|| path.strip_prefix("embed/")).or_else(|| path.strip_prefix("live/")).and_then(|x| x.split(['?', '&', '#', '/']).next()) }?;
+    (id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| format!("https://www.youtube.com/watch?v={id}"))
+}
+
+fn thumb(e: &Value) -> Value {
+    e["thumbnails"].as_array().and_then(|a| a.iter().filter(|t| t["url"].is_string()).max_by_key(|t| t["width"].as_u64().unwrap_or(0)))
+        .map(|t| t["url"].clone()).unwrap_or(Value::Null)
+}
+fn item(e: &Value) -> Value {
+    let id = e["id"].as_str().unwrap_or_default();
+    let url = e["url"].as_str().filter(|u| u.starts_with("http")).map(String::from).unwrap_or_else(|| format!("https://www.youtube.com/watch?v={id}"));
+    json!({
+        "id": id, "url": url, "title": e["title"], "channel": e["channel"].as_str().or(e["uploader"].as_str()).unwrap_or(""),
+        "durationMs": e["duration"].as_f64().map(|d| (d * 1000.0) as u64), "thumb": thumb(e),
+        "count": e["playlist_count"],
+    })
+}
+
+fn urlenc(s: &str) -> String {
+    s.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+        b' ' => "+".into(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+/// Fast path for video search: YouTube's own search API (≈0.4 s) instead of starting yt-dlp (≈2.8 s).
+fn quick_search(q: &str) -> Result<Vec<Value>, String> {
+    let body = json!({ "context": { "client": { "clientName": "WEB", "clientVersion": "2.20251120.01.00", "hl": "pt", "gl": "BR" } }, "query": q, "params": "EgIQAQ==" });
+    let r: Value = http().post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(6))
+        .send_json(body).map_err(|e| e.to_string())?.into_json().map_err(|e| e.to_string())?;
+    fn walk(v: &Value, out: &mut Vec<Value>) {
+        match v {
+            Value::Object(m) => { if let Some(vr) = m.get("videoRenderer") { out.push(vr.clone()); } for x in m.values() { walk(x, out); } }
+            Value::Array(a) => for x in a { walk(x, out) },
+            _ => {}
+        }
+    }
+    let mut vrs = vec![];
+    walk(&r, &mut vrs);
+    let secs = |t: &str| t.split(':').try_fold(0u64, |acc, p| p.trim().parse::<u64>().ok().map(|n| acc * 60 + n));
+    let list: Vec<Value> = vrs.iter().filter_map(|v| {
+        let id = v["videoId"].as_str()?;
+        let dur = v["lengthText"]["simpleText"].as_str().and_then(secs)?; // no length = live / upcoming
+        let title = v["title"]["runs"][0]["text"].as_str().or(v["title"]["simpleText"].as_str())?;
+        let channel = v["ownerText"]["runs"][0]["text"].as_str().or(v["longBylineText"]["runs"][0]["text"].as_str()).unwrap_or("");
+        let thumb = v["thumbnail"]["thumbnails"].as_array().and_then(|a| a.last()).and_then(|t| t["url"].as_str()).unwrap_or("");
+        Some(json!({ "id": id, "url": format!("https://www.youtube.com/watch?v={id}"), "title": title, "channel": channel, "durationMs": dur * 1000, "thumb": thumb, "count": null }))
+    }).take(15).collect();
+    if list.is_empty() { Err("sem resultados".into()) } else { Ok(list) }
+}
+
+/// kind = "videos" | "playlists"
+#[tauri::command]
+pub async fn yt_search(app: AppHandle, query: String, kind: String) -> Result<Value, String> {
+    guard()?;
+    let q: String = query.chars().filter(|c| !c.is_control()).take(200).collect();
+    if q.trim().is_empty() { return Ok(json!([])); }
+    tauri::async_runtime::spawn_blocking(move || {
+        if kind != "playlists" { if let Ok(list) = quick_search(&q) { return Ok(json!(list)); } } // falls back to yt-dlp
+        let target = if kind == "playlists" {
+            format!("https://www.youtube.com/results?search_query={}&sp=EgIQAw%3D%3D", urlenc(&q))
+        } else {
+            format!("ytsearch15:{q}")
+        };
+        let j = run_json(&app, &["--flat-playlist", "-J", "--no-warnings", "--playlist-end", "15", "--", &target])?;
+        let list: Vec<Value> = j["entries"].as_array().cloned().unwrap_or_default().iter()
+            .filter(|e| if kind == "playlists" { e["url"].as_str().is_some_and(|u| u.contains("list=")) } else { e["duration"].is_number() })
+            .map(item).collect();
+        Ok(json!(list))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Songs of a YouTube playlist / Mix (long videos skipped).
+#[tauri::command]
+pub async fn yt_list(app: AppHandle, url: String, max: Option<u32>) -> Result<Value, String> {
+    guard()?;
+    if !yt_url_ok(&url) { return Err("link do YouTube inválido".into()); }
+    let max = max.unwrap_or(200).clamp(1, 500).to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let j = run_json(&app, &["--flat-playlist", "-J", "--no-warnings", "--yes-playlist", "--playlist-end", &max, "--", &url])?;
+        let list: Vec<Value> = j["entries"].as_array().cloned().unwrap_or_default().iter()
+            .filter(|e| e["duration"].as_f64().map_or(true, |d| d > 0.0 && d < 1200.0) && e["title"].as_str().is_some_and(|t| t != "[Private video]" && t != "[Deleted video]"))
+            .map(item).collect();
+        Ok(json!({ "title": j["title"], "items": list }))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Instant play: resolve the audio's direct link (cached per video for 4 h) and serve it through the local streaming
+/// proxy, so playback starts after the first piece instead of after the whole download.
+static RESOLVED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, String, u64)>>> = std::sync::OnceLock::new();
+// Windows (WebView2 = Chromium) plays WebM/Opus: YouTube's best audio (~130-160 kb/s Opus). Elsewhere AAC is the safe one.
+#[cfg(windows)]
+const STREAM_FMT: &str = "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio";
+#[cfg(not(windows))]
+const STREAM_FMT: &str = "bestaudio[ext=m4a]/bestaudio";
+/// How long a resolved googlevideo link is trusted: its own `expire=` minus a margin, at most 4 h.
+fn link_ttl(direct: &str) -> u64 {
+    let exp = direct.split(['?', '&']).find_map(|kv| kv.strip_prefix("expire=")).and_then(|v| v.parse::<u64>().ok());
+    exp.map(|e| e.saturating_sub(now()).saturating_sub(20 * 60)).unwrap_or(4 * 3600).min(4 * 3600)
+}
+#[tauri::command]
+pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Result<String, String> {
+    guard()?;
+    let url = video_url(&url).ok_or("link do YouTube inválido")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cache = RESOLVED.get_or_init(Default::default);
+        if fresh.unwrap_or(false) { cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&url); }
+        let hit = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&url).filter(|e| now() < e.2).map(|e| (e.0.clone(), e.1.clone()));
+        let (direct, mime) = match hit {
+            Some(h) => h,
+            None => {
+                let bin = ensure(&app)?;
+                let mut found = None;
+                let mut last = String::new();
+                for t in tries(&app, false) {
+                    let sess = session_for(&app, t);
+                    let mut args = yt_args(&app, &BASE, t, sess.as_ref());
+                    args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(url)s", "--", &url].iter().map(|x| x.to_string()));
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    let out = run(&bin, &args, 30)?;
+                    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    if let Some(l) = text.lines().find(|l| l.contains("http")) { if let Some(s) = &sess { s.save(); } found = Some(l.to_string()); break; }
+                    last = last_error(&out.stderr, "sem áudio disponível");
+                    if !bot_blocked(&last) { break; }
+                    ensure_qjs(&app); // first block on a machine without a JS engine: get one before the next try
+                }
+                let line = found.ok_or(last)?;
+                let (ext, u) = line.split_once(' ').ok_or("resposta inesperada do yt-dlp")?;
+                let mime = if ext == "m4a" || ext == "mp4" { "audio/mp4" } else { "audio/webm" }.to_string();
+                let u = u.trim().to_string();
+                cache.lock().unwrap_or_else(|e| e.into_inner()).insert(url.clone(), (u.clone(), mime.clone(), now() + link_ttl(&u)));
+                (u, mime)
+            }
+        };
+        crate::stream::publish(direct, &mime)
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn safe_name(s: &str) -> String {
+    let n: String = s.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    let n = n.trim().trim_end_matches('.').chars().take(120).collect::<String>();
+    let stem = n.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
+    if n.is_empty() { "musica".into() } else if reserved { format!("_{n}") } else { n }
+}
+
+/// Fetch the audio of a video: save=false → streaming cache (reused), save=true → Music/RizeTune/<name>.
+/// Progress goes out as "yt-progress" { key, p }.
+#[tauri::command]
+pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key: String) -> Result<String, String> {
+    guard()?;
+    let url = video_url(&url).ok_or("link do YouTube inválido")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let id: String = url.split(['=', '/', '&', '?']).filter(|p| p.len() == 11).last().unwrap_or("x").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+        let (dir, base) = if save { (music_dir(&app)?, safe_name(&name)) } else { (cache_dir(&app)?, id.clone()) };
+        if let Some(hit) = std::fs::read_dir(&dir).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s == base.as_str()) && p.extension().is_some_and(|x| x != "part" && x != "ytdl"))) {
+            return Ok(hit.to_string_lossy().into_owned());
+        }
+        // saving a song that was just streamed: copy it from the cache instead of fetching it again
+        if save {
+            if let Ok(cache) = cache_dir(&app) {
+                if let Some(c) = std::fs::read_dir(&cache).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s == id.as_str()) && p.extension().is_some_and(|x| x != "part" && x != "ytdl"))) {
+                    let dest = dir.join(format!("{base}.{}", c.extension().unwrap().to_string_lossy()));
+                    if std::fs::copy(&c, &dest).is_ok() { let _ = app.emit("yt-progress", json!({ "key": key, "p": 1.0 })); return Ok(dest.to_string_lossy().into_owned()); }
+                }
+            }
+        }
+        let bin = ensure(&app)?;
+        let tpl = dir.join(format!("{}.%(ext)s", base.replace('%', "%%"))); // "100% Pure Love" is a title, not a template
+        let mut order = tries(&app, false).into_iter();
+        loop {
+        let t = order.next().unwrap_or(Try { clients: None, login: false });
+        let sess = session_for(&app, t);
+        let mut child = cmd(&bin)
+            .args(yt_args(&app, &BASE, t, sess.as_ref()))
+            // the same best audio as streaming: Opus ~130-160 kb/s (itag 251) on Windows, AAC 128 kb/s (140) elsewhere
+            .args(["-f", STREAM_FMT, "--newline", "--no-mtime", "--retries", "3", "--fragment-retries", "3",
+                   "--progress", "--progress-template", "download:P %(progress._percent_str)s", "--print", "after_move:filepath",
+                   "-o", &tpl.to_string_lossy(), "--", &url])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let mut path = None;
+        for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
+            if let Some(p) = line.strip_prefix("P ") {
+                if let Ok(v) = p.trim().trim_end_matches('%').parse::<f64>() { let _ = app.emit("yt-progress", json!({ "key": key, "p": v / 100.0 })); }
+            } else if !line.trim().is_empty() { path = Some(line.trim().to_string()); }
+        }
+        let mut err = String::new();
+        if let Some(mut e) = child.stderr.take() { use std::io::Read; let _ = e.read_to_string(&mut err); }
+        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        if !save { prune_cache(&dir); }
+        if !ok { // never leave half a song behind
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for p in rd.flatten().map(|e| e.path()) {
+                    let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if n.starts_with(&format!("{base}.")) && (n.ends_with(".part") || n.ends_with(".ytdl") || n.contains(".part-Frag")) { let _ = std::fs::remove_file(&p); }
+                }
+            }
+        }
+        let msg = last_error(err.as_bytes(), "não consegui baixar o áudio");
+        match path {
+            Some(p) if ok && Path::new(&p).exists() => { if let Some(s) = &sess { s.save(); } return Ok(p) }
+            _ if bot_blocked(&msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
+            _ => return Err(msg),
+        }
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Streaming cache stays under ~600 MB: oldest songs go first.
+fn prune_cache(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd.flatten()
+        .filter_map(|e| { let m = e.metadata().ok()?; Some((m.modified().ok()?, m.len(), e.path())) }).collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.0);
+    for (_, len, p) in files {
+        if total <= 600 * 1024 * 1024 { break; }
+        if std::fs::remove_file(&p).is_ok() { total -= len; }
+    }
+}
+
+pub(crate) fn inside(app: &AppHandle, p: &Path) -> bool {
+    let Ok(p) = p.canonicalize() else { return false };
+    [cache_dir(app), music_dir(app)].into_iter().flatten().filter_map(|d| d.canonicalize().ok()).any(|d| p.starts_with(d))
+}
+
+/// Bytes of a cached / downloaded song (only from the app's own folders).
+#[tauri::command]
+pub async fn read_audio(app: AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    guard()?;
+    let p = PathBuf::from(&path);
+    if !inside(&app, &p) { return Err("fora das pastas do app".into()); }
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(p)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Songs in Music/RizeTune (the "Baixadas" source of the library).
+#[tauri::command]
+pub fn dl_list(app: AppHandle) -> Result<Value, String> {
+    guard()?;
+    let dir = music_dir(&app)?;
+    let mut out = vec![];
+    for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+        let p = e.path();
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+        if !["m4a", "mp3", "opus", "webm", "ogg", "flac", "wav", "aac"].contains(&ext.as_str()) { continue; }
+        let Ok(m) = e.metadata() else { continue };
+        let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
+        out.push(json!({ "path": p.to_string_lossy(), "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "size": m.len(), "mtime": mtime }));
+    }
+    Ok(json!({ "dir": dir.to_string_lossy(), "files": out }))
+}
+
+#[tauri::command]
+pub fn dl_delete(app: AppHandle, path: String) -> Result<(), String> {
+    guard()?;
+    let p = PathBuf::from(&path);
+    let Ok(dir) = music_dir(&app)?.canonicalize() else { return Err("pasta não encontrada".into()) };
+    if !p.canonicalize().is_ok_and(|c| c.starts_with(&dir)) { return Err("fora da pasta de downloads".into()); }
+    std::fs::remove_file(p).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn dl_open(app: AppHandle) -> Result<(), String> {
+    guard()?;
+    let dir = music_dir(&app)?;
+    #[cfg(windows)]
+    let prog = "explorer";
+    #[cfg(not(windows))]
+    let prog = "xdg-open";
+    Command::new(prog).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Cover art for downloads (album art from Deezer / YouTube thumbnails only).
+#[tauri::command]
+pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
+    guard()?;
+    let ok = ["https://i.ytimg.com/", "https://i9.ytimg.com/", "https://cdn-images.dzcdn.net/", "https://e-cdns-images.dzcdn.net/", "https://lh3.googleusercontent.com/", "https://yt3.ggpht.com/", "https://i.scdn.co/", "https://image-cdn-ak.spotifycdn.com/", "https://image-cdn-fa.spotifycdn.com/", "https://mosaic.scdn.co/", "https://api.deezer.com/"]
+        .iter().any(|p| url.starts_with(p))
+        || (url.starts_with("https://is") && url.split('/').nth(2).is_some_and(|h| h.ends_with(".mzstatic.com")));
+    if !ok { return Err("imagem de origem não permitida".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = http().get(&url).call().map_err(|e| e.to_string())?;
+        let mut buf = vec![];
+        std::io::Read::read_to_end(&mut r.into_reader().take(8 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(buf))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Deezer's public catalog API (search, album, playlist pages), fetched here instead of as a <script> in the page.
+#[tauri::command]
+pub async fn dz_api(path: String) -> Result<Value, String> {
+    guard()?;
+    let ok = path.len() < 600 && !path.contains("..") && !path.contains("://")
+        && ["search?", "album/", "playlist/", "track/", "artist/"].iter().any(|p| path.starts_with(p))
+        && path.chars().all(|c| c.is_ascii_alphanumeric() || "/?&=%_.-+:\"'*~!()".contains(c));
+    if !ok { return Err("consulta ao Deezer inválida".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        http().get(&format!("https://api.deezer.com/{path}")).call().map_err(|e| e.to_string())?.into_json::<Value>().map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+use std::io::Read as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn canonical_video_urls() {
+        let w = Some("https://www.youtube.com/watch?v=mtawrvojDyU".to_string());
+        assert_eq!(video_url("https://www.youtube.com/watch?v=mtawrvojDyU&list=RDx&t=3"), w);
+        assert_eq!(video_url("https://music.youtube.com/watch?v=mtawrvojDyU"), w);
+        assert_eq!(video_url("https://youtu.be/mtawrvojDyU?si=abc"), w);
+        assert_eq!(video_url("https://www.youtube.com/shorts/mtawrvojDyU"), w);
+        assert_eq!(video_url("https://www.youtube.com/@channel/videos"), None);
+        assert_eq!(video_url("https://www.youtube.com/playlist?list=PL123"), None);
+        assert_eq!(video_url("https://evil.com/watch?v=mtawrvojDyU"), None);
+        assert_eq!(video_url("https://www.youtube.com/watch?v=mtawrvojDyU --exec x"), None);
+    }
+    #[test]
+    fn safe_file_names() {
+        assert_eq!(safe_name("AC/DC - Back In Black"), "AC_DC - Back In Black");
+        assert_eq!(safe_name("CON"), "_CON");
+        assert_eq!(safe_name("nul.txt"), "_nul.txt");
+        assert_eq!(safe_name("  ...  "), "musica");
+        assert_eq!(safe_name("Com Você"), "Com Você");
+    }
+    #[test]
+    fn link_lifetime_follows_expire() {
+        let soon = format!("https://x.googlevideo.com/videoplayback?expire={}&id=1", now() + 3600);
+        let t = link_ttl(&soon);
+        assert!(t > 2300 && t <= 2400, "{t}");
+        assert_eq!(link_ttl("https://x.googlevideo.com/videoplayback?id=1"), 4 * 3600);
+        assert_eq!(link_ttl(&format!("https://x/v?expire={}", now() + 100)), 0);
+    }
+}
+
+/// A short public video that has been on YouTube since 2005: the diagnostics test plays its audio link, nothing else.
+const DIAG_VIDEO: &str = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+/// Ajustes → Diagnóstico do YouTube: which engines this PC has, the last error, and (test=true) a real try of each
+/// YouTube client in the same order playback uses. Sends nothing anywhere except the test request to YouTube.
+#[tauri::command]
+pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String> {
+    guard()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = bin_dir(&app)?;
+        let installed = bin_path(&app).is_ok_and(|b| b.exists());
+        if test.unwrap_or(false) { ensure_qjs(&app); } // a test without the engine would only show the old problem
+        let qjs = qjs_path(&app).is_ok_and(|q| q.exists());
+        let (deno, node) = (deno_version(), node_version());
+        let engine = if deno.is_some() { "deno" } else if node_ok() { "node" } else if qjs { "quickjs" } else { "none" };
+        let mut results = vec![];
+        if test.unwrap_or(false) {
+            let bin = ensure(&app)?;
+            for (i, t) in tries(&app, true).into_iter().enumerate() {
+                let started = std::time::Instant::now();
+                let sess = session_for(&app, t);
+                let mut args = yt_args(&app, &BASE, t, sess.as_ref());
+                args.extend(["-f", STREAM_FMT, "--print", "%(ext)s", "--", DIAG_VIDEO].iter().map(|x| x.to_string()));
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let (ok, error) = match run(&bin, &args, 30) {
+                    Ok(out) if out.status.success() && !out.stdout.is_empty() => (true, String::new()),
+                    Ok(out) => (false, last_error(&out.stderr, "falhou")),
+                    Err(e) => (false, e),
+                };
+                if ok { if let Some(s) = &sess { s.save(); } }
+                let label = if t.login { "sua conta do YouTube" } else { t.clients.map(|c| c.trim_start_matches("youtube:player_client=")).unwrap_or("padrão") };
+                results.push(json!({ "n": i + 1, "clients": label, "login": t.login,
+                                   "ok": ok, "error": error, "ms": started.elapsed().as_millis() as u64 }));
+                if ok { break; }
+            }
+        }
+        let last = LAST_ERR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(json!({
+            "ytdlp": installed.then(|| std::fs::read_to_string(dir.join("ytdlp.version")).unwrap_or_default().trim().to_string()),
+            "engine": engine, "deno": deno, "node": node, "quickjs": qjs,
+            "lastError": last.as_ref().map(|l| l.1.clone()), "lastErrorAgo": last.map(|l| now().saturating_sub(l.0)),
+            "tries": results, "loggedIn": crate::ytlogin::cookie_file(&app).is_some(),
+        }))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod bot_tests {
+    use super::*;
+    #[test]
+    fn bot_check_is_recognised() {
+        assert!(bot_blocked("[youtube] abc: Sign in to confirm you\u{2019}re not a bot. Use --cookies-from-browser"));
+        assert!(bot_blocked("Sign in to confirm you're not a bot"));
+        assert!(!bot_blocked("Video unavailable. This video is private"));
+        assert!(!bot_blocked("Requested format is not available"));
+    }
+    #[test]
+    fn session_goes_last_unless_just_blocked() {
+        assert!(order(false, true).iter().all(|t| !t.login));
+        let calm = order(true, false);
+        assert!(!calm[0].login && calm.last().unwrap().login && calm.len() == CLIENT_TRIES.len() + 1);
+        assert!(order(true, true)[0].login);
+    }
+    #[test]
+    fn retries_use_other_clients() {
+        assert_eq!(CLIENT_TRIES[0], None);
+        assert!(CLIENT_TRIES[1..].iter().all(|c| c.is_some_and(|c| c.starts_with("youtube:player_client="))));
+    }
+    #[test]
+    fn last_error_is_remembered_for_diagnostics() {
+        let e = last_error(b"WARNING: x\nERROR: [youtube] abc: Sign in to confirm you're not a bot", "falhou");
+        assert!(bot_blocked(&e) && !e.starts_with("ERROR"));
+        assert_eq!(LAST_ERR.lock().unwrap().as_ref().map(|l| l.1.clone()), Some(e));
+    }
+    #[test]
+    fn qjs_asset_matches_this_platform() {
+        assert!(QJS_ASSET.starts_with("qjs-"));
+        assert_eq!(QJS_ASSET.ends_with(".exe"), cfg!(windows));
+    }
+}

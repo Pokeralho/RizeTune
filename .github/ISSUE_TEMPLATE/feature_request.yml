@@ -1,0 +1,57 @@
+name: Feature request (Sugerir uma funcionalidade)
+description: Suggest an idea or an improvement. (Sugira uma ideia ou uma melhoria.)
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please search the existing issues first. For large changes, discuss the idea here before opening a pull request.
+
+        (Obrigado pela sugestão. Procure antes nas issues existentes. Para mudanças grandes, converse sobre a ideia aqui antes de abrir um pull request.)
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition (Edição)
+      description: Which editions would this affect? Select all that apply. (Quais edições isso afetaria? Marque todas que se aplicam.)
+      multiple: true
+      options:
+        - Server + Web/PWA (Servidor + Web/PWA)
+        - Desktop
+        - Desktop Local
+        - Android
+        - Android Local
+        - Not sure (Não sei)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem (Problema)
+      description: What are you trying to do, and what gets in the way? (O que você está tentando fazer, e o que atrapalha?)
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution (Solução proposta)
+      description: How would you like it to work? (Como você gostaria que funcionasse?)
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives (Alternativas)
+      description: Other solutions or workarounds you considered. (Outras soluções ou contornos que você considerou.)
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues. (Procurei nas issues existentes.)
+          required: true
+        - label: I am willing to help implement it. (Posso ajudar a implementar.)

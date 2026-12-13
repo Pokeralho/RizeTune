@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-list"
+description = "Enables the yt_list command without any pre-configured scope."
+commands.allow = ["yt_list"]
+
+[[permission]]
+identifier = "deny-yt-list"
+description = "Denies the yt_list command without any pre-configured scope."
+commands.deny = ["yt_list"]
