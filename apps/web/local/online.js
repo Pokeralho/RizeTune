@@ -190,7 +190,9 @@ async function fromSpotify(url, onProgress) {
   try {
     const r = JSON.parse(await inv('spotify_playlist', { id }));
     if (!r.items?.length || r.items.length <= first.items.length) return first;
-    return { source: 'Spotify', title: r.name || first.title, cover: r.cover || first.cover, items: r.items.map((t) => want({ pfx: 'sp', id: t.id, title: t.title, artist: t.artist, album: t.album, durationMs: t.durationMs })) };
+    // fewer than the playlist has (the page stopped mid-way): import what was read and say so
+    const truncated = r.total > r.items.length ? r.total : false;
+    return { source: 'Spotify', title: r.name || first.title, cover: r.cover || first.cover, truncated, items: r.items.map((t) => want({ pfx: 'sp', id: t.id, title: t.title, artist: t.artist, album: t.album, durationMs: t.durationMs })) };
   } catch { return { ...first, truncated: true }; }
   finally { off(); }
 }

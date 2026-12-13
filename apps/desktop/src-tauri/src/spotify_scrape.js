@@ -31,7 +31,9 @@
     });
     sc.scrollTop = 0; await sleep(700);
     let stall = 0, lastReport = 0;
-    while (stall < 8) {
+    // the page can still swap itself out (route change, ad): keep what was read instead of failing
+    const gone = () => !list.isConnected;
+    while (stall < 8 && !gone()) {
       grab();
       if (out.size - lastReport >= 25) { lastReport = out.size; R.progress(out.size, total); }
       const before = sc.scrollTop;
@@ -39,9 +41,9 @@
       await sleep(260);
       if (sc.scrollTop <= before + 1) { stall++; await sleep(350); grab(); } else stall = 0;
     }
-    if (total > 0 && out.size < total) {
+    if (total > 0 && out.size < total && !gone()) {
       const h = sc.scrollHeight / (total + 1);
-      for (let i = 2; i <= total + 1; i++) if (!out.has(i)) { sc.scrollTop = Math.max(0, (i - 4) * h); await sleep(450); grab(); }
+      for (let i = 2; i <= total + 1 && !gone(); i++) if (!out.has(i)) { sc.scrollTop = Math.max(0, (i - 4) * h); await sleep(450); grab(); }
     }
     const name = document.querySelector('[data-testid="playlist-page"] h1')?.textContent?.trim() || document.title.split(' | ')[0].split(' - ')[0];
     const cover = document.querySelector('[data-testid="playlist-image"] img')?.src;

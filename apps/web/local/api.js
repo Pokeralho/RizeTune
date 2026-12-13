@@ -343,7 +343,7 @@ export async function handle(method, url, body) {
       };
       on.enrich(need, () => { if (++dirty >= 15) flush(); }).then(() => dirty && flush()).catch(() => {});
     }
-    return { playlistId: id, total: r.items.length, existing, name: r.title, source: r.source, truncated: !!r.truncated };
+    return { playlistId: id, total: r.items.length, existing, name: r.title, source: r.source, truncated: r.truncated || false };
   }
   if (p === '/api/smart-shuffle') return { order: await smartShuffle(body.trackIds ?? []) };
   if (p === '/api/rewind') return rewind(q.get('period') || 'month');

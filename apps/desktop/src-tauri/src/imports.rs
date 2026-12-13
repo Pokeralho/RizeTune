@@ -58,7 +58,9 @@ pub async fn spotify_playlist(app: AppHandle, id: String) -> Result<String, Stri
     let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
         .title("RizeTune — lendo playlist")
         .inner_size(1100.0, 1300.0)
-        .position(-30000.0, -30000.0)
+        // logical units: at 150-250 % display scale -30000 overflowed Windows' ±32767 window coordinates and
+        // the page showed up on screen; -12000 stays in range at any scale and is still far off every monitor
+        .position(-12000.0, -12000.0)
         .decorations(false)
         .skip_taskbar(true)
         .focused(false)
@@ -66,7 +68,10 @@ pub async fn spotify_playlist(app: AppHandle, id: String) -> Result<String, Stri
         .initialization_script(include_str!("spotify_scrape.js"))
         .on_navigation(move |u| {
             let host = u.host_str().unwrap_or("");
-            if !host.ends_with(".invalid") { return true; }
+            // stay on the playlist: Spotify sometimes sends logged-out visitors to its Premium ad (www.spotify.com),
+            // which used to end the reading half-way
+            if host == "open.spotify.com" { return true; }
+            if !host.ends_with(".invalid") { return false; }
             let data = pct_decode(u.fragment().unwrap_or(""));
             match host {
                 "rm-progress.invalid" => {
@@ -80,6 +85,7 @@ pub async fn spotify_playlist(app: AppHandle, id: String) -> Result<String, Stri
         })
         .build()
         .map_err(|e| e.to_string())?;
+    let _ = win.set_position(tauri::PhysicalPosition::new(-20000, -20000));
     let res = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(300)))
         .await.map_err(|e| e.to_string())?;
     let _ = win.destroy();

@@ -813,7 +813,7 @@ async function localImport(url, name, status) {
   try {
     const r = await post('/api/local/import-link', { url, name: name || undefined });
     await refreshPlaylists();
-    toast(`“${r.name}” (${r.source}): ${r.total} músicas${r.existing ? ` • ${r.existing} já no PC` : ''} • ⇩ para baixar${r.truncated ? ' • o Spotify só liberou 100' : ''}`);
+    toast(`“${r.name}” (${r.source}): ${r.total} músicas${r.existing ? ` • ${r.existing} já no PC` : ''} • ⇩ para baixar${r.truncated ? ` • o Spotify só liberou ${r.total}${typeof r.truncated === 'number' ? ` de ${r.truncated}` : ''}` : ''}`);
     location.hash = `#/playlist/${r.playlistId}`;
     return r;
   } finally { window.removeEventListener('rm-import-progress', prog); }
