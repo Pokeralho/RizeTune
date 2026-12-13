@@ -58,13 +58,15 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           printf '{ "version": "%s" }\n' "$V" > apps/desktop/src-tauri/tauri.version.conf.json
-          ARGS="--bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json --config src-tauri/tauri.version.conf.json"
+          ARGS="--bundles ${{ matrix.bundles }} --config src-tauri/tauri.updater.conf.json"
           if [ "${{ matrix.edition }}" = local ]; then
             # RM_LOCAL must be absent (not just empty) for the server edition: the app checks option_env!("RM_LOCAL")
             echo "RM_LOCAL=1" >> "$GITHUB_ENV"
             ARGS="$ARGS --config src-tauri/tauri.local.conf.json"
             python infra/build-desktop-local.py
           fi
+          # the release version goes last so no edition config can override it (the updater compares it)
+          ARGS="$ARGS --config src-tauri/tauri.version.conf.json"
           echo "TAURI_ARGS=$ARGS" >> "$GITHUB_ENV"
       - run: npm ci
         working-directory: apps/desktop
