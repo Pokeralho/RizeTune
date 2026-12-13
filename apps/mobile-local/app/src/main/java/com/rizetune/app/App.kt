@@ -76,11 +76,9 @@ class App : Application() {
     }
 
     fun toggleLike(t: Track) = scope.launch {
-        // a song playing from the internet isn't in the library (yet): say so instead of a like that vanishes
-        if (t.id < 0) { store.toast.tryEmit("Baixe a música para poder curtir"); return@launch }
         val on = t.id !in store.likes.value
         store.likes.update { if (on) it + t.id else it - t.id }
-        runCatching { api.setLike(t.id, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
+        runCatching { api.setLike(t, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
     }
 
     companion object { lateinit var instance: App; private set }

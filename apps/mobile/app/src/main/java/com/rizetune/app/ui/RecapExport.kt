@@ -49,7 +49,7 @@ object RecapExport {
     private const val SHEET = 0xFF131111.toInt()
     private const val BONE = 0xFFECE4D8.toInt()
     private const val BONE2 = 0xFFA69E93.toInt()
-    private const val BONE3 = 0xFF6F6861.toInt()
+    private const val BONE3 = 0xFF8A8279.toInt()
     private const val CRIMSON = 0xFFE0142F.toInt()
 
     fun fileNo(r: Rewind) = "%05d".format(((r.plays.toLong() * 7919 + r.minutes * 31 + r.uniqueTracks) % 100000).toInt())

@@ -50,7 +50,7 @@ fun StationScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             ChapterHeader("04", "Rize Recap", "Relatório CCG · só neste celular", "録") {
-                Box(Modifier.clip(CircleShape).clickable { nav.go(Route.Settings) }) { Avatar(38) }
+                Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
         }
         item {
@@ -162,7 +162,7 @@ fun SettingsScreen() {
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ChapterHeader("07", "Ajustes", "Sala de controle", "設") }
+        item { if (nav.stack.size > 1) IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ChapterHeader("07", "Ajustes", "Sala de controle", "設") }
         item {
             Card {
                 Kicker("Acervo do celular")

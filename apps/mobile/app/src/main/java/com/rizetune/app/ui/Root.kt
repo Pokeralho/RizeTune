@@ -32,6 +32,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.sp
 import com.rizetune.app.App
 import com.rizetune.app.data.Chat
@@ -141,30 +146,36 @@ fun Root() {
     }
 }
 
-/** Nav = kanji (Mincho) with a tiny Rajdhani label; active = crimson kanji + ink stroke. */
-private val TAB_KANJI = mapOf("Sintonizar" to "区", "Frequência" to "探", "Acervo" to "蔵", "Conversa" to "話", "Anteiku" to "喫", "Recap" to "録")
-
 @Composable
 private fun TabBar(nav: Nav) {
     val haptic = rememberHaptic()
     val unread by Chat.unread.collectAsState()
-    val active = when (val r = nav.stack.first()) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Chats -> 3; Route.Station, Route.Settings, Route.People, is Route.Blend -> 4; else -> -1 }.let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
-    Row(Modifier.fillMaxWidth().height(58.dp).background(Ink.Void).drawBehind { drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 4.dp)) {
-        listOf(Triple("Sintonizar", Ico.Home, Route.Home), Triple("Frequência", Ico.Search, Route.Search), Triple("Acervo", Ico.Library, Route.Library()), Triple("Conversa", Ico.Chat, Route.Chats), Triple("Anteiku", Ico.Station, Route.Station))
-            .forEachIndexed { i, (label, icon, route) ->
-                val on = i == active
-                Column(Modifier.weight(1f).fillMaxHeight().clip(androidx.compose.ui.graphics.RectangleShape).clickable { haptic(Haptic.Tick); nav.tab(route) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        Text(TAB_KANJI[label] ?: "・", style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 22.sp, lineHeight = 24.sp, color = if (on) Ink.Kakugan else Ink.TextSecondary))
-                        if (route == Route.Chats && unread > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-4).dp).size(15.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Ink.Accent2), contentAlignment = Alignment.Center) {
-                            Text(if (unread > 9) "9+" else "$unread", style = Type.tech.copy(fontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp), color = com.rizetune.app.ui.theme.Bone))
-                        }
-                    }
-                    Text(label.uppercase(), style = Type.tech.copy(fontSize = 9.sp, color = if (on) Ink.Kakugan else Ink.TextMuted))
-                    if (on) InkStroke(width = 22.dp, height = 3.dp) else Spacer(Modifier.height(3.dp))
+    val active = when (nav.stack.first()) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Chats -> 3; Route.Station, Route.People, is Route.Blend -> 4; Route.Settings -> 5; else -> -1 }.let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
+    Row(Modifier.fillMaxWidth().height(60.dp).background(Ink.Void).drawBehind { drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 2.dp)) {
+        listOf(Triple("Início", Ico.NavHome, Route.Home), Triple("Buscar", Ico.NavSearch, Route.Search), Triple("Biblioteca", Ico.NavLibrary, Route.Library()),
+            Triple("Conversa", Ico.NavChat, Route.Chats), Triple("Anteiku", Ico.NavCafe, Route.Station), Triple("Ajustes", Ico.NavSettings, Route.Settings))
+            .forEachIndexed { i, (label, icon, route) -> NavTab(label, icon, i == active, if (route == Route.Chats) unread else 0) { haptic(Haptic.Tick); nav.tab(route) } }
+    }
+}
+
+/** One tab: line icon + short label (web: .tabbar); active = crimson icon, bone label, a 2 dp bar on top. */
+@Composable
+private fun RowScope.NavTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, badge: Int = 0, onClick: () -> Unit) {
+    val ic by androidx.compose.animation.animateColorAsState(if (on) Ink.Kakugan else Ink.TextMuted, androidx.compose.animation.core.tween(160), label = "tabic")
+    var pressed by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (pressed) 0.92f else 1f, androidx.compose.animation.core.tween(120), label = "tabsc")
+    Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { onClick() }) }
+        .semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Tab; selected = on }, contentAlignment = Alignment.Center) {
+        if (on) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.4f).height(2.dp).background(Ink.Kakugan))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box {
+                Icon(icon, null, Modifier.size(22.dp).graphicsLayer { scaleX = sc; scaleY = sc }, tint = ic)
+                if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp).size(16.dp).background(Ink.Accent2), contentAlignment = Alignment.Center) {
+                    Text(if (badge > 9) "9+" else "$badge", style = Type.tech.copy(fontSize = 10.sp, letterSpacing = 0.sp, color = com.rizetune.app.ui.theme.Bone))
                 }
             }
+            Text(label, style = Type.tech.copy(fontSize = 11.sp, letterSpacing = 0.02.em, color = if (on) Ink.Text else Ink.TextMuted), maxLines = 1, softWrap = false)
+        }
     }
 }
 

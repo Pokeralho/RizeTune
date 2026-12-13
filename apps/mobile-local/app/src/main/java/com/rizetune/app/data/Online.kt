@@ -139,7 +139,10 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     }
 
     /** The songs of a YouTube playlist (or a Mix), following pages up to [max]. Long videos (sets, albums in one file) are skipped. */
-    suspend fun playlistItems(url: String, max: Int = 150): List<YtItem> = withContext(Dispatchers.IO) {
+    suspend fun playlistItems(url: String, max: Int = 150): List<YtItem> = playlist(url, max).second
+
+    /** A YouTube playlist's name and songs (see [playlistItems]). */
+    suspend fun playlist(url: String, max: Int = 150): Pair<String, List<YtItem>> = withContext(Dispatchers.IO) {
         val yt = ServiceList.YouTube
         val info = org.schabi.newpipe.extractor.playlist.PlaylistInfo.getInfo(yt, url)
         val out = info.relatedItems.toMutableList()
@@ -149,7 +152,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             if (more.items.isEmpty()) break
             out += more.items; page = more.nextPage
         }
-        out.filterIsInstance<StreamInfoItem>().filter { it.duration in 1..1199 && it.streamType !in LIVE }.take(max).map {
+        info.name to out.filterIsInstance<StreamInfoItem>().filter { it.duration in 1..1199 && it.streamType !in LIVE }.take(max).map {
             YtItem(it.url, it.name, it.uploaderName ?: "", it.duration * 1000, it.thumbnails.maxByOrNull { t -> t.width }?.url)
         }
     }
@@ -404,6 +407,12 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             .appendQueryParameter("d", w.durationMs.toString())
             .apply { w.album?.let { appendQueryParameter("al", it) }; w.ytUrl?.let { appendQueryParameter("y", it) }; w.deezerId?.let { appendQueryParameter("dz", it.toString()) } }
             .build().toString()
+
+        fun wantJson(w: Want): JSONObject = JSONObject().put("key", w.key).put("title", w.title).put("artist", w.artist).put("album", w.album ?: JSONObject.NULL)
+            .put("durationMs", w.durationMs).put("cover", w.cover ?: JSONObject.NULL).put("deezerId", w.deezerId ?: JSONObject.NULL).put("ytUrl", w.ytUrl ?: JSONObject.NULL)
+        fun wantOf(o: JSONObject): Want = Want(o.getString("key"), o.optString("title"), o.optString("artist"), o.optString("album").takeIf { it.isNotEmpty() && !o.isNull("album") },
+            o.optLong("durationMs"), o.optString("cover").takeIf { it.isNotEmpty() && !o.isNull("cover") }, o.optLong("deezerId").takeIf { it > 0 },
+            o.optString("ytUrl").takeIf { it.isNotEmpty() && !o.isNull("ytUrl") })
 
         fun wantOf(u: Uri): Want = Want(u.getQueryParameter("k") ?: u.toString(), u.getQueryParameter("t") ?: "", u.getQueryParameter("a") ?: "",
             u.getQueryParameter("al"), u.getQueryParameter("d")?.toLongOrNull() ?: 0L, null, u.getQueryParameter("dz")?.toLongOrNull(), u.getQueryParameter("y"))

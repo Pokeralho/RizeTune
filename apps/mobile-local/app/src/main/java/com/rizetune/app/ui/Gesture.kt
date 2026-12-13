@@ -143,10 +143,10 @@ fun TutorialOverlay() {
         AnimatedContent(page, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "tut", modifier = Modifier.fillMaxSize()) { p ->
             Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 when (p) {
-                    0 -> TutPage("◆", "Bem-vindo à RizeTune", "Edição Local: sem conta e sem servidor.\n\nSintonizar é sua home · Frequência busca no seu acervo · Acervo mostra as músicas do celular · Recap conta o que você ouviu.")
+                    0 -> TutPage("◆", "Bem-vindo à RizeTune", "Edição Local: sem conta e sem servidor.\n\nInício é sua home · Buscar acha músicas e importa playlists · Biblioteca mostra as músicas do celular · Recap conta o que você ouviu.")
                     1 -> TutPage("蔵", "Tudo fica no celular", "As músicas vêm da memória do aparelho (MP3, FLAC, M4A, Opus…). Curtidas, playlists e histórico ficam só aqui — faça backup em Ajustes para levar a outro celular.")
                     2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(null, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com DOIS dedos, deslize para BAIXO e depois para a DIREITA, formando um L.\nA música que está tocando vai direto para as suas curtidas.\n\nTente agora, em qualquer lugar da tela:") }
-                    else -> TutPage("始", "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Recap → Ajustes.")
+                    else -> TutPage("始", "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
                 }
             }
         }

@@ -55,6 +55,8 @@ object SpotifyReader {
                 }, "RM")
                 var injected = false
                 web.webViewClient = object : WebViewClient() {
+                    // stay on the playlist: Spotify sometimes sends logged-out visitors to its Premium ad, which ended the reading
+                    override fun shouldOverrideUrlLoading(view: WebView, req: android.webkit.WebResourceRequest) = req.url.host != "open.spotify.com"
                     override fun onPageFinished(view: WebView, url: String) {
                         if (injected || !url.contains("/playlist/")) return
                         injected = true

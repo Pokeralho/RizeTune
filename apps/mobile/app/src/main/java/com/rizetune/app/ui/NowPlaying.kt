@@ -190,7 +190,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     IconBtn(Ico.Shuffle, "Shuffle", tint = shuffleTint, size = 46.dp, iconSize = 24.dp) {
                         app.hub.cycleShuffle(); haptic(if (app.hub.ui.value.shuffle == Shuffle.REAL) Haptic.Success else Haptic.Tick)
-                        app.store.toast.tryEmit(when (app.hub.ui.value.shuffle) { Shuffle.OFF -> "Shuffle desligado"; Shuffle.REAL -> "Shuffle Real · sem repetições"; Shuffle.SMART -> "Smart Shuffle · algoritmo local" })
+                        app.store.toast.tryEmit(when (app.hub.ui.value.shuffle) { Shuffle.OFF -> "Em ordem"; Shuffle.REAL -> "Aleatório · sem repetir"; Shuffle.SMART -> "Smart Shuffle" })
                     }
                     if (ui.shuffle != Shuffle.OFF) Mark(shuffleTint, 5.dp)
                 }
@@ -207,7 +207,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Plus, "Adicionar à playlist", tint = Rize.TextSecondary) { showAdd = true }
                 IconBtn(Ico.Devices, "Ouvir junto / outros aparelhos", tint = if (jam != null) Rize.Accent2 else Rize.TextSecondary) { onClose(); nav.tab(Route.Station) }
             }
-            Text(when (ui.shuffle) { Shuffle.OFF -> "SHUFFLE OFF"; Shuffle.REAL -> "SHUFFLE REAL · FISHER-YATES"; Shuffle.SMART -> "SMART SHUFFLE" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp),
+            Text(when (ui.shuffle) { Shuffle.OFF -> "EM ORDEM"; Shuffle.REAL -> "ALEATÓRIO"; Shuffle.SMART -> "SMART SHUFFLE" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp),
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
             }
             if (land) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {

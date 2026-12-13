@@ -13,7 +13,8 @@ No celular aparece como **RizeTune**; instala ao lado do app do servidor (`appli
   (metadados limpos guardados em `downloads.json` do app, já que o arquivo do YouTube vem sem tags).
 - Áudios do WhatsApp (notas de voz/áudios recebidos) ficam ocultos — desligável em Ajustes.
 - Auto-update: lê só `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (arquivo estático no GitHub Releases).
-- Removidos: login, Conversa/chat, Jam, Connect, Blends, importação Spotify/YouTube, envio de arquivos.
+- Removidos: login, Conversa/chat, Jam, Connect, Blends, envio de arquivos.
+- Importar playlist sem servidor (`data/Links.kt`): cole ou compartilhe o link de uma playlist / álbum do Spotify, Deezer, Apple Music ou YouTube. As músicas que já estão no celular apontam para o arquivo; as outras tocam pela internet e ⇩ guarda no celular. Playlists do Spotify com mais de 100 músicas são lidas inteiras por uma WebView fora da tela (`data/SpotifyReader.kt`).
 - Gesto L: curte/descurte a música que está tocando (no app normal ele envia para a conversa).
 - Backup/restauração de curtidas, playlists e histórico em JSON (Ajustes).
 - Rádio da busca: tocar uma música pela Frequência emenda músicas parecidas (o "Mix" do YouTube daquela música, resolvido no celular;

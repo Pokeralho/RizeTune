@@ -31,6 +31,22 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
         }
         setContent { RizeTheme { androidx.compose.foundation.layout.Box { Root(); SideFlipOverlay() } } }
+        handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** A playlist / album link shared from Spotify, Deezer, Apple Music or YouTube → the import dialog. */
+    private fun handleShare(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT) ?: return
+        intent.action = null   // a rotation / process restore must not open it again
+        val link = com.rizetune.app.data.Links.find(text)
+        if (link != null) ImportState.open(link)
+        else com.rizetune.app.App.instance.store.toast.tryEmit("Envie o link de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube")
     }
 
     override fun onStart() {

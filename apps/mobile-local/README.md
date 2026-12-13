@@ -13,7 +13,8 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
   without saving; download saves to `Music/RizeTune` (clean metadata is kept in the app's `downloads.json`, because YouTube files have no tags).
 - WhatsApp audio (voice notes and received audio) is hidden; this can be turned off in Ajustes.
 - Auto-update: reads only `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (a static file on GitHub Releases).
-- Removed compared to the server app: login, chat, Jam, Connect, Blends, Spotify/YouTube import and file upload.
+- Removed compared to the server app: login, chat, Jam, Connect, Blends and file upload.
+- Playlist import with no server (`data/Links.kt`): paste or share a Spotify, Deezer, Apple Music or YouTube playlist / album link. Songs already on the phone link to the file; the rest stream on demand and ⇩ keeps them. Spotify playlists over 100 songs are read in full by an off-screen WebView (`data/SpotifyReader.kt`).
 - L gesture: likes or unlikes the song that is playing (in the server app it sends to the chat).
 - Backup and restore of likes, playlists and history as JSON (Ajustes).
 - Search radio: playing a song from Frequência continues with similar songs (that song's YouTube "Mix", resolved on the phone; offline it

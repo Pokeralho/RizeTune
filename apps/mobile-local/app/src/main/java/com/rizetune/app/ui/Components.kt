@@ -187,7 +187,7 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
                 Text(listOfNotNull(t.artist.name, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (t.id >= 0) IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
+        IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
         Box {
             IconBtn(Ico.More, "Mais", size = 34.dp, iconSize = 18.dp) { menu = true }
             TrackMenu(t, menu, { menu = false }, onRemove)
@@ -221,14 +221,14 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, onClick = { onDismiss(); onClick() })
         item("Tocar a seguir") { app.hub.addToQueue(listOf(t), true); app.store.toast.tryEmit("Toca a seguir") }
         item("Adicionar à fila") { app.hub.addToQueue(listOf(t), false); app.store.toast.tryEmit("Adicionada à fila") }
+        item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
+        item("Adicionar à playlist…") { pickPlaylist = true }
+        onRemove?.let { item("Remover desta playlist") { it() } }
         if (t.id < 0) {
-            // a song from the internet has no library entry yet: saving it is what unlocks likes, playlists and pages
+            // a song from the internet: no album / artist page until it is on the phone
             item("Baixar no celular") { downloadStreamed(t) }
         } else {
-            item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
             item("Iniciar Smart Radio") { app.hub.startRadio(t) }
-            item("Adicionar à playlist…") { pickPlaylist = true }
-            onRemove?.let { item("Remover desta playlist") { it() } }
             item("Ir para o álbum") { nav.go(Route.Album(t.album.id)) }
             item("Ir para o artista") { nav.go(Route.Artist(t.artist.id)) }
         }
@@ -279,7 +279,7 @@ fun PlaylistPicker(tracks: List<Track>, onDone: () -> Unit) {
                     val done = p.id in added
                     Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).background(if (done) Rize.Accent.copy(alpha = 0.12f) else Color.Transparent).clickable(enabled = !done) {
                         haptic(Haptic.Tick)
-                        scope.launch { runCatching { app.api.addToPlaylist(p.id, tracks.map { it.id }) }.onSuccess { added += p.id; app.refresh() }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+                        scope.launch { runCatching { app.api.addTracksToPlaylist(p.id, tracks) }.onSuccess { added += p.id; app.refresh() }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
                     }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Cover(p.covers.firstOrNull(), 128, Modifier.size(40.dp))
                         Column(Modifier.weight(1f)) { Text(p.name, style = Type.title, maxLines = 2); Text(plural(p.trackCount, "música", "músicas"), style = Type.sub) }
@@ -291,7 +291,7 @@ fun PlaylistPicker(tracks: List<Track>, onDone: () -> Unit) {
                     OutlinedTextField(newName, { newName = it }, placeholder = { Text("Nova playlist…") }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(enabled = newName.isNotBlank(), onClick = {
                         val n = newName.trim(); newName = ""
-                        scope.launch { runCatching { app.api.createPlaylist(n, false, tracks.map { it.id }) }.onSuccess { id -> added += id; app.refresh(); app.store.toast.tryEmit("“$n” criada") } }
+                        scope.launch { runCatching { app.api.createPlaylistWith(n, tracks) }.onSuccess { id -> added += id; app.refresh(); app.store.toast.tryEmit("“$n” criada") } }
                     }) { Text("Criar", color = Rize.Accent) }
                 }
             }

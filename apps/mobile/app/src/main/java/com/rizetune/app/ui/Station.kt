@@ -268,7 +268,7 @@ fun SettingsScreen() {
     var cur by remember { mutableStateOf("") }
     var nxt by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ChapterHeader("07", "Ajustes", "Sala de controle", "設") }
+        item { if (nav.stack.size > 1) IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ChapterHeader("07", "Ajustes", "Sala de controle", "設") }
         item { PeopleEntry() }
         item { CustomizeCard() }
         item {

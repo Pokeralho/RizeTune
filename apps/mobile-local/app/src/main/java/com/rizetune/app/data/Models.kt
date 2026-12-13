@@ -30,6 +30,8 @@ data class Artist(val id: Int, val name: String, val albumCount: Int = 0, val al
 data class Playlist(
     val id: Int, val name: String, val description: String?, val collaborative: Boolean, val owner: String,
     val mine: Boolean, val canEdit: Boolean, val trackCount: Int, val covers: List<String>, val tracks: List<Track> = emptyList(),
+    /** a picture for the whole playlist (imported ones bring the original cover) */
+    val cover: String? = null,
 )
 data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>)
 data class Discover(val deezerId: Long, val title: String, val artist: String, val album: String, val durationMs: Long, val cover: String?, val explicit: Boolean, val inLibrary: Int?)

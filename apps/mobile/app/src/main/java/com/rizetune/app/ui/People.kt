@@ -93,7 +93,7 @@ object Invites {
             "Usuário: ```${clean(username)}```",
             "Senha: ```${password.filter { it.isLetterOrDigit() || it == '-' }}```",
             "",
-            "_Depois de entrar, troque a senha em Anteiku → Ajustes._",
+            "_Depois de entrar, troque a senha em Ajustes._",
         ).joinToString("\n")
     }
 

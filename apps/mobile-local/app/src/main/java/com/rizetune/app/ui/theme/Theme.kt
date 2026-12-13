@@ -42,9 +42,9 @@ class Side(
     val page: Color, val sheet: Color, val sheet2: Color, val ink: Color, val ink2: Color, val ink3: Color,
     val rule: Color, val kakugan: Color, val kakuganDeep: Color, val ok: Color, val warn: Color,
 )
-val GHOUL = Side(Color(0xFF0B0A0A), Color(0xFF131111), Color(0xFF1C1919), Color(0xFFECE4D8), Color(0xFFA69E93), Color(0xFF6F6861),
+val GHOUL = Side(Color(0xFF0B0A0A), Color(0xFF131111), Color(0xFF1C1919), Color(0xFFECE4D8), Color(0xFFA69E93), Color(0xFF8A8279),
     Color(0x24ECE4D8), Color(0xFFE0142F), Color(0xFF5C0915), Color(0xFF7FD18B), Color(0xFFE0A43A))
-val HUMAN = Side(Color(0xFFEBE3D6), Color(0xFFE1D8C9), Color(0xFFD6CCBB), Color(0xFF0B0A0A), Color(0xFF4A4540), Color(0xFF7D766D),
+val HUMAN = Side(Color(0xFFEBE3D6), Color(0xFFE1D8C9), Color(0xFFD6CCBB), Color(0xFF0B0A0A), Color(0xFF4A4540), Color(0xFF615A52),
     Color(0x290B0A0A), Color(0xFFC20E27), Color(0xFFF3C9CD), Color(0xFF2F7A3B), Color(0xFF9A6512))
 
 /** Bone: text drawn on crimson, in both sides. */
@@ -181,7 +181,7 @@ object Ico {
         paths.forEachIndexed { i, d ->
             val nodes = PathParser().parsePathString(d).toNodes()
             if (i in fill) addPath(nodes, fill = SolidColor(Color.Black))
-            else addPath(nodes, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+            else addPath(nodes, stroke = SolidColor(Color.Black), strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         }
     }.build()
     val Play = icon("play", "M8 5v14l11-7z", fill = setOf(0))
@@ -216,5 +216,13 @@ object Ico {
     val Lyrics = icon("lyrics", "M4 6h16M4 11h10M4 16h13M4 21h7")
     val Viz = icon("viz", "M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5")
     val Devices = icon("devices", "M3 6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7H3z", "M1 17h18", "M19 9h2a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z")
+    // navigation (same paths as the web tab bar)
+    val NavHome = icon("nhome", "M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z")
+    val NavSearch = icon("nsearch", "M4.5 10.5a6 6 0 1 0 12 0 6 6 0 1 0-12 0", "m15 15 5 5")
+    val NavLibrary = icon("nlib", "M5 4v16M9.5 4v16M14 4.6l5.4 14.8")
+    val NavChat = icon("nchat", "M4 5h16v11H10l-4.5 4V16H4z")
+    val NavCafe = icon("ncafe", "M5 9h11v4.5A5.5 5.5 0 0 1 10.5 19h0A5.5 5.5 0 0 1 5 13.5zM16 10.5h1.25a2.75 2.75 0 0 1 0 5.5H15.5M8.5 3.5v2.5M12 3.5v2.5")
+    val NavRecap = icon("nrecap", "M5 20v-8M10 20V5M15 20v-6M20 20V9")
+    val NavSettings = icon("nset", "M4 7h9M17 7h3M4 17h3M11 17h9", "M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0", "M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0")
     val Settings = icon("set", "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
 }

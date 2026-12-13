@@ -64,7 +64,7 @@ fun <T> load(vararg keys: Any?, block: suspend () -> T): State<Result<T>?> {
 fun Loading(r: Result<*>?) {
     when {
         r == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Countdown() }
-        r.isFailure -> EmptyState("Sem conexão com o servidor.\n${r.exceptionOrNull()?.message ?: ""}\nFaixas baixadas continuam no Acervo → Offline.")
+        r.isFailure -> EmptyState("Sem conexão com o servidor.\n${r.exceptionOrNull()?.message ?: ""}\nFaixas baixadas continuam em Biblioteca → Offline.")
     }
 }
 
@@ -120,7 +120,7 @@ fun LoginScreen() {
     }
 }
 
-// ---------------------------------------------------------------- Sintonizar (Home)
+// ---------------------------------------------------------------- Início (Home)
 @Composable
 fun HomeScreen() {
     val app = App.instance
@@ -134,14 +134,14 @@ fun HomeScreen() {
     val greet = when { hour < 5 -> "Boa madrugada"; hour < 12 -> "Bom dia"; hour < 18 -> "Boa tarde"; else -> "Boa noite" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ChapterHeader("01", "Sintonizar", listOfNotNull(greet, user).joinToString(", ") + " · " + (data?.getOrNull()?.third?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas"), "区") {
-                Box(Modifier.clip(CircleShape).clickable { nav.go(Route.Settings) }) { Avatar(38) }
+            ChapterHeader("01", "Início", listOfNotNull(greet, user).joinToString(", ") + " · " + (data?.getOrNull()?.third?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas"), "区") {
+                Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
             WeatherCard()
             // two clear actions: shuffle the whole collection, or a Smart Radio seeded by what is playing
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AccentButton("Aleatório") {
-                    data?.getOrNull()?.third?.let { all -> app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(all, -1, "ACERVO • ALEATÓRIO") }
+                    data?.getOrNull()?.third?.let { all -> app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(all, -1, "BIBLIOTECA • ALEATÓRIO") }
                 }
                 GhostButton("Smart Radio") { (ui.track ?: data?.getOrNull()?.third?.randomOrNull())?.let { app.hub.startRadio(it) } }
                 if (com.rizetune.app.data.ServerFeatures.ingest) GhostButton("Importar") { app.store.sharedLink.value = "" }
@@ -160,7 +160,7 @@ fun HomeScreen() {
             }
             item { SectionHeader("No acervo", "Ver tudo") { nav.go(Route.Library("albums")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums.take(20)) { a -> AlbumCard(a, Modifier.width(140.dp)) { nav.go(Route.Album(a.id)) } } } }
-            if (albums.isEmpty()) item { EmptyState("Acervo vazio. Use Frequência para trazer músicas para a rádio.") }
+            if (albums.isEmpty()) item { EmptyState("Biblioteca vazia. Use Buscar para trazer músicas para a rádio.") }
         }
     }
 }
@@ -185,7 +185,7 @@ fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit
     Text("${plural(p.trackCount, "faixa", "faixas")} · ${p.owner}", style = Type.sub, maxLines = 1)
 }
 
-// ---------------------------------------------------------------- Frequência (search + discovery + ingestion)
+// ---------------------------------------------------------------- Buscar (search + discovery + ingestion)
 @Composable
 fun SearchScreen() {
     val app = App.instance
@@ -226,7 +226,7 @@ fun SearchScreen() {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ChapterHeader("02", "Frequência", "Sintonize algo", "探")
+            ChapterHeader("02", "Buscar", "Música, artista, álbum ou um link de playlist", "探")
             OutlinedTextField(q, { q = it }, placeholder = { Text("Música, artista ou álbum…") }, singleLine = true, shape = androidx.compose.ui.graphics.RectangleShape, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Ico.Search, null, tint = Rize.TextMuted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface))
@@ -345,7 +345,7 @@ fun SearchScreen() {
     }
 }
 
-// ---------------------------------------------------------------- Acervo
+// ---------------------------------------------------------------- Biblioteca
 @Composable
 fun LibraryScreen(initial: String) {
     val app = App.instance
@@ -357,7 +357,7 @@ fun LibraryScreen(initial: String) {
     val prog by app.offline.progress.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
-        ChapterHeader("03", "Acervo", "Sua rádio", "蔵")
+        ChapterHeader("03", "Biblioteca", "Álbuns, playlists, curtidas e faixas", "蔵")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 10.dp)) {
             item { MChip("Baixadas", tab == "offline", Rize.Ok) { tab = "offline" } }
             item { MChip("Playlists", tab == "playlists") { tab = "playlists" } }
@@ -415,10 +415,10 @@ fun LibraryScreen(initial: String) {
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
                     item { Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "CURTIDAS" else "ACERVO") }; GhostButton("Baixar", color = Rize.Ok) { app.offline.enqueue(list) } }
+                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }; GhostButton("Baixar", color = Rize.Ok) { app.offline.enqueue(list) } }
                         Text(plural(list.size, "faixa", "faixas").uppercase(), style = Type.tech) } }
                     if (list.isEmpty()) item { EmptyState(if (tab == "liked") "Nenhuma curtida ainda." else "Sem faixas.") }
-                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "CURTIDAS" else "ACERVO") }) }
+                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }) }
                 } } }
         }
     }
@@ -456,7 +456,7 @@ fun AlbumScreen(id: Int) {
             DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize(), 20.dp) }, a.tracks.size, "Álbum" + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.title,
                 "${a.artist.name}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min") {
                 AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "ÁLBUM • ${a.title}".uppercase()) }
-                GhostButton("Shuffle") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase()) }
+                GhostButton("Aleatório") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase()) }
                 GhostButton("Baixar", color = Rize.Ok) { app.offline.enqueue(a.tracks); app.store.toast.tryEmit("Baixando ${plural(a.tracks.size, "música", "músicas")} no celular") }
             }
         }

@@ -36,6 +36,9 @@ import kotlin.math.abs
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
+/** What an import made: the new playlist and how much of the original came through ([missingOf] = songs the original has, when not all came). */
+data class ImportResult(val playlistId: Int, val total: Int, val existing: Int, val name: String, val source: String, val missingOf: Int, val cut: Boolean)
+
 private const val OFFLINE_ONLY = "Indisponível na edição local (sem servidor)"
 
 /** Kept for source compatibility: the local edition is always "signed in". */
@@ -170,20 +173,65 @@ class Api(private val session: Session, private val ctx: Context) {
 
     // ---------------------------------------------------------------- likes & playlists (private storage)
     suspend fun likeIds(): Set<Int> = store.likes().map { it.first }.toSet()
-    suspend fun likes(): List<Track> { val byId = all().associateBy { it.id }; return store.likes().mapNotNull { byId[it.first] } }
-    suspend fun setLike(id: Int, on: Boolean) = store.setLike(id, on)
+    suspend fun likes(): List<Track> {
+        val byId = all().associateBy { it.id }; val on = store.likedOnline()
+        return store.likes().mapNotNull { (id, _) -> byId[id] ?: on[id]?.let { trackOf(it, byId) } }
+    }
+    /** Songs from the internet can be liked too: the song itself is kept with the like. */
+    suspend fun setLike(t: Track, on: Boolean) = store.setLike(t.id, on, if (t.id < 0) online.wantOf(t)?.let { Online.wantJson(it) } else null)
+
+    /** An entry that came from the internet: the downloaded copy once it is on the phone, else a stream. */
+    private fun trackOf(o: JSONObject, byId: Map<Int, Track>): Track {
+        val w = Online.wantOf(o)
+        return online.done.value[w.key]?.let { byId[it] } ?: online.streamTrack(w)
+    }
 
     suspend fun playlists(): List<Playlist> { val byId = all().associateBy { it.id }; return store.playlists().map { it.toModel(byId, withTracks = false) } }
     suspend fun playlist(id: Int): Playlist { val byId = all().associateBy { it.id }; return store.playlists().first { it.id == id }.toModel(byId, withTracks = true) }
     suspend fun createPlaylist(name: String, collaborative: Boolean, trackIds: List<Int> = emptyList()): Int = store.createPlaylist(name, trackIds)
     suspend fun addToPlaylist(id: Int, trackIds: List<Int>) = store.addToPlaylist(id, trackIds)
+    /** Like [addToPlaylist], for any song (from the phone or streaming). */
+    suspend fun addTracksToPlaylist(id: Int, tracks: List<Track>) =
+        store.addToPlaylist(id, tracks.map { it.id }, tracks.filter { it.id < 0 }.mapNotNull { t -> online.wantOf(t)?.let { t.id to Online.wantJson(it) } }.toMap())
+    suspend fun createPlaylistWith(name: String, tracks: List<Track>): Int = store.createPlaylist(name, emptyList()).also { addTracksToPlaylist(it, tracks) }
+
+    /**
+     * A playlist or album from Spotify, Deezer, Apple Music or YouTube → a playlist on the phone.
+     * Songs already on the phone link to the file; the rest stream on demand (⇩ keeps them).
+     */
+    suspend fun importLink(ctx: Context, url: String, name: String?, onProgress: (Int, Int) -> Unit): ImportResult {
+        val r = Links.read(ctx, http, online, url, onProgress)
+        if (r.items.isEmpty()) throw IllegalStateException("playlist vazia ou privada")
+        val mine = HashMap<String, Int>()
+        for (t in all()) mine.putIfAbsent(importKey(t.artist.name, t.title), t.id)
+        var existing = 0
+        val items = r.items.map { w ->
+            mine[importKey(w.artist, w.title)]?.let { existing++; it to null } ?: (online.streamTrack(w).id to Online.wantJson(w))
+        }
+        val id = store.createImported(name?.takeIf { it.isNotBlank() } ?: r.title, "Importada do ${r.source}", r.cover, items)
+        // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
+        val need = r.items.filter { it.deezerId == null && (it.cover == null || it.cover.contains("ytimg")) }
+        if (need.isNotEmpty()) bg.launch {
+            val better = HashMap<String, JSONObject>()
+            suspend fun flush() { if (better.isNotEmpty()) { store.updateOnline(id, HashMap(better)); better.clear(); playlistChanged.tryEmit(id) } }
+            for (w in need) {
+                Links.enrich(http, w)?.let { better[w.key] = Online.wantJson(it) }
+                if (better.size >= 15) flush()
+            }
+            flush()
+        }
+        return ImportResult(id, r.items.size, existing, name?.takeIf { it.isNotBlank() } ?: r.title, r.source, r.missingOf, r.cut)
+    }
+    private fun importKey(artist: String, title: String) = norm(artist).split(' ')[0] + "|" + norm(title)
+    /** A playlist's songs got better metadata in the background (import enrichment). */
+    val playlistChanged = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
     suspend fun removeFromPlaylist(id: Int, entryId: Long) = store.removeEntry(id, entryId)
     suspend fun renamePlaylist(id: Int, name: String) = store.renamePlaylist(id, name)
     suspend fun deletePlaylist(id: Int) = store.deletePlaylist(id)
 
     private fun LocalStore.Pl.toModel(byId: Map<Int, Track>, withTracks: Boolean): Playlist {
-        val ts = entries.mapNotNull { (eid, tid) -> byId[tid]?.copy(entryId = eid) }
-        return Playlist(id, name, null, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList())
+        val ts = entries.mapNotNull { (eid, tid) -> (byId[tid] ?: online[eid]?.let { trackOf(it, byId) })?.copy(entryId = eid) }
+        return Playlist(id, name, description, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList(), cover)
     }
 
     // ---------------------------------------------------------------- listening history → recent, Smart Radio, Rize Recap
@@ -456,7 +504,9 @@ fun validateBackup(j: JSONObject) {
 
 /** Likes, playlists and listening history — JSON in the app's private storage (never leaves the phone). */
 class LocalStore(ctx: Context) {
-    data class Pl(val id: Int, val name: String, val createdAt: Long, val entries: List<Pair<Long, Int>>)
+    /** [online]: entry id → the song from the internet behind that entry (imported playlists, songs added while streaming). */
+    data class Pl(val id: Int, val name: String, val createdAt: Long, val entries: List<Pair<Long, Int>>,
+                  val online: Map<Long, JSONObject> = emptyMap(), val description: String? = null, val cover: String? = null)
     data class Play(val trackId: Int, val at: Long, val playedMs: Long)
 
     val prefs = ctx.getSharedPreferences("local", Context.MODE_PRIVATE)
@@ -467,25 +517,48 @@ class LocalStore(ctx: Context) {
     private fun write(f: File, a: JSONArray) { val tmp = File(f.path + ".tmp"); tmp.writeText(a.toString()); tmp.renameTo(f) }
 
     private fun readLikes() = read(likesF).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getInt("id") to o.getLong("at") } } }
+    /** Liked songs from the internet: track id → the song (so the like survives until it is downloaded). */
+    suspend fun likedOnline(): Map<Int, JSONObject> = io { read(likesF).let { a -> (0 until a.length()).map { a.getJSONObject(it) }.filter { it.has("o") }.associate { it.getInt("id") to it.getJSONObject("o") } } }
     suspend fun likes(): List<Pair<Int, Long>> = io { readLikes() }
-    suspend fun setLike(id: Int, on: Boolean) = io {
-        val l = readLikes().filter { it.first != id }.toMutableList()
-        if (on) l.add(0, id to System.currentTimeMillis())
-        write(likesF, JSONArray().apply { l.forEach { put(JSONObject().put("id", it.first).put("at", it.second)) } })
+    suspend fun setLike(id: Int, on: Boolean, online: JSONObject? = null) = io {
+        val a = read(likesF)
+        val l = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.getInt("id") != id }.toMutableList()
+        if (on) l.add(0, JSONObject().put("id", id).put("at", System.currentTimeMillis()).apply { online?.let { put("o", it) } })
+        write(likesF, JSONArray().apply { l.forEach { put(it) } })
     }
 
     suspend fun playlists(): List<Pl> = io { read(plF).let { a -> (0 until a.length()).map { a.getJSONObject(it).toPl() } } }
-    private fun JSONObject.toPl() = Pl(getInt("id"), getString("name"), optLong("createdAt"),
-        getJSONArray("entries").let { e -> (0 until e.length()).map { e.getJSONObject(it).let { o -> o.getLong("e") to o.getInt("t") } } })
+    private fun JSONObject.toPl(): Pl {
+        val e = getJSONArray("entries").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        return Pl(getInt("id"), getString("name"), optLong("createdAt"), e.map { it.getLong("e") to it.getInt("t") },
+            e.filter { it.has("o") }.associate { it.getLong("e") to it.getJSONObject("o") },
+            optString("description").takeIf { it.isNotEmpty() && !isNull("description") }, optString("cover").takeIf { it.isNotEmpty() && !isNull("cover") })
+    }
     private fun Pl.toJson() = JSONObject().put("id", id).put("name", name).put("createdAt", createdAt)
-        .put("entries", JSONArray().apply { entries.forEach { put(JSONObject().put("e", it.first).put("t", it.second)) } })
+        .apply { description?.let { put("description", it) }; cover?.let { put("cover", it) } }
+        .put("entries", JSONArray().apply { entries.forEach { put(JSONObject().put("e", it.first).put("t", it.second).apply { online[it.first]?.let { o -> put("o", o) } }) } })
     private suspend fun savePl(l: List<Pl>) = io { write(plF, JSONArray().apply { l.forEach { put(it.toJson()) } }) }
     private fun entryId(i: Int) = System.currentTimeMillis() * 1000 + i
     suspend fun createPlaylist(name: String, ids: List<Int>): Int {
         val l = playlists(); val id = (l.maxOfOrNull { it.id } ?: 0) + 1
         savePl(listOf(Pl(id, name.take(100), System.currentTimeMillis(), ids.mapIndexed { i, t -> entryId(i) to t })) + l); return id
     }
-    suspend fun addToPlaylist(id: Int, ids: List<Int>) = savePl(playlists().map { if (it.id == id) it.copy(entries = it.entries + ids.mapIndexed { i, t -> entryId(i) to t }) else it })
+    suspend fun addToPlaylist(id: Int, ids: List<Int>, online: Map<Int, JSONObject> = emptyMap()) = savePl(playlists().map { p ->
+        if (p.id != id) return@map p
+        val add = ids.mapIndexed { i, t -> entryId(i) to t }
+        p.copy(entries = p.entries + add, online = p.online + add.mapNotNull { (e, t) -> online[t]?.let { e to it } })
+    })
+    /** A playlist read from another platform: (track id, song from the internet or null when it is on the phone). */
+    suspend fun createImported(name: String, description: String, cover: String?, items: List<Pair<Int, JSONObject?>>): Int {
+        val l = playlists(); val id = (l.maxOfOrNull { it.id } ?: 0) + 1
+        val entries = items.mapIndexed { i, (t, _) -> entryId(i) to t }
+        val online = entries.zip(items).mapNotNull { (e, it) -> it.second?.let { o -> e.first to o } }.toMap()
+        savePl(listOf(Pl(id, name.take(100), System.currentTimeMillis(), entries, online, description, cover)) + l); return id
+    }
+    /** Better metadata for imported songs (Deezer cover / album), by want key. */
+    suspend fun updateOnline(id: Int, byKey: Map<String, JSONObject>) = savePl(playlists().map { p ->
+        if (p.id != id) p else p.copy(online = p.online.mapValues { (_, o) -> byKey[o.optString("key")] ?: o })
+    })
     suspend fun removeEntry(id: Int, e: Long) = savePl(playlists().map { if (it.id == id) it.copy(entries = it.entries.filter { x -> x.first != e }) else it })
     suspend fun renamePlaylist(id: Int, name: String) = savePl(playlists().map { if (it.id == id) it.copy(name = name.take(100)) else it })
     suspend fun deletePlaylist(id: Int) = savePl(playlists().filter { it.id != id })

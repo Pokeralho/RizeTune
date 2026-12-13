@@ -157,10 +157,10 @@ fun TutorialOverlay() {
         AnimatedContent(page, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "tut", modifier = Modifier.fillMaxSize()) { p ->
             Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 when (p) {
-                    0 -> TutPage("◆", "Bem-vindo à RizeTune", "Sintonizar é sua home · Frequência busca qualquer música (até as raras, direto do YouTube) · Acervo guarda tudo · Conversa é só de vocês dois · Anteiku tem Jam e ajustes.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.")
+                    0 -> TutPage("◆", "Bem-vindo à RizeTune", "Início é sua home · Buscar acha qualquer música (até as raras, direto do YouTube) · Biblioteca guarda tudo · Conversa é só de vocês dois · Anteiku tem a Jam.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.")
                     1 -> TutPage("話", "Conversas com a sua turma", "Mande fotos, vídeos, áudios (segure o microfone), figurinhas do WhatsApp (botão de figurinhas → Adicionar → Do WhatsApp) e playlists.\n\nFotos e vídeos podem ser de visualização única: abrem uma vez e somem.")
                     2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(null, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com DOIS dedos, deslize para BAIXO e depois para a DIREITA, formando um L.\nA música que está tocando vai na hora para a outra pessoa.\n\nTente agora, em qualquer lugar da tela:") }
-                    else -> TutPage("始", "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Anteiku → Ajustes.")
+                    else -> TutPage("始", "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
                 }
             }
         }
