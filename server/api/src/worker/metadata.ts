@@ -42,8 +42,16 @@ export async function findByIsrc(isrc: string): Promise<number | null> {
   return t && !t.error && t.id ? t.id : null;
 }
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  .replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*(remaster|version|edit|mix).*$/i, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+/** " - 2011 Remaster", " - Radio Edit"…: cut from the first spaced dash when a version word follows it (linear time). */
+function dropVersionSuffix(s: string): string {
+  const dash = /(?<=\s)-(?=\s)/.exec(s);
+  if (!dash || !/remaster|version|edit|mix/i.test(s.slice(dash.index + 1))) return s;
+  return s.slice(0, dash.index).trimEnd();
+}
+
+/** Comparable form of a title/artist. Input is capped: real titles are short, and the regexes stay fast on hostile text. */
+export const norm = (s: string) => dropVersionSuffix(s.slice(0, 300).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/\s*[([].*?[)\]]/g, '')).replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
 
 /** Best catalog match for an imported (title, artist, duration) — tolerant to "feat.", remaster tags, accents. */
 export async function matchCatalog(title: string, artist: string, durationMs?: number): Promise<number | null> {

@@ -42,14 +42,24 @@ async function jamBroadcast(j: JamState) {
   for (const c of listeners) send(c.ws, { type: 'jam.state', jam: { ...j, online }, serverTime: Date.now() });
 }
 
+/**
+ * Jam track ids are relayed to every member, whose client builds `/api/tracks/<id>` from them: only a positive int4
+ * (a real track id) gets through, so a member cannot point the others' authenticated requests at another API path.
+ */
+export function toTrackId(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,10}$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n > 0 && n <= 2_147_483_647 ? n : null;
+}
+const toPos = (v: unknown) => Math.max(0, Number(v) || 0);
+
 function currentPos(j: JamState) { return j.playing ? j.positionMs + (Date.now() - j.anchor) : j.positionMs; }
 
 async function jamHandle(c: Client, m: any) {
   if (m.type === 'jam.create') {
     let code = '';
     for (let i = 0; i < 5 && !code; i++) { const k = String(randomInt(100000, 999999)); if (!(await kvGet(jamKey(k)))) code = k; }
-    const j: JamState = { code, hostId: c.userId, members: [{ userId: c.userId, username: c.username }], trackId: m.trackId ?? null,
-      playing: false, positionMs: m.positionMs ?? 0, anchor: Date.now(), queue: [], history: [], lastAction: { by: c.username, what: 'abriu a sessão', at: Date.now() } };
+    const j: JamState = { code, hostId: c.userId, members: [{ userId: c.userId, username: c.username }], trackId: toTrackId(m.trackId),
+      playing: false, positionMs: toPos(m.positionMs), anchor: Date.now(), queue: [], history: [], lastAction: { by: c.username, what: 'abriu a sessão', at: Date.now() } };
     c.jam = code;
     await jamBroadcast(j);
     return;
@@ -71,12 +81,18 @@ async function jamHandle(c: Client, m: any) {
       act('saiu'); send(c.ws, { type: 'jam.left' }); break;
     case 'jam.play': j.positionMs = currentPos(j); j.anchor = Date.now(); j.playing = true; act('tocou'); break;
     case 'jam.pause': j.positionMs = currentPos(j); j.anchor = Date.now(); j.playing = false; act('pausou'); break;
-    case 'jam.seek': j.positionMs = Math.max(0, Number(m.positionMs) || 0); j.anchor = Date.now(); act('pulou'); break;
-    case 'jam.load':
+    case 'jam.seek': j.positionMs = toPos(m.positionMs); j.anchor = Date.now(); act('pulou'); break;
+    case 'jam.load': {
+      const id = toTrackId(m.trackId);
+      if (!id) return send(c.ws, { type: 'jam.error', error: 'faixa inválida' });
       if (j.trackId) j.history.push(j.trackId);
-      j.trackId = Number(m.trackId); j.positionMs = Number(m.positionMs) || 0; j.anchor = Date.now() + 400; j.playing = true; act('trocou a faixa'); break;
-    case 'jam.enqueue':
-      j.queue.push({ trackId: Number(m.trackId), addedBy: c.username, key: randomBytes(4).toString('hex') }); act('adicionou à fila'); break;
+      j.trackId = id; j.positionMs = toPos(m.positionMs); j.anchor = Date.now() + 400; j.playing = true; act('trocou a faixa'); break;
+    }
+    case 'jam.enqueue': {
+      const id = toTrackId(m.trackId);
+      if (!id) return send(c.ws, { type: 'jam.error', error: 'faixa inválida' });
+      j.queue.push({ trackId: id, addedBy: c.username, key: randomBytes(4).toString('hex') }); act('adicionou à fila'); break;
+    }
     case 'jam.dequeue':
       j.queue = j.queue.filter((q) => q.key !== m.key); break;
     case 'jam.next': {

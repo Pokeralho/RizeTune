@@ -136,3 +136,23 @@ test('a missing yt-dlp binary fails the fetch instead of crashing the process', 
     process.env.PATH = path; if (Path !== undefined) process.env.Path = Path;
   }
 });
+
+test('Jam track ids: only real ids are relayed to the other members', async () => {
+  const { toTrackId } = await import('../src/ws.ts');
+  assert.equal(toTrackId(42), 42);
+  assert.equal(toTrackId('42'), 42);
+  for (const bad of ['../auth/x', '1?x=1', '1/../../me', '', ' 1', '1e3', 0, -5, 1.5, 2 ** 31, NaN, null, undefined, true, [7], { id: 1 }])
+    assert.equal(toTrackId(bad), null, String(bad));
+});
+
+test('catalog matching: title normalization keeps its results and stays fast on hostile text', async () => {
+  const { norm } = await import('../src/worker/metadata.ts');
+  assert.equal(norm('Café (feat. X) - 2011 Remaster'), 'cafe');
+  assert.equal(norm('Song - Radio Edit'), 'song');
+  assert.equal(norm('Song - Live'), 'song live');            // no version word after the dash: kept
+  assert.equal(norm('A-ha - Take On Me'), 'a ha take on me');
+  assert.equal(norm('Re-Mix   -   Extended Mix'), 're mix');
+  const t = performance.now();
+  for (const evil of [' '.repeat(5000) + '-' + ' '.repeat(5000), '('.repeat(20000), ' - '.repeat(10000) + 'z', ' '.repeat(50000) + 'a']) norm(evil);
+  assert.ok(performance.now() - t < 500, 'norm() must not backtrack on long input');
+});

@@ -1,5 +1,6 @@
 // Realtime: WebSocket (ticket auth, reconnect), Connect (devices/remote/handoff), Jam (clock-synced shared session).
 import { LOCAL, S, api, emit, on, toast } from './core.js';
+import { isTrackId } from './play-math.js';
 import { P, audio, onAudio, current, isPlaying, loadExternal, next, pause, play, playContext, positionMs, prev, seekMs, setVolume, toggle } from './player.js';
 
 export const L = {
@@ -9,6 +10,7 @@ export const L = {
 };
 const trackCache = new Map();
 export async function getTrack(id) {
+  if (!isTrackId(id)) throw new Error('faixa inválida'); // ids come from other devices / Jam members
   if (!trackCache.has(id)) trackCache.set(id, api(`/api/tracks/${id}`).catch((e) => { trackCache.delete(id); throw e; }));
   return trackCache.get(id);
 }
