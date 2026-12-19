@@ -136,3 +136,28 @@ test('a missing yt-dlp binary fails the fetch instead of crashing the process', 
     process.env.PATH = path; if (Path !== undefined) process.env.Path = Path;
   }
 });
+
+test('login is rate limited per client IP (password spraying across accounts)', async () => {
+  const login = (ip: string, i: number) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: ip,
+    payload: { username: `nobody${i}`, password: 'guess' } });
+  for (let i = 0; i < 10; i++) assert.equal((await login('10.0.0.9', i)).statusCode, 401);
+  const blocked = await login('10.0.0.9', 99);
+  assert.equal(blocked.statusCode, 429);
+  assert.ok(Number(blocked.headers['retry-after']) > 0);
+  assert.match(blocked.json().error, /too many attempts/);
+  assert.equal((await login('10.0.0.10', 0)).statusCode, 401); // another client is not affected
+});
+
+test('password change and invites are rate limited too', async () => {
+  const change = () => app.inject({ method: 'POST', url: '/api/me/password', remoteAddress: '10.0.1.1', headers: auth('carol'),
+    payload: { current: 'wrong-guess', next: 'whatever-123' } });
+  for (let i = 0; i < 5; i++) assert.equal((await change()).statusCode, 403);
+  assert.equal((await change()).statusCode, 429);
+
+  const reset = () => app.inject({ method: 'POST', url: '/api/invites/987654/reset', remoteAddress: '10.0.1.2', headers: auth('bob') });
+  for (let i = 0; i < 10; i++) assert.equal((await reset()).statusCode, 404);
+  assert.equal((await reset()).statusCode, 429);
+  const create = (i: number) => app.inject({ method: 'POST', url: '/api/invites', remoteAddress: '10.0.1.3', headers: auth('bob'), payload: { name: `Friend ${i}` } });
+  for (let i = 0; i < 10; i++) assert.equal((await create(i)).statusCode, 201);
+  assert.equal((await create(10)).statusCode, 429);
+});

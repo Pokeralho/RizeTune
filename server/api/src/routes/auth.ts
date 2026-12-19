@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireAdmin, requireUser, verifyPassword } from '../auth.ts';
 import { config } from '../config.ts';
 import { pool } from '../db.ts';
+import { LIMITS } from '../limits.ts';
 import { scanLibrary, scanState } from '../scanner.ts';
 
 // Naive in-memory brute-force guard (single instance, small user base).
@@ -9,6 +10,7 @@ const failures = new Map<string, { n: number; until: number }>();
 
 export async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { username: string; password: string } }>('/api/auth/login', {
+    config: { rateLimit: LIMITS.login },
     schema: {
       body: {
         type: 'object', required: ['username', 'password'],
