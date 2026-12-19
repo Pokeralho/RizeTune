@@ -63,8 +63,17 @@ export function bindCustomize(onDone) {
 // weather glyphs are kanji (晴 clear, 月 clear night, 曇 clouds, 霧 fog, 雨 rain, 雪 snow, 雷 storm)
 const WMO = (c, day = true) => c === 0 ? [day ? '晴' : '月', 'Céu limpo'] : c <= 2 ? [day ? '晴' : '月', 'Poucas nuvens'] : c === 3 ? ['曇', 'Nublado'] : c <= 48 ? ['霧', 'Neblina']
   : c <= 57 ? ['雨', 'Garoa'] : c <= 67 || (c >= 80 && c <= 82) ? ['雨', 'Chuva'] : c <= 77 || c === 85 || c === 86 ? ['雪', 'Neve'] : c >= 95 ? ['雷', 'Tempestade'] : ['気', '—'];
-const getLoc = () => { try { return JSON.parse(localStorage.getItem('rm_weather') || 'null'); } catch { return null; } };
-const setLoc = (l) => { try { localStorage.setItem('rm_weather', JSON.stringify(l)); } catch { /* ignore */ } };
+// ~1 km is plenty for a forecast: the exact GPS position is never stored (localStorage) nor sent to the weather API
+const coarse = (v) => Math.round(Number(v) * 100) / 100;
+const setLoc = (l) => { try { localStorage.setItem('rm_weather', JSON.stringify({ lat: coarse(l.lat), lon: coarse(l.lon), city: l.city })); } catch { /* ignore */ } };
+const getLoc = () => {
+  try {
+    const l = JSON.parse(localStorage.getItem('rm_weather') || 'null');
+    if (!l) return null;
+    if (l.lat !== coarse(l.lat) || l.lon !== coarse(l.lon)) setLoc(l); // saved by an older version: drop the precision
+    return { ...l, lat: coarse(l.lat), lon: coarse(l.lon) };
+  } catch { return null; }
+};
 
 export function weatherSlot() { return '<div id="weather" class="weather"></div>'; }
 export async function renderWeather() {
@@ -88,7 +97,7 @@ export async function renderWeather() {
     const b = e.target.closest('[data-wx]'); if (!b) return;
     if (b.dataset.wx === 'geo') {
       navigator.geolocation?.getCurrentPosition(async (pos) => {
-        const { latitude: lat, longitude: lon } = pos.coords;
+        const lat = coarse(pos.coords.latitude), lon = coarse(pos.coords.longitude);
         let city = 'Sua localização';
         try { city = (await fetch(`https://geocoding-api.open-meteo.com/v1/reverse?latitude=${lat}&longitude=${lon}&language=pt&count=1`).then((x) => x.json())).results?.[0]?.name || city; } catch { /* ignore */ }
         setLoc({ lat, lon, city }); renderWeather();

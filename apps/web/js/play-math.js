@@ -9,6 +9,15 @@ export const PREP_LATE_S = 30;
 /** How many upcoming songs get their stream link resolved in advance (internet songs: the slow yt-dlp step). */
 export const WARM_AHEAD = 2;
 
+/**
+ * True for a real server track id (positive int4). Ids also arrive from other devices (Connect) and Jam members, and
+ * they become part of an authenticated `/api/tracks/<id>` request: anything else ("../x", "1?y") must never get there.
+ */
+export function isTrackId(id) {
+  const s = typeof id === 'number' ? String(id) : id;
+  return typeof s === 'string' && /^[1-9]\d{0,9}$/.test(s) && Number(s) <= 2147483647;
+}
+
 /** List indices of the next `n` songs after order position `pos` (each list entry once, never the current one). */
 export function upcoming(order, pos, n = WARM_AHEAD) {
   const out = [];

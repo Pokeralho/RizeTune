@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AB_CAP, LOOP_LEAD_S, LOOP_MIN_S, PREP_AFTER_S, PREP_LATE_S, clock, frac, loopJump, makeLoop, msToJump, parseClock,
-  readSaved, savedLoop, shouldPrepare, upcoming, withLoop,
+  isTrackId, readSaved, savedLoop, shouldPrepare, upcoming, withLoop,
 } from '../../apps/web/js/play-math.js';
 
 // ------------------------------------------------------------------ which songs to get ready
@@ -143,4 +143,12 @@ test('broken storage reads as nothing remembered', () => {
   assert.deepEqual(readSaved('{not json'), []);
   assert.deepEqual(readSaved('{"a":1}'), []);
   assert.deepEqual(readSaved('[[1,5,2],[2,"x",3],[3,1,2],"junk"]'), [[3, 1, 2]]);
+});
+
+// ------------------------------------------------------------------ ids from other devices / Jam members
+test('only real track ids can become part of an API path', () => {
+  assert.equal(isTrackId(7), true);
+  assert.equal(isTrackId('2147483647'), true);
+  for (const bad of ['../auth/x', '1?x=1', '1/../me', '', '01', '-1', '1.5', 0, 1.5, 2 ** 31, NaN, null, undefined, true, [7], { id: 1 }])
+    assert.equal(isTrackId(bad), false, String(bad));
 });
