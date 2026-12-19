@@ -1,7 +1,8 @@
 # CodeQL code scanning: static analysis of this repository's own code
 # (XSS, path traversal, command injection, unsafe workflow patterns, ...).
 # Results: Security > Code scanning. Uses the default query suite.
-# Actions are pinned by commit SHA; Dependabot (github-actions) keeps them updated.
+# Actions are pinned by commit SHA (version in the trailing comment). This repo has no
+# github-actions entry in .github/dependabot.yml yet, so bump the pins by hand or add one.
 name: CodeQL
 
 on:
