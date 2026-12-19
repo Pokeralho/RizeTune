@@ -31,6 +31,10 @@ jobs:
       - run: npm test --if-present
       - name: Docker image builds
         run: docker build -t rizetune-server:ci .
+      - name: Docker image starts its runtime (sharp, ffmpeg) without npm
+        run: |
+          docker run --rm --entrypoint node rizetune-server:ci -e "import('sharp').then(() => console.log('sharp ok'))"
+          docker run --rm --entrypoint sh rizetune-server:ci -c 'ffmpeg -version | head -1; ! command -v npm'
 
   selfhost:
     name: Self-hosting config
