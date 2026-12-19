@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { createUser, hashPassword, requireUser } from '../auth.ts';
 import { pool } from '../db.ts';
+import { LIMITS } from '../limits.ts';
 import { directWith } from './chat.ts';
 
 const MAX_INVITES = 20;                       // per member (admins unlimited)
@@ -29,6 +30,7 @@ export async function inviteRoutes(app: FastifyInstance) {
     });
 
     r.post<{ Body: { name: string; username?: string } }>('/api/invites', {
+      config: { rateLimit: LIMITS.invites },
       schema: { body: { type: 'object', required: ['name'], properties: {
         name: { type: 'string', minLength: 1, maxLength: 40 }, username: { type: 'string', pattern: '^[A-Za-z0-9_.-]{2,32}$' } } } },
     }, async (req, reply) => {
@@ -58,6 +60,7 @@ export async function inviteRoutes(app: FastifyInstance) {
 
     // a new password for someone I invited (lost the message, typo…) — only before or after, inviter or admin
     r.post<{ Params: { id: number } }>('/api/invites/:id/reset', {
+      config: { rateLimit: LIMITS.invites },
       schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } },
     }, async (req, reply) => {
       const u = (await pool.query<{ username: string; display: string; invited_by: number | null; is_admin: boolean }>(

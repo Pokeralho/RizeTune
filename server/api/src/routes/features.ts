@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { createUser, hashPassword, requireAdmin, requireUser, verifyPassword } from '../auth.ts';
 import { pool, tx } from '../db.ts';
+import { LIMITS } from '../limits.ts';
 import { publish } from '../bus.ts';
 import { getCatalogTrack, searchCatalog } from '../worker/metadata.ts';
 import { cachedSource, createRemoteTrack, fetchAudio, prefetch, prefetchCatalog, prefetchPage, streamFile } from '../remote.ts';
@@ -483,6 +484,7 @@ export async function featureRoutes(app: FastifyInstance) {
   app.get('/api/users', async () => (await pool.query('SELECT id, username FROM users ORDER BY lower(username)')).rows);
 
   app.post<{ Body: { current: string; next: string } }>('/api/me/password', {
+    config: { rateLimit: LIMITS.password },
     schema: { body: { type: 'object', required: ['current', 'next'], properties: { current: { type: 'string' }, next: { type: 'string', minLength: 8, maxLength: 256 } } } },
   }, async (req, reply) => {
     const { rows } = await pool.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [req.user.sub]);

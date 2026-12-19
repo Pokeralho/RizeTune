@@ -3,6 +3,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import Fastify from 'fastify';
 import pg from 'pg';
 import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
 import { config } from './config.ts';
 import { pool } from './db.ts';
 import { authRoutes } from './routes/auth.ts';
@@ -39,6 +40,11 @@ export async function buildApp() {
   });
 
   await app.register(jwt, { secret: config.jwtSecret });
+  // Opt-in per route (`config.rateLimit`, see LIMITS): login, password change, invites. Keyed by client IP (Caddy sets it).
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: (_req, ctx) => Object.assign(new Error(`too many attempts, try again in ${ctx.after}`), { statusCode: ctx.statusCode }),
+  });
   app.addHook('onRequest', ingestGate);
   // Set before the route plugins so every encapsulated context inherits it.
   app.setErrorHandler((err, req, reply) => {
@@ -48,6 +54,7 @@ export async function buildApp() {
       return reply.code(mapped.status).send({ error: mapped.error });
     }
     const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status === 429) return reply.code(429).send({ error: (err as Error).message }); // same shape as every other API error
     if (status >= 500) {
       // never echo internal messages (SQL, file paths) to clients
       req.log.error(err);
