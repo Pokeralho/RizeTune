@@ -1,0 +1,156 @@
+package com.rizetune.app.data
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.abs
+import kotlin.random.Random
+
+/*
+ * Pure logic behind the local store and Smart Shuffle (no Android types), kept apart so it runs in JVM unit tests.
+ */
+
+// ---------------------------------------------------------------- ids of songs from the internet
+/** The (negative) id of a streamed song. Long math: abs(Int.MIN_VALUE) is still negative; every other key keeps its old id. */
+fun streamTrackId(key: String): Int = -((abs(key.hashCode().toLong()) % 1_000_000_000L).toInt() + 1)
+
+/**
+ * Every id and want key that mean the same song as ([id], [key]): the stream id of each key, the downloaded copy
+ * ([done]: want key → MediaStore id) and the other keys that were saved as that same file.
+ */
+fun songAliases(id: Int, key: String?, done: Map<String, Int>): Pair<Set<Int>, Set<String>> {
+    val media = mutableSetOf<Int>()
+    if (id > 0) media += id
+    key?.let { done[it] }?.let { media += it }
+    val keys = mutableSetOf<String>()
+    key?.let { keys += it }
+    for ((k, v) in done) if (v in media) keys += k
+    val ids = mutableSetOf(id)
+    ids += media
+    keys.forEach { ids += streamTrackId(it) }
+    return ids to keys
+}
+
+// ---------------------------------------------------------------- Smart Shuffle
+fun similarity(a: Track, b: Track): Double {
+    var s = 0.0
+    if (a.artist.id == b.artist.id) s += 0.35
+    if (a.album.id == b.album.id) s += 0.1
+    if (a.genre != null && b.genre != null && norm(a.genre) == norm(b.genre)) s += 0.3
+    val ya = a.album.year; val yb = b.album.year
+    if (ya != null && yb != null) s += (0.15 - abs(ya - yb) * 0.015).coerceAtLeast(0.0)
+    return s
+}
+
+/**
+ * Each next track resembles the previous one, never the same artist twice in a row.
+ * Ids the library doesn't know (songs from the internet) are never dropped: they are spread evenly among the rest.
+ */
+fun smartOrder(ids: List<Int>, byId: Map<Int, Track>, liked: Set<Int>, rnd: Random = Random.Default): List<Int> {
+    val rest = ids.mapNotNull { byId[it] }.toMutableList()
+    val unknown = ids.filter { it !in byId }.shuffled(rnd)
+    if (rest.isEmpty()) return unknown
+    val out = mutableListOf(rest.removeAt(rnd.nextInt(rest.size)))
+    while (rest.isNotEmpty()) {
+        val prev = out.last()
+        val pool = if (rest.size > 400) rest.shuffled(rnd).take(400) else rest
+        val best = pool.maxBy { (if (it.artist.id == prev.artist.id) -1.0 else 0.0) + similarity(prev, it) + (if (it.id in liked) 0.1 else 0.0) + rnd.nextDouble() * 0.35 }
+        rest.remove(best); out += best
+    }
+    return spread(out.map { it.id }, unknown)
+}
+
+/** [extra] interleaved evenly into [base] (both orders kept). */
+fun <T> spread(base: List<T>, extra: List<T>): List<T> {
+    val n = base.size + extra.size
+    // extra j sits in the middle of its 1/u share of the list
+    val at = extra.indices.map { ((2L * it + 1) * n / (2L * extra.size)).toInt() }
+    val out = ArrayList<T>(n)
+    var a = 0; var b = 0
+    for (i in 0 until n) if (b < extra.size && at[b] == i) out += extra[b++] else out += base[a++]
+    return out
+}
+
+/** [ordered] (as far as it holds items of [all], each counted once), then whatever of [all] it left out, in [all]'s order. */
+fun <T> keepAll(ordered: List<T>, all: List<T>): List<T> {
+    val left = all.groupingBy { it }.eachCount().toMutableMap()
+    val out = ArrayList<T>(all.size)
+    for (x in ordered) { val c = left[x] ?: 0; if (c > 0) { left[x] = c - 1; out += x } }
+    for (x in all) { val c = left[x] ?: 0; if (c > 0) { left[x] = c - 1; out += x } }
+    return out
+}
+
+/** [items] in the order of [order] (by id); items the order doesn't name stay, at the end. */
+fun <T> reorderById(items: List<T>, order: List<Int>, id: (T) -> Int): List<T> {
+    val byId = items.groupBy(id).mapValues { ArrayDeque(it.value) }
+    return keepAll(order.mapNotNull { byId[it]?.removeFirstOrNull() }, items)
+}
+
+// ---------------------------------------------------------------- JSON files in private storage
+/**
+ * A JSON array file. Missing → empty. A file that can't be parsed is copied aside first (.bak) so the next write can't
+ * destroy what is still recoverable by hand; an I/O error is thrown, never read as "empty".
+ */
+fun readArrayFile(f: File): JSONArray {
+    if (!f.exists()) return JSONArray()
+    val text = f.readText()
+    if (text.isBlank()) return JSONArray()
+    return try { JSONArray(text) } catch (e: JSONException) { keepCorrupt(f); JSONArray() }
+}
+
+/** Like [readArrayFile], for a JSON object file. */
+fun readObjectFile(f: File): JSONObject {
+    if (!f.exists()) return JSONObject()
+    val text = f.readText()
+    if (text.isBlank()) return JSONObject()
+    return try { JSONObject(text) } catch (e: JSONException) { keepCorrupt(f); JSONObject() }
+}
+
+private fun keepCorrupt(f: File) { runCatching { f.copyTo(File(f.parentFile, "${f.name}.${System.currentTimeMillis()}.bak"), overwrite = false) } }
+
+/** Write via a temp file; rename can fail (some file systems, target busy): then copy over and drop the temp. */
+fun writeAtomic(f: File, text: String) {
+    val tmp = File(f.path + ".tmp")
+    tmp.writeText(text)
+    if (!tmp.renameTo(f)) {
+        tmp.copyTo(f, overwrite = true)
+        tmp.delete()
+    }
+}
+
+/** The objects of [a] that parse with [parse]; a broken entry is skipped instead of failing the whole list. */
+inline fun <T> JSONArray.parseEach(parse: (JSONObject) -> T): List<T> =
+    (0 until length()).mapNotNull { i -> try { parse(getJSONObject(i)) } catch (e: JSONException) { null } }
+
+// ---------------------------------------------------------------- downloads index (MediaStore id → clean tags / links)
+/**
+ * Want key → MediaStore id, from the downloads index: each file's own key plus the keys linked to it later
+ * ("keys": songs found already on the phone instead of downloaded).
+ */
+fun indexKeys(j: JSONObject): Map<String, Int> {
+    val out = HashMap<String, Int>()
+    for (id in j.keys()) {
+        val n = id.toIntOrNull() ?: continue
+        val o = j.optJSONObject(id) ?: continue
+        o.optString("key").takeIf { it.isNotEmpty() }?.let { out[it] = n }
+        o.optJSONArray("keys")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() }?.let { out[it] = n } }
+    }
+    return out
+}
+
+/**
+ * Remember that want [key] is the file [id] already on the phone. An entry the app downloaded keeps its tags (the key is
+ * added to "keys"); a file of the user's own gets a "linked" entry, whose tags are never applied over the file's own.
+ */
+fun linkKey(j: JSONObject, id: Int, key: String, artist: String, title: String): JSONObject {
+    val o = j.optJSONObject(id.toString())
+    if (o == null) {
+        j.put(id.toString(), JSONObject().put("key", key).put("linked", true).put("artist", artist).put("title", title))
+        return j
+    }
+    if (o.optString("key") == key) return j
+    val keys = o.optJSONArray("keys") ?: JSONArray().also { o.put("keys", it) }
+    if ((0 until keys.length()).none { keys.optString(it) == key }) keys.put(key)
+    return j
+}

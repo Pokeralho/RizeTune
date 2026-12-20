@@ -74,9 +74,13 @@ class Api(private val session: Session, private val ctx: Context) {
     // ---------------------------------------------------------------- catalog (MediaStore)
     private val mutex = Mutex()
     @Volatile private var cache: List<Track>? = null
-    fun invalidate() { cache = null }
+    /** Bumped by [invalidate]: a scan that was already running when the library changed is used once, never cached. */
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
+    fun invalidate() { generation.incrementAndGet(); cache = null }
 
-    private suspend fun all(): List<Track> = cache ?: mutex.withLock { cache ?: scan().also { cache = it } }
+    private suspend fun all(): List<Track> = cache ?: mutex.withLock {
+        cache ?: run { val g = generation.get(); scan().also { if (g == generation.get()) cache = it } }
+    }
 
     private suspend fun scan(): List<Track> = withContext(Dispatchers.IO) {
         val col = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -113,7 +117,7 @@ class Api(private val session: Session, private val ctx: Context) {
                     replayGainDb = null, bpm = null, energy = null, genre = if (iGenre >= 0) c.getString(iGenre)?.takeUnless { it.isBlank() } else null,
                     hasWaveform = false, lyrics = null, sha256 = null,
                     localUri = ContentUris.withAppendedId(col, id).toString(), fileName = name, raw = raw,
-                ).let { t -> overrides[t.id]?.let { o -> applyOverride(t, o) } ?: t }
+                ).let { t -> overrides[t.id]?.takeUnless { it.optBoolean("linked") }?.let { o -> applyOverride(t, o) } ?: t }
             }
         }
         // downloads whose files are gone (deleted elsewhere) leave the index; checked without the filters above
@@ -172,13 +176,24 @@ class Api(private val session: Session, private val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- likes & playlists (private storage)
-    suspend fun likeIds(): Set<Int> = store.likes().map { it.first }.toSet()
-    suspend fun likes(): List<Track> {
-        val byId = all().associateBy { it.id }; val on = store.likedOnline()
-        return store.likes().mapNotNull { (id, _) -> byId[id] ?: on[id]?.let { trackOf(it, byId) } }
+    /**
+     * Every id a liked song can show up as: a song from the internet is liked by its want key, so the heart stays on
+     * once it is downloaded (MediaStore id) and while it streams again; a file that was downloaded also covers its stream id.
+     */
+    suspend fun likeIds(): Set<Int> {
+        val done = online.done.value
+        return store.likes().flatMapTo(HashSet()) { l -> songAliases(l.id, l.key, done).first }
     }
-    /** Songs from the internet can be liked too: the song itself is kept with the like. */
-    suspend fun setLike(t: Track, on: Boolean) = store.setLike(t.id, on, if (t.id < 0) online.wantOf(t)?.let { Online.wantJson(it) } else null)
+    suspend fun likes(): List<Track> {
+        val byId = all().associateBy { it.id }
+        return store.likes().mapNotNull { l -> l.online?.let { catching { trackOf(it, byId) }.getOrNull() } ?: byId[l.id] }.distinctBy { it.id }
+    }
+    /** Songs from the internet can be liked too: the song itself is kept with the like. Any earlier like of the same song is replaced / removed. */
+    suspend fun setLike(t: Track, on: Boolean) {
+        val w = if (t.id < 0) online.wantOf(t) else null
+        val (ids, keys) = songAliases(t.id, w?.key, online.done.value)
+        store.setLike(t.id, on, w?.let { Online.wantJson(it) }) { l -> l.id in ids || (l.key != null && l.key in keys) }
+    }
 
     /** An entry that came from the internet: the downloaded copy once it is on the phone, else a stream. */
     private fun trackOf(o: JSONObject, byId: Map<Int, Track>): Track {
@@ -205,20 +220,24 @@ class Api(private val session: Session, private val ctx: Context) {
         val mine = HashMap<String, Int>()
         for (t in all()) mine.putIfAbsent(importKey(t.artist.name, t.title), t.id)
         var existing = 0
+        // the song is kept even when it is on the phone: if that file goes away the entry streams instead of vanishing
         val items = r.items.map { w ->
-            mine[importKey(w.artist, w.title)]?.let { existing++; it to null } ?: (online.streamTrack(w).id to Online.wantJson(w))
+            (mine[importKey(w.artist, w.title)]?.also { existing++ } ?: streamTrackId(w.key)) to Online.wantJson(w)
         }
         val id = store.createImported(name?.takeIf { it.isNotBlank() } ?: r.title, "Importada do ${r.source}", r.cover, items)
         // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
         val need = r.items.filter { it.deezerId == null && (it.cover == null || it.cover.contains("ytimg")) }
         if (need.isNotEmpty()) bg.launch {
-            val better = HashMap<String, JSONObject>()
-            suspend fun flush() { if (better.isNotEmpty()) { store.updateOnline(id, HashMap(better)); better.clear(); playlistChanged.tryEmit(id) } }
-            for (w in need) {
-                Links.enrich(http, w)?.let { better[w.key] = Online.wantJson(it) }
-                if (better.size >= 15) flush()
-            }
-            flush()
+            // best effort: a bad answer from Deezer must never take the app down
+            catching {
+                val better = HashMap<String, JSONObject>()
+                suspend fun flush() { if (better.isNotEmpty()) { store.updateOnline(id, HashMap(better)); better.clear(); playlistChanged.tryEmit(id) } }
+                for (w in need) {
+                    catching { Links.enrich(http, w) }.getOrNull()?.let { better[w.key] = Online.wantJson(it) }
+                    if (better.size >= 15) flush()
+                }
+                flush()
+            }.onFailure { android.util.Log.w("RizeTune", "import: enrichment stopped", it) }
         }
         return ImportResult(id, r.items.size, existing, name?.takeIf { it.isNotBlank() } ?: r.title, r.source, r.missingOf, r.cut)
     }
@@ -230,7 +249,7 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun deletePlaylist(id: Int) = store.deletePlaylist(id)
 
     private fun LocalStore.Pl.toModel(byId: Map<Int, Track>, withTracks: Boolean): Playlist {
-        val ts = entries.mapNotNull { (eid, tid) -> (byId[tid] ?: online[eid]?.let { trackOf(it, byId) })?.copy(entryId = eid) }
+        val ts = entries.mapNotNull { (eid, tid) -> (byId[tid] ?: online[eid]?.let { catching { trackOf(it, byId) }.getOrNull() })?.copy(entryId = eid) }
         return Playlist(id, name, description, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList(), cover)
     }
 
@@ -243,15 +262,6 @@ class Api(private val session: Session, private val ctx: Context) {
         return seen.mapNotNull { byId[it] }
     }
 
-    private fun similarity(a: Track, b: Track): Double {
-        var s = 0.0
-        if (a.artist.id == b.artist.id) s += 0.35
-        if (a.album.id == b.album.id) s += 0.1
-        if (a.genre != null && b.genre != null && norm(a.genre) == norm(b.genre)) s += 0.3
-        val ya = a.album.year; val yb = b.album.year
-        if (ya != null && yb != null) s += (0.15 - abs(ya - yb) * 0.015).coerceAtLeast(0.0)
-        return s
-    }
     suspend fun radio(seed: Int): List<Track> {
         val lib = all(); val s = lib.firstOrNull { it.id == seed } ?: return emptyList()
         val liked = likeIds(); val counts = store.plays().groupingBy { it.trackId }.eachCount()
@@ -266,22 +276,10 @@ class Api(private val session: Session, private val ctx: Context) {
         }
         return out
     }
-    /** Smart Shuffle: each next track resembles the previous one, never the same artist twice in a row. */
+    /** Smart Shuffle: each next track resembles the previous one, never the same artist twice in a row (songs from the internet stay in). */
     suspend fun smartShuffle(ids: List<Int>): List<Int> {
         val byId = all().associateBy { it.id }; val liked = likeIds()
         return withContext(Dispatchers.Default) { smartOrder(ids, byId, liked) }
-    }
-    private fun smartOrder(ids: List<Int>, byId: Map<Int, Track>, liked: Set<Int>): List<Int> {
-        val rest = ids.mapNotNull { byId[it] }.toMutableList()
-        if (rest.isEmpty()) return ids
-        val out = mutableListOf(rest.removeAt((0 until rest.size).random()))
-        while (rest.isNotEmpty()) {
-            val prev = out.last()
-            val pool = if (rest.size > 400) rest.shuffled().take(400) else rest
-            val best = pool.maxBy { (if (it.artist.id == prev.artist.id) -1.0 else 0.0) + similarity(prev, it) + (if (it.id in liked) 0.1 else 0.0) + Math.random() * 0.35 }
-            rest.remove(best); out += best
-        }
-        return out.map { it.id }
     }
 
     suspend fun rewind(period: String): Rewind {
@@ -437,9 +435,39 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun wsTicket(): String = error(OFFLINE_ONLY)
 
     // ---------------------------------------------------------------- backup / wipe
-    fun exportBackup(): String = store.export()
-    suspend fun importBackup(json: String) = store.import(json).also { invalidate() }
+    /** Likes, playlists, history and the downloads index (clean tags of downloaded songs, songs linked to files). */
+    fun exportBackup(): String = store.export(online.exportIndex())
+    suspend fun importBackup(json: String) {
+        val downloads = store.import(json)
+        // backups from before the downloads index was included simply leave it as it is
+        downloads?.let { d -> withContext(Dispatchers.IO) { online.mergeIndex(restorableDownloads(d)) } }
+        invalidate()
+    }
     fun wipe() = store.wipe()
+
+    /**
+     * Downloads-index entries whose MediaStore id is, on this phone, still the same file (same name or same artist + title).
+     * On another phone the ids belong to other songs: those entries would put wrong tags on them.
+     */
+    private fun restorableDownloads(d: JSONObject): Map<Int, JSONObject> {
+        val wanted = d.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { id -> d.optJSONObject(k)?.let { id to it } } }.toMap()
+        val out = HashMap<Int, JSONObject>()
+        for (chunk in wanted.keys.chunked(500)) {
+            ctx.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.TITLE),
+                "${MediaStore.Audio.Media._ID} IN (${chunk.joinToString(",")})", null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getInt(0); val o = wanted[id] ?: continue
+                    val artist = o.optString("artist"); val title = o.optString("title")
+                    if (artist.isEmpty() && title.isEmpty()) continue
+                    val base = safeFileName(artist, title, "x").removeSuffix(".x")
+                    val same = (c.getString(1) ?: "").startsWith(base) || dedupeKey(c.getString(2) ?: "", c.getString(3) ?: "") == dedupeKey(artist, title)
+                    if (same) out[id] = o
+                }
+            }
+        }
+        return out
+    }
 }
 
 private val MARKS = Regex("\\p{Mn}+")
@@ -490,15 +518,19 @@ fun parseLrc(text: String?, source: String? = null): Lyrics {
  */
 fun validateBackup(j: JSONObject) {
     require(j.optString("app").let { it.startsWith("rizetune-local") || it.startsWith("radio-morioh-local") /* backups from before the rename */ }) { "arquivo de backup inválido" }
+    fun song(o: JSONObject) { if (o.has("o")) o.getJSONObject("o").getString("key") }
     try {
-        j.optJSONArray("likes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { it.getInt("id"); it.getLong("at") } }
+        j.optJSONArray("likes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { it.getInt("id"); it.getLong("at"); song(it) } }
         j.optJSONArray("playlists")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
                 p.getInt("id"); p.getString("name")
-                val e = p.getJSONArray("entries"); for (k in 0 until e.length()) e.getJSONObject(k).let { it.getLong("e"); it.getInt("t") }
+                val e = p.getJSONArray("entries"); for (k in 0 until e.length()) e.getJSONObject(k).let { it.getLong("e"); it.getInt("t"); song(it) }
             }
         }
         j.optJSONArray("plays")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { it.getInt("t"); it.getLong("at"); it.getLong("ms") } }
+        if (j.has("downloads")) j.getJSONObject("downloads").let { d ->
+            for (k in d.keys()) { if (k.toIntOrNull() == null) throw org.json.JSONException("id $k"); d.getJSONObject(k) }
+        }
     } catch (e: org.json.JSONException) { throw IllegalArgumentException("arquivo de backup corrompido", e) }
 }
 
@@ -508,86 +540,104 @@ class LocalStore(ctx: Context) {
     data class Pl(val id: Int, val name: String, val createdAt: Long, val entries: List<Pair<Long, Int>>,
                   val online: Map<Long, JSONObject> = emptyMap(), val description: String? = null, val cover: String? = null)
     data class Play(val trackId: Int, val at: Long, val playedMs: Long)
+    /** [online]: a liked song from the internet (its want), so the like survives until — and after — it is downloaded. */
+    data class Like(val id: Int, val at: Long, val online: JSONObject?) {
+        val key: String? get() = online?.optString("key")?.ifEmpty { null }
+    }
 
     val prefs = ctx.getSharedPreferences("local", Context.MODE_PRIVATE)
     private val dir = File(ctx.filesDir, "local").apply { mkdirs() }
     private val likesF = File(dir, "likes.json"); private val plF = File(dir, "playlists.json"); private val playsF = File(dir, "plays.json")
     private val lock = Any()
-    private fun read(f: File) = runCatching { JSONArray(f.readText()) }.getOrDefault(JSONArray())
-    private fun write(f: File, a: JSONArray) { val tmp = File(f.path + ".tmp"); tmp.writeText(a.toString()); tmp.renameTo(f) }
+    // a read error throws (nothing is overwritten); a corrupt file is copied aside before the next write replaces it
+    private fun read(f: File) = readArrayFile(f)
+    private fun write(f: File, a: JSONArray) = writeAtomic(f, a.toString())
 
-    private fun readLikes() = read(likesF).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getInt("id") to o.getLong("at") } } }
-    /** Liked songs from the internet: track id → the song (so the like survives until it is downloaded). */
-    suspend fun likedOnline(): Map<Int, JSONObject> = io { read(likesF).let { a -> (0 until a.length()).map { a.getJSONObject(it) }.filter { it.has("o") }.associate { it.getInt("id") to it.getJSONObject("o") } } }
-    suspend fun likes(): List<Pair<Int, Long>> = io { readLikes() }
-    suspend fun setLike(id: Int, on: Boolean, online: JSONObject? = null) = io {
-        val a = read(likesF)
-        val l = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.getInt("id") != id }.toMutableList()
-        if (on) l.add(0, JSONObject().put("id", id).put("at", System.currentTimeMillis()).apply { online?.let { put("o", it) } })
-        write(likesF, JSONArray().apply { l.forEach { put(it) } })
+    private fun JSONObject.toLike() = Like(getInt("id"), getLong("at"), optJSONObject("o"))
+    private fun Like.toJson() = JSONObject().put("id", id).put("at", at).apply { online?.let { put("o", it) } }
+    private fun readLikes() = read(likesF).parseEach { it.toLike() }
+    suspend fun likes(): List<Like> = io { readLikes() }
+    /** Removes every like [same] matches (one song can have several ids), then adds this one when [on]. */
+    suspend fun setLike(id: Int, on: Boolean, online: JSONObject? = null, same: (Like) -> Boolean = { it.id == id }) = io {
+        val (old, l) = readLikes().partition { it.id == id || same(it) }.let { (a, b) -> a to b.toMutableList() }
+        // re-liking the downloaded copy keeps the song itself, so the like streams again if the file goes away
+        if (on) l.add(0, Like(id, System.currentTimeMillis(), online ?: old.firstNotNullOfOrNull { it.online }))
+        write(likesF, JSONArray().apply { l.forEach { put(it.toJson()) } })
     }
 
-    suspend fun playlists(): List<Pl> = io { read(plF).let { a -> (0 until a.length()).map { a.getJSONObject(it).toPl() } } }
+    private fun readPl() = read(plF).parseEach { it.toPl() }
+    suspend fun playlists(): List<Pl> = io { readPl() }
     private fun JSONObject.toPl(): Pl {
-        val e = getJSONArray("entries").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        return Pl(getInt("id"), getString("name"), optLong("createdAt"), e.map { it.getLong("e") to it.getInt("t") },
-            e.filter { it.has("o") }.associate { it.getLong("e") to it.getJSONObject("o") },
+        val e = getJSONArray("entries").parseEach { o -> Triple(o.getLong("e"), o.getInt("t"), o.optJSONObject("o")) }
+        return Pl(getInt("id"), getString("name"), optLong("createdAt"), e.map { it.first to it.second },
+            e.mapNotNull { (eid, _, o) -> o?.let { eid to it } }.toMap(),
             optString("description").takeIf { it.isNotEmpty() && !isNull("description") }, optString("cover").takeIf { it.isNotEmpty() && !isNull("cover") })
     }
     private fun Pl.toJson() = JSONObject().put("id", id).put("name", name).put("createdAt", createdAt)
         .apply { description?.let { put("description", it) }; cover?.let { put("cover", it) } }
         .put("entries", JSONArray().apply { entries.forEach { put(JSONObject().put("e", it.first).put("t", it.second).apply { online[it.first]?.let { o -> put("o", o) } }) } })
-    private suspend fun savePl(l: List<Pl>) = io { write(plF, JSONArray().apply { l.forEach { put(it.toJson()) } }) }
-    private fun entryId(i: Int) = System.currentTimeMillis() * 1000 + i
-    suspend fun createPlaylist(name: String, ids: List<Int>): Int {
-        val l = playlists(); val id = (l.maxOfOrNull { it.id } ?: 0) + 1
-        savePl(listOf(Pl(id, name.take(100), System.currentTimeMillis(), ids.mapIndexed { i, t -> entryId(i) to t })) + l); return id
+    /** Read, change and write the playlists under one lock: a background update (import enrichment) can't undo an edit made meanwhile. */
+    private suspend fun mutatePl(change: (List<Pl>) -> List<Pl>) = io { write(plF, JSONArray().apply { change(readPl()).forEach { put(it.toJson()) } }) }
+    private var lastEntry = 0L
+    /** Entry ids: time-based, strictly increasing (two adds in the same millisecond never collide). Called under the lock. */
+    private fun entryIds(n: Int): List<Long> = List(n) { maxOf(System.currentTimeMillis() * 1000, lastEntry + 1).also { lastEntry = it } }
+    suspend fun createPlaylist(name: String, ids: List<Int>): Int = createImported(name, null, null, ids.map { it to null })
+    suspend fun addToPlaylist(id: Int, ids: List<Int>, online: Map<Int, JSONObject> = emptyMap()) = mutatePl { l ->
+        l.map { p ->
+            if (p.id != id) return@map p
+            val add = entryIds(ids.size).zip(ids)
+            p.copy(entries = p.entries + add, online = p.online + add.mapNotNull { (e, t) -> online[t]?.let { e to it } })
+        }
     }
-    suspend fun addToPlaylist(id: Int, ids: List<Int>, online: Map<Int, JSONObject> = emptyMap()) = savePl(playlists().map { p ->
-        if (p.id != id) return@map p
-        val add = ids.mapIndexed { i, t -> entryId(i) to t }
-        p.copy(entries = p.entries + add, online = p.online + add.mapNotNull { (e, t) -> online[t]?.let { e to it } })
-    })
-    /** A playlist read from another platform: (track id, song from the internet or null when it is on the phone). */
-    suspend fun createImported(name: String, description: String, cover: String?, items: List<Pair<Int, JSONObject?>>): Int {
-        val l = playlists(); val id = (l.maxOfOrNull { it.id } ?: 0) + 1
-        val entries = items.mapIndexed { i, (t, _) -> entryId(i) to t }
-        val online = entries.zip(items).mapNotNull { (e, it) -> it.second?.let { o -> e.first to o } }.toMap()
-        savePl(listOf(Pl(id, name.take(100), System.currentTimeMillis(), entries, online, description, cover)) + l); return id
+    /** A playlist read from another platform: (track id, song from the internet or null when it is only a file on the phone). */
+    suspend fun createImported(name: String, description: String?, cover: String?, items: List<Pair<Int, JSONObject?>>): Int {
+        var id = 0
+        mutatePl { l ->
+            id = (l.maxOfOrNull { it.id } ?: 0) + 1
+            val entries = entryIds(items.size).zip(items.map { it.first })
+            val online = entries.zip(items).mapNotNull { (e, it) -> it.second?.let { o -> e.first to o } }.toMap()
+            listOf(Pl(id, name.take(100), System.currentTimeMillis(), entries, online, description, cover)) + l
+        }
+        return id
     }
     /** Better metadata for imported songs (Deezer cover / album), by want key. */
-    suspend fun updateOnline(id: Int, byKey: Map<String, JSONObject>) = savePl(playlists().map { p ->
-        if (p.id != id) p else p.copy(online = p.online.mapValues { (_, o) -> byKey[o.optString("key")] ?: o })
-    })
-    suspend fun removeEntry(id: Int, e: Long) = savePl(playlists().map { if (it.id == id) it.copy(entries = it.entries.filter { x -> x.first != e }) else it })
-    suspend fun renamePlaylist(id: Int, name: String) = savePl(playlists().map { if (it.id == id) it.copy(name = name.take(100)) else it })
-    suspend fun deletePlaylist(id: Int) = savePl(playlists().filter { it.id != id })
+    suspend fun updateOnline(id: Int, byKey: Map<String, JSONObject>) = mutatePl { l ->
+        l.map { p -> if (p.id != id) p else p.copy(online = p.online.mapValues { (_, o) -> byKey[o.optString("key")] ?: o }) }
+    }
+    suspend fun removeEntry(id: Int, e: Long) = mutatePl { l -> l.map { if (it.id == id) it.copy(entries = it.entries.filter { x -> x.first != e }, online = it.online - e) else it } }
+    suspend fun renamePlaylist(id: Int, name: String) = mutatePl { l -> l.map { if (it.id == id) it.copy(name = name.take(100)) else it } }
+    suspend fun deletePlaylist(id: Int) = mutatePl { l -> l.filter { it.id != id } }
 
     @Volatile private var playsCache: List<Play>? = null
-    suspend fun plays(): List<Play> = playsCache ?: io { read(playsF).let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> Play(o.getInt("t"), o.getLong("at"), o.getLong("ms")) } } } }.also { playsCache = it }
+    private fun readPlays() = read(playsF).parseEach { o -> Play(o.getInt("t"), o.getLong("at"), o.getLong("ms")) }
+    // the cache is filled under the lock: a read racing a write can't put the old list back after the write cleared it
+    suspend fun plays(): List<Play> = playsCache ?: io { playsCache ?: readPlays().also { playsCache = it } }
     suspend fun addPlays(events: JSONArray) = io {
         val a = read(playsF)
         for (i in 0 until events.length()) {
-            val e = events.getJSONObject(i)
+            val e = events.optJSONObject(i) ?: continue
+            val t = e.optInt("trackId", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } ?: continue
             val at = runCatching { Instant.parse(e.getString("startedAt")).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
-            a.put(JSONObject().put("t", e.getInt("trackId")).put("at", at).put("ms", e.optLong("playedMs")))
+            a.put(JSONObject().put("t", t).put("at", at).put("ms", e.optLong("playedMs")))
         }
         // keep the log bounded (~50k plays)
         val trimmed = if (a.length() > 50_000) JSONArray().apply { for (i in a.length() - 50_000 until a.length()) put(a.get(i)) } else a
         write(playsF, trimmed); playsCache = null
     }
 
-    fun export(): String = synchronized(lock) {
-        JSONObject().put("app", "rizetune-local-android").put("version", 1).put("exportedAt", Instant.now().toString())
-            .put("likes", read(likesF)).put("playlists", read(plF)).put("plays", read(playsF)).toString()
+    fun export(downloads: JSONObject): String = synchronized(lock) {
+        JSONObject().put("app", "rizetune-local-android").put("version", 2).put("exportedAt", Instant.now().toString())
+            .put("likes", read(likesF)).put("playlists", read(plF)).put("plays", read(playsF)).put("downloads", downloads).toString()
     }
-    suspend fun import(json: String) = io {
+    /** Writes likes / playlists / history from a backup; returns its downloads index (null in backups made before it was included). */
+    suspend fun import(json: String): JSONObject? = io {
         val j = JSONObject(json)
         validateBackup(j)
         write(likesF, j.optJSONArray("likes") ?: JSONArray()); write(plF, j.optJSONArray("playlists") ?: JSONArray()); write(playsF, j.optJSONArray("plays") ?: JSONArray())
         playsCache = null
+        j.optJSONObject("downloads")
     }
-    fun wipe() { likesF.delete(); plF.delete(); playsF.delete(); playsCache = null }
+    fun wipe() = synchronized(lock) { likesF.delete(); plF.delete(); playsF.delete(); playsCache = null }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { synchronized(lock) { block() } }
 }

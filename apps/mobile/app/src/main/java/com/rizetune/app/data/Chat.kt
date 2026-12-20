@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
@@ -69,14 +68,16 @@ object Chat {
 
     // ------------------------------------------------------------ parsing
     private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k)
+    /** Media without a url (server hiccup, older message) renders as a plain bubble instead of failing the whole list. */
+    private fun media(m: JSONObject): ChatMedia? = abs(m.str("url")?.takeIf { it.isNotEmpty() })?.let { url ->
+        ChatMedia(url, m.optString("mime"), m.optInt("w").takeIf { it > 0 }, m.optInt("h").takeIf { it > 0 },
+            m.optLong("durationMs").takeIf { it > 0 }, abs(m.str("posterUrl")))
+    }
     private fun msg(o: JSONObject): ChatMessage {
-        val media = o.optJSONObject("media")?.let { m ->
-            ChatMedia(abs(m.getString("url"))!!, m.optString("mime"), m.optInt("w").takeIf { it > 0 }, m.optInt("h").takeIf { it > 0 },
-                m.optLong("durationMs").takeIf { it > 0 }, abs(m.str("posterUrl")))
-        }
-        val pl = o.optJSONObject("playlist")?.let { p ->
+        val media = o.optJSONObject("media")?.let(::media)
+        val pl = o.optJSONObject("playlist")?.takeIf { it.optInt("id") > 0 }?.let { p ->
             val c = p.optJSONArray("covers") ?: JSONArray()
-            SharedPlaylist(p.getInt("id"), p.getString("name"), p.optString("owner"), p.optInt("trackCount"), (0 until c.length()).map { c.getString(it) })
+            SharedPlaylist(p.getInt("id"), p.optString("name"), p.optString("owner"), p.optInt("trackCount"), (0 until c.length()).mapNotNull { c.optString(it).takeIf { s -> s.isNotEmpty() } })
         }
         return ChatMessage(o.getLong("id"), o.getInt("conversationId"), o.getInt("senderId"), o.optString("sender"), o.optBoolean("mine"), o.getString("kind"),
             o.str("body"), o.optString("createdAt"), o.optBoolean("deleted"), o.optBoolean("viewOnce"), o.optBoolean("opened"), o.optBoolean("canOpen"),
@@ -91,16 +92,11 @@ object Chat {
 
     // ------------------------------------------------------------ http
     private suspend fun call(method: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
-        val b = Request.Builder().url(api.base + path)
-        api.authHeader()?.let { b.header("Authorization", it) }
-        when (method) {
-            "GET" -> b.get(); "DELETE" -> b.delete()
-            else -> b.method(method, (body ?: JSONObject()).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-        }
-        api.http.newCall(b.build()).execute().use { r ->
-            val t = r.body.string()
-            if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(t).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "HTTP ${r.code}")
-            t
+        api.execute(path) {
+            when (method) {
+                "GET" -> get(); "DELETE" -> delete()
+                else -> method(method, (body ?: JSONObject()).toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            }
         }
     }
 
@@ -109,6 +105,14 @@ object Chat {
         app.scope.launch { app.live.events.collect { runCatching { onEvent(it) } } }
         app.scope.launch { app.live.connected.collect { if (it) refresh() } }   // catch up after reconnects
         app.scope.launch { conversations.collect { l -> unread.value = l.sumOf { it.unread } } }
+    }
+
+    /** Sign-out: nothing of the previous account may show up for the next one. */
+    fun reset() {
+        conversations.value.forEach { clearNotification(it.id) }
+        conversations.value = emptyList(); peers.value = emptyList(); messages.value = emptyMap(); hasMore.value = emptyMap()
+        typing.value = emptyMap(); peerRead.value = emptyMap(); stickers.value = emptyList(); unread.value = 0
+        visible = null; openRequest.value = null; sharedMedia.value = emptyList(); lastTyping = 0L
     }
 
     fun refresh() = app.scope.launch {
@@ -253,12 +257,8 @@ object Chat {
                     val body = Progress(ctx, uri, type, size) { p -> messages.update { map -> map + (convId to map[convId].orEmpty().map { if (it.id == t.id) it.copy(progress = p) else it }) } }
                     val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, body).build()
                     val q = "kind=$kind" + (if (viewOnce) "&viewOnce=1" else "") + (durationMs?.let { "&durationMs=$it" } ?: "") + (caption?.takeIf { it.isNotBlank() }?.let { "&body=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
-                    val req = Request.Builder().url("${api.base}/api/chat/conversations/$convId/upload?$q").post(form).apply { api.authHeader()?.let { header("Authorization", it) } }.build()
-                    api.http.newBuilder().writeTimeout(15, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build().newCall(req).execute().use { r ->
-                        val txt = r.body.string()
-                        if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(txt).optString("error") }.getOrNull() ?: "HTTP ${r.code}")
-                        msg(JSONObject(txt))
-                    }
+                    val slow = api.http.newBuilder().writeTimeout(15, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
+                    msg(JSONObject(api.execute("/api/chat/conversations/$convId/upload?$q", slow) { post(form) }))
                 }
             }.onSuccess { settle(t, it); if (uri.scheme == "file") runCatching { File(uri.path!!).delete() } }.onFailure { fail(t, it) }
         }
@@ -273,26 +273,26 @@ object Chat {
         }
     }
 
-    suspend fun openOnce(id: Long): ChatMedia {
-        val o = JSONObject(call("POST", "/api/chat/messages/$id/open"))
-        return ChatMedia(abs(o.getString("url"))!!, o.optString("mime"), o.optInt("w").takeIf { it > 0 }, o.optInt("h").takeIf { it > 0 }, o.optLong("durationMs").takeIf { it > 0 }, null)
-    }
+    suspend fun openOnce(id: Long): ChatMedia =
+        media(JSONObject(call("POST", "/api/chat/messages/$id/open")))?.copy(posterUrl = null) ?: error("mídia indisponível")
     suspend fun delete(id: Long) { call("DELETE", "/api/chat/messages/$id") }
     suspend fun copyPlaylist(id: Int): Int = JSONObject(call("POST", "/api/playlists/$id/copy")).getInt("id").also { app.refresh() }
 
     // ------------------------------------------------------------ stickers
     fun loadStickers() = app.scope.launch {
-        runCatching { val a = JSONArray(call("GET", "/api/stickers")); stickers.value = (0 until a.length()).map { a.getJSONObject(it).let { s -> Sticker(s.getInt("id"), abs(s.getString("url"))!!) } } }
+        runCatching { val a = JSONArray(call("GET", "/api/stickers")); stickers.value = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::sticker) } }
     }
     suspend fun addSticker(ctx: Context, uri: Uri): Sticker = withContext(Dispatchers.IO) {
         val (name, size) = meta(ctx, uri)
         val body = Progress(ctx, uri, ctx.contentResolver.getType(uri) ?: "image/webp", size) {}
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, body).build()
-        val req = Request.Builder().url("${api.base}/api/stickers").post(form).apply { api.authHeader()?.let { header("Authorization", it) } }.build()
-        api.http.newCall(req).execute().use { r ->
-            val o = JSONObject(r.body.string()); if (!r.isSuccessful) error(o.optString("error", "HTTP ${r.code}"))
-            Sticker(o.getInt("id"), abs(o.getString("url"))!!).also { s -> stickers.update { l -> listOf(s) + l.filter { it.id != s.id } } }
-        }
+        val s = sticker(JSONObject(api.execute("/api/stickers") { post(form) })) ?: error("resposta inválida do servidor")
+        stickers.update { l -> listOf(s) + l.filter { it.id != s.id } }
+        s
+    }
+    private fun sticker(o: JSONObject): Sticker? {
+        val url = abs(o.str("url")?.takeIf { it.isNotEmpty() }) ?: return null
+        return o.optInt("id").takeIf { it > 0 }?.let { Sticker(it, url) }
     }
     suspend fun stickerFromMessage(id: Long) { call("POST", "/api/stickers/from-message/$id"); loadStickers() }
     suspend fun deleteSticker(id: Int) { call("DELETE", "/api/stickers/$id"); stickers.update { l -> l.filter { it.id != id } } }

@@ -1,5 +1,6 @@
 package com.rizetune.app.ui
 
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.draw.drawBehind
@@ -148,7 +149,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Box { IconBtn(Ico.More, "Mais opções", tint = Rize.Text) { showMenu = true }; TrackMenu(t, showMenu, { showMenu = false }) }
             }
             // where the music comes from: its own full-width line, so it never gets cut by the mode tabs
-            if (ui.source.isNotBlank()) Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ui.source.isNotBlank()) Row(Modifier.fillMaxWidth().zIndex(1f).padding(start = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Mark(Rize.Kakugan, 6.dp)
                 Text("TOCANDO DE · " + ui.source.uppercase(), style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

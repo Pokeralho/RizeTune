@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
 
 class App : Application() {
     lateinit var session: Session; private set
@@ -35,7 +37,7 @@ class App : Application() {
         session = Session(this)
         api = Api(session)
         offline = Offline(this, api)
-        scrobbler = Scrobbler(this, api)
+        scrobbler = Scrobbler(this, api, session)
         hub = PlayerHub(this, api, offline, scrobbler)
         scope.launch { hub.toasts.collect { store.toast.tryEmit(it) } }
         live = Live(api, session, hub)
@@ -50,9 +52,35 @@ class App : Application() {
             }.build()
         }
         com.rizetune.app.data.Chat.start()
-        scope.launch { session.loggedIn.collect { if (it) { live.start(); scope.launch { api.refreshFeatures() }; refresh(); com.rizetune.app.ui.ProfileStore.load(); com.rizetune.app.data.Chat.refresh() } else live.stop() } }
+        scope.launch { session.loggedIn.collect { if (it) { live.start(); scope.launch { api.refreshFeatures() }; refresh(); com.rizetune.app.ui.ProfileStore.load(); com.rizetune.app.data.Chat.refresh() } else resetUserState() } }
         scope.launch { live.toasts.collect { store.toast.tryEmit(it) } }
         scope.launch { offline.errors.collect { it?.let { e -> store.toast.tryEmit("Download falhou: $e") } } }
+    }
+
+    private var signingOut = false
+    /** "Sair": one last quick try to post this account's listens, then forget them and everything else it saw. */
+    fun signOut() {
+        if (signingOut) return
+        signingOut = true
+        if (hub.jam.value != null) live.leaveJam() // leave the room: a pause in a Jam would pause everyone in it
+        live.stop()
+        hub.pause()
+        scope.launch {
+            val quick = api.http.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+            withTimeoutOrNull(4_000) { scrobbler.flushNow(quick) }
+            scrobbler.clear()
+            api.logout() // loggedIn → false → resetUserState()
+            signingOut = false
+        }
+    }
+
+    /** Runs on sign-out and on an expired session: the next account must not inherit chats, likes, devices or prefs. */
+    private fun resetUserState() {
+        live.stop()
+        store.likes.value = emptySet(); store.playlists.value = emptyList()
+        com.rizetune.app.data.Chat.reset()
+        com.rizetune.app.ui.ProfileStore.reset(this)
+        com.rizetune.app.data.Gestures.reset()
     }
 
     fun refresh() = scope.launch {

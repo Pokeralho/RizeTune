@@ -1,10 +1,12 @@
 // RizeTune (Android): runs inside an off-screen WebView showing a public open.spotify.com playlist (logged out).
 // The page virtualizes its track list, so it is scrolled step by step and every row seen is collected.
-// Reports through the `RM` JS interface: RM.progress(count, total), RM.done(json), RM.fail(msg).
+// Reports through the `RM` JS interface: RM.progress(key, count, total), RM.done(key, json), RM.fail(key, msg).
 (() => {
   if (!/^\/(intl-[a-z-]+\/)?playlist\//.test(location.pathname) || window.__rmRun) return;
   window.__rmRun = true;
-  const R = { progress: (n, t) => window.RM.progress(n, t), done: (j) => window.RM.done(j), fail: (m) => window.RM.fail(m) };
+  // the app replaces this with a per-read key: frames on the page see the same RM bridge but not this closure
+  const K = '__RM_KEY__';
+  const R = { progress: (n, t) => window.RM.progress(K, n, t), done: (j) => window.RM.done(K, j), fail: (m) => window.RM.fail(K, m) };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const run = async () => {
     let list = null;

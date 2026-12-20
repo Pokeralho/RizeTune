@@ -4,11 +4,18 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -34,11 +41,19 @@ object SpotifyReader {
         val id = playlistId(link) ?: error("não é uma playlist do Spotify")
         val act = ctx.activity() ?: error("sem tela")
         val script = act.assets.open("spotify_scrape.js").bufferedReader().use { it.readText() }
-        return withTimeout(300_000) {
+        return try { withTimeout(300_000) { load(act, id, script, onProgress) } }
+            // a timeout is a failed reading, not a cancelled import (the caller keeps the first 100 songs)
+            catch (e: TimeoutCancellationException) { throw IllegalStateException("o Spotify demorou demais") }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private suspend fun load(act: Activity, id: String, script: String, onProgress: (Int, Int) -> Unit): Result =
             suspendCancellableCoroutine { cont ->
                 val root = act.window.decorView as ViewGroup
                 val web = WebView(act)
-                fun cleanup() = act.runOnUiThread { runCatching { root.removeView(web); web.destroy() } }
+                val main = Handler(Looper.getMainLooper())
+                fun cleanup() = act.runOnUiThread { main.removeCallbacksAndMessages(null); runCatching { root.removeView(web); web.destroy() } }
+                fun abort(msg: String) { cleanup(); if (cont.isActive) cont.resumeWithException(IllegalStateException(msg)) }
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
                 web.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -51,24 +66,41 @@ object SpotifyReader {
                             cont.resume(Result(j.optString("name").ifBlank { null }, j.optInt("total"), j.getJSONArray("items")))
                         }.onFailure { cont.resumeWithException(it) }
                     }
-                    @JavascriptInterface fun fail(msg: String) { cleanup(); if (cont.isActive) cont.resumeWithException(IllegalStateException(msg)) }
+                    @JavascriptInterface fun fail(msg: String) = abort(msg)
                 }, "RM")
                 var injected = false
                 web.webViewClient = object : WebViewClient() {
-                    // stay on the playlist: Spotify sometimes sends logged-out visitors to its Premium ad, which ended the reading
-                    override fun shouldOverrideUrlLoading(view: WebView, req: android.webkit.WebResourceRequest) = req.url.host != "open.spotify.com"
+                    // stay on the playlist: Spotify sometimes sends logged-out visitors to its Premium ad, which ended the reading;
+                    // a login / consent page instead means the list can't be read without an account: give up at once
+                    override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                        if (req.isForMainFrame && isLoginPage(req.url)) { abort("o Spotify pediu login para abrir essa playlist"); return true }
+                        return req.url.host != "open.spotify.com"
+                    }
                     override fun onPageFinished(view: WebView, url: String) {
-                        if (injected || !url.contains("/playlist/")) return
+                        if (injected) return
+                        if (!url.contains("/playlist/")) { if (isLoginPage(Uri.parse(url))) abort("o Spotify pediu login para abrir essa playlist"); return }
                         injected = true
                         view.evaluateJavascript(script, null)
+                    }
+                    override fun onReceivedError(view: WebView, req: WebResourceRequest, error: WebResourceError) {
+                        if (req.isForMainFrame) abort("não deu para abrir o Spotify (${error.description})")
+                    }
+                    override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, res: WebResourceResponse) {
+                        if (req.isForMainFrame && res.statusCode >= 400) abort(if (res.statusCode == 404) "playlist não encontrada (privada ou apagada?)" else "o Spotify respondeu HTTP ${res.statusCode}")
                     }
                 }
                 // behind the app's content: laid out at full screen size (the list virtualizes by viewport) but never seen
                 val dm = act.resources.displayMetrics
                 root.addView(web, 0, FrameLayout.LayoutParams(dm.widthPixels, dm.heightPixels))
                 web.loadUrl("https://open.spotify.com/playlist/$id")
+                // the page never finished loading (stuck redirect, blocked network): no point waiting for the long timeout
+                main.postDelayed({ if (!injected) abort("o Spotify não abriu a playlist") }, 45_000)
                 cont.invokeOnCancellation { cleanup() }
             }
-        }
+
+    private fun isLoginPage(u: Uri): Boolean {
+        val host = u.host ?: return false
+        val path = u.path ?: ""
+        return host.startsWith("accounts.") || host.startsWith("login.") || path.contains("/login") || path.contains("/consent")
     }
 }

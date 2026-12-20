@@ -41,11 +41,35 @@ import com.rizetune.app.R
 class Side(
     val page: Color, val sheet: Color, val sheet2: Color, val ink: Color, val ink2: Color, val ink3: Color,
     val rule: Color, val kakugan: Color, val kakuganDeep: Color, val ok: Color, val warn: Color,
-)
+    /** Crimson behind bone text (primary buttons, 4.5:1) and the text drawn on it. */
+    val btn: Color = kakugan, val onKakugan: Color = Color(0xFFECE4D8),
+) {
+    fun accent(k: Color, deep: Color, b: Color) = Side(page, sheet, sheet2, ink, ink2, ink3, rule, k, deep, ok, warn, b, Color(0xFFECE4D8))
+}
 val GHOUL = Side(Color(0xFF0B0A0A), Color(0xFF131111), Color(0xFF1C1919), Color(0xFFECE4D8), Color(0xFFA69E93), Color(0xFF8A8279),
-    Color(0x24ECE4D8), Color(0xFFE0142F), Color(0xFF5C0915), Color(0xFF7FD18B), Color(0xFFE0A43A))
+    Color(0x24ECE4D8), Color(0xFFE0142F), Color(0xFF5C0915), Color(0xFF7FD18B), Color(0xFFE0A43A), Color(0xFFB8102A))
 val HUMAN = Side(Color(0xFFEBE3D6), Color(0xFFE1D8C9), Color(0xFFD6CCBB), Color(0xFF0B0A0A), Color(0xFF4A4540), Color(0xFF615A52),
     Color(0x290B0A0A), Color(0xFFC20E27), Color(0xFFF3C9CD), Color(0xFF2F7A3B), Color(0xFF9A6512))
+/** CCG: the investigators' lab. Clinical white page, steel ink, quinque-blue accent. */
+val CCG = Side(Color(0xFFEEF1F4), Color(0xFFE2E7EC), Color(0xFFD4DBE2), Color(0xFF0D1117), Color(0xFF3C4652), Color(0xFF56616D),
+    Color(0x240D1117), Color(0xFF1F5FC4), Color(0xFFCFDCF2), Color(0xFF24733A), Color(0xFF8F5D0C), onKakugan = Color(0xFFF4F7FA))
+/** CCG's mask: the dock and Now Playing become a dark steel case instead of ink. */
+val CCG_CASE = Side(Color(0xFF0C1015), Color(0xFF121820), Color(0xFF1A222C), Color(0xFFE6EBF0), Color(0xFF9AA6B2), Color(0xFF7F8B97),
+    Color(0x24E6EBF0), Color(0xFF3D8BFF), Color(0xFF0F2547), Color(0xFF7FD18B), Color(0xFFE0A43A), Color(0xFF2463C7), Color(0xFFF4F7FA))
+
+/** Ajustes → Cor de destaque (same values as packages/design-tokens): key → (ink page: accent, deep, button) / (paper page: …). */
+val ACCENTS: Map<String, Pair<Triple<Color, Color, Color>, Triple<Color, Color, Color>>> = mapOf(
+    "crimson" to (Triple(Color(0xFFE0142F), Color(0xFF5C0915), Color(0xFFB8102A)) to Triple(Color(0xFFC20E27), Color(0xFFF3C9CD), Color(0xFFC20E27))),
+    "steel" to (Triple(Color(0xFF3D8BFF), Color(0xFF0F2547), Color(0xFF2463C7)) to Triple(Color(0xFF1F5FC4), Color(0xFFCFDCF2), Color(0xFF1F5FC4))),
+    "amber" to (Triple(Color(0xFFF0A020), Color(0xFF4A2C00), Color(0xFF8A5200)) to Triple(Color(0xFFB86E00), Color(0xFFF3DCB0), Color(0xFF8A5200))),
+    "violet" to (Triple(Color(0xFFA05CFF), Color(0xFF2C1450), Color(0xFF6D32C9)) to Triple(Color(0xFF7A35D6), Color(0xFFE4D6F7), Color(0xFF6D32C9))),
+    "green" to (Triple(Color(0xFF2FC46B), Color(0xFF0D3A20), Color(0xFF17693A)) to Triple(Color(0xFF1F8A4C), Color(0xFFCFEEDA), Color(0xFF17693A))),
+)
+private fun Side.tinted(key: String, light: Boolean): Side {
+    val a = ACCENTS[key] ?: return this
+    val (k, d, b) = if (light) a.second else a.first
+    return accent(k, d, b)
+}
 
 /** Bone: text drawn on crimson, in both sides. */
 val Bone = Color(0xFFECE4D8)
@@ -74,7 +98,9 @@ abstract class Palette {
     val AccentLo get() = s.kakuganDeep
     /** Kept for call sites that used a second hue: there is none any more, it is the same crimson. */
     val Accent2 get() = s.kakugan
-    val OnAccent get() = Bone
+    val OnAccent get() = s.onKakugan
+    /** Behind bone text: primary buttons. */
+    val KakuganBtn get() = s.btn
     val Ok get() = s.ok
     val Warn get() = s.warn
     val Error get() = s.kakugan
@@ -84,20 +110,34 @@ abstract class Palette {
 
 object Rize : Palette() {
     private val prefs get() = App.instance.getSharedPreferences("settings", 0)
-    /** Ajustes → Lado. Stored as `rt_side` ("ghoul" | "human"). */
-    var human by mutableStateOf(runCatching { prefs.getString("rt_side", "ghoul") == "human" }.getOrDefault(false))
+    // declared before `side`: object properties initialise in order, and `side` reads this list
+    val SIDES = listOf("ghoul", "human", "ccg")
+    /** Ajustes → Tema. Stored as `rt_side` ("ghoul" | "human" | "ccg"), the same names as the web. */
+    var side by mutableStateOf(runCatching { prefs.getString("rt_side", "ghoul")!!.takeIf { it in SIDES } ?: "ghoul" }.getOrDefault("ghoul"))
         private set
-    fun setSide(human: Boolean) { this.human = human; prefs.edit().putString("rt_side", if (human) "human" else "ghoul").apply() }
+    val human get() = side == "human"
+    fun pickSide(v: String) { if (v !in SIDES) return; side = v; prefs.edit().putString("rt_side", v).apply() }
+    /** Ajustes → Cor de destaque: "" = the theme's own accent. */
+    var accent by mutableStateOf(runCatching { prefs.getString("rt_accent", "")!!.takeIf { it in ACCENTS } ?: "" }.getOrDefault(""))
+        private set
+    fun pickAccent(v: String) { accent = if (v in ACCENTS) v else ""; prefs.edit().putString("rt_accent", accent).apply() }
     /** Now Playing and the visualizer wear the mask: while one is open the whole app renders on the ink side. */
     var masked by mutableIntStateOf(0)
-    val isHuman get() = human && masked == 0
-    override val s: Side get() = if (isHuman) HUMAN else GHOUL
+    /** A paper page (Humano or CCG) and nothing masked on top. */
+    val isHuman get() = side != "ghoul" && masked == 0
+    override val s: Side get() = when {
+        !isHuman -> mask
+        side == "ccg" -> CCG.tinted(accent, true)
+        else -> HUMAN.tinted(accent, true)
+    }
+    /** The mask of the current theme: ink, or CCG's steel case. */
+    val mask: Side get() = (if (side == "ccg") CCG_CASE else GHOUL).tinted(accent, false)
     /** Old builds let the user pick an accent colour; there is a single accent now. */
     @Suppress("UNUSED_PARAMETER") fun applyAccent(hex: String) {}
 }
 
-/** Always the ink side: the dock and Now Playing never change (the mask). */
-object Ink : Palette() { override val s: Side get() = GHOUL }
+/** Always the mask (ink, or CCG's steel case): the dock and Now Playing never turn to paper. */
+object Ink : Palette() { override val s: Side get() = Rize.mask }
 
 // ---------------------------------------------------------------- type (bundled OFL fonts — nothing loaded at runtime)
 /** Chapter titles, labels, timecodes (uppercase, tracked). */

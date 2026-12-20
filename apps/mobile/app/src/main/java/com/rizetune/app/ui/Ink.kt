@@ -397,13 +397,13 @@ fun LedgerLine(key: String, value: String, modifier: Modifier = Modifier, valueC
 /** Ghoul ⇄ Humano, "the eye opens" (docs/DESIGN.md §1): a crimson iris grows from the toggle, the page swaps sides
  *  behind it, then the iris fades — 240 ms in all. Instant when the system animator scale is 0 (reduce motion). */
 object SideFlip {
-    internal var request by mutableStateOf<Pair<Boolean, Offset>?>(null)
-    /** [from]: the toggle's centre in root (window) coordinates. */
-    fun to(human: Boolean, from: Offset) {
-        if (human == Rize.human || request != null) return
+    internal var request by mutableStateOf<Pair<String, Offset>?>(null)
+    /** [side]: "ghoul" | "human" | "ccg". [from]: the toggle's centre in root (window) coordinates. */
+    fun to(side: String, from: Offset) {
+        if (side == Rize.side || request != null) return
         val scale = runCatching { android.provider.Settings.Global.getFloat(com.rizetune.app.App.instance.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
-        if (scale == 0f) Rize.setSide(human) else request = human to from
+        if (scale == 0f) Rize.pickSide(side) else request = side to from
     }
 }
 
@@ -415,7 +415,7 @@ fun SideFlipOverlay() {
     val fade = remember(req) { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(req) {
         iris.animateTo(1f, tween(150, easing = CutEasing))
-        Rize.setSide(req.first)
+        Rize.pickSide(req.first)
         fade.animateTo(0f, tween(90, easing = LinearEasing))
         SideFlip.request = null
     }
@@ -424,14 +424,15 @@ fun SideFlipOverlay() {
         val far = listOf(Offset.Zero, Offset(size.width, 0f), Offset(0f, size.height), Offset(size.width, size.height)).maxOf { (it - o).getDistance() }
         val r = far * iris.value
         val a = fade.value
-        drawCircle(GHOUL.kakugan.copy(alpha = a), r, o)
-        val deep = Color(0xFF5C0915).copy(alpha = 0.55f * a)
+        val eye = if (req.first == "ccg") CCG_CASE else GHOUL   // CCG opens a quinque-blue eye
+        drawCircle(eye.kakugan.copy(alpha = a), r, o)
+        val deep = eye.kakuganDeep.copy(alpha = 0.55f * a)
         for (i in 0 until 36) {
             val ang = (i / 36f) * 2 * PI.toFloat()
             val r0 = r * 0.16f; val r1 = r * (if (i % 2 == 0) 0.5f else 0.38f)
             drawLine(deep, Offset(o.x + cos(ang) * r0, o.y + sin(ang) * r0), Offset(o.x + cos(ang) * r1, o.y + sin(ang) * r1), strokeWidth = 2.dp.toPx())
         }
-        drawCircle(GHOUL.page.copy(alpha = a), r * 0.12f, o)                                  // pupil
-        drawCircle(GHOUL.page.copy(alpha = a), r, o, style = Stroke(minOf(r * 0.03f, 6.dp.toPx())))   // limbal ring
+        drawCircle(eye.page.copy(alpha = a), r * 0.12f, o)                                  // pupil
+        drawCircle(eye.page.copy(alpha = a), r, o, style = Stroke(minOf(r * 0.03f, 6.dp.toPx())))   // limbal ring
     }
 }

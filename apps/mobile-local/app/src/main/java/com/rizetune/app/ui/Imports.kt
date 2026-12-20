@@ -39,7 +39,7 @@ fun ImportDialog(prefill: String, onDone: (playlistId: Int?) -> Unit) {
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val ctx = LocalContext.current
-    var url by remember { mutableStateOf(prefill) }
+    var url by remember(prefill) { mutableStateOf(prefill) }   // a new shared link replaces the old one
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }

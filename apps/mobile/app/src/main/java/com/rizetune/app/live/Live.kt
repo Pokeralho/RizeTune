@@ -27,8 +27,9 @@ data class Device(val id: String, val name: String, val kind: String, val title:
 /** WebSocket client: Connect (devices, remote control, handoff), Jam (clock-synced shared session), live server events. */
 class Live(private val api: Api, private val session: Session, private val hub: PlayerHub) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var ws: WebSocket? = null
+    @Volatile private var ws: WebSocket? = null
     private var job: Job? = null
+    private var clockJob: Job? = null
     val connected = MutableStateFlow(false)
     val devices = MutableStateFlow<List<Device>>(emptyList())
     val events = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
@@ -56,32 +57,55 @@ class Live(private val api: Api, private val session: Session, private val hub: 
                 delay(backoff); backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
-        scope.launch { while (isActive) { delay(60_000); if (connected.value) syncClock() } }
+        clockJob?.cancel() // one clock loop per session, not one more per login
+        clockJob = scope.launch { while (isActive) { delay(60_000); if (connected.value) syncClock() } }
     }
 
-    fun stop() { job?.cancel(); ws?.close(1000, "bye"); connected.value = false }
+    /** Signed out: drop the socket, the device list and any Jam (rejoining belongs to that account). */
+    fun stop() {
+        job?.cancel(); job = null; clockJob?.cancel(); clockJob = null
+        trailing?.cancel(); trailing = null
+        ws?.close(1000, "bye"); ws = null
+        connected.value = false; devices.value = emptyList()
+        if (jamCode != null || hub.jam.value != null) leftJam(null)
+    }
 
     private suspend fun open(): Boolean {
         val ticket = api.wsTicket()
         val url = api.base.replaceFirst("http", "ws") + "/ws?ticket=$ticket"
         val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        ws = api.http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        ws?.close(1000, "reconnect"); ws = null
+        // Callbacks of an older socket arrive late (on OkHttp's thread): only the current one may touch state.
+        val mine = api.http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (ready.isCompleted) { webSocket.close(1000, null); return } // given up on (cancelled / timed out)
                 ws = webSocket // onOpen can fire before newWebSocket() returns
                 connected.value = true
                 webSocket.send(JSONObject().put("type", "hello").put("deviceId", session.deviceId).put("name", session.deviceName).put("kind", "android").apply { jamCode?.let { put("jam", it) } }.toString())
                 scope.launch { syncClock(); reportState() } // the player may only be touched on the main thread
                 ready.complete(true)
             }
-            override fun onMessage(webSocket: WebSocket, text: String) { scope.launch { runCatching { handle(JSONObject(text)) } } }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { android.util.Log.i("RM-Live", "closed $code $reason"); connected.value = false; ready.complete(false) }
+            override fun onMessage(webSocket: WebSocket, text: String) { if (ws === webSocket) scope.launch { runCatching { handle(JSONObject(text)) } } }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                android.util.Log.i("RT-Live", "closed $code $reason"); ready.complete(false)
+                if (ws === webSocket) { ws = null; connected.value = false }
+            }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { android.util.Log.w("RM-Live", "failure ${response?.code}: ${t.message}"); connected.value = false; ready.complete(false) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                android.util.Log.w("RT-Live", "failure ${response?.code}: ${t.message}"); ready.complete(false)
+                if (ws === webSocket) { ws = null; connected.value = false }
+            }
         })
-        return ready.await()
+        if (ws == null) ws = mine
+        return try { ready.await() } catch (e: kotlinx.coroutines.CancellationException) {
+            ready.complete(false); mine.cancel(); if (ws === mine) ws = null
+            throw e
+        }
     }
 
-    fun send(m: JSONObject) { ws?.send(m.toString()) }
+    /** False when nothing could be sent (no socket / not connected): callers tell the user instead of pretending. */
+    fun send(m: JSONObject): Boolean = connected.value && ws?.send(m.toString()) == true
+    private fun sendOrWarn(m: JSONObject): Boolean = send(m).also { if (!it) toasts.tryEmit(OFFLINE) }
 
     private fun syncClock() { pings.clear(); scope.launch { repeat(3) { send(JSONObject().put("type", "ping").put("t0", System.currentTimeMillis())); delay(150) } } }
 
@@ -107,7 +131,7 @@ class Live(private val api: Api, private val session: Session, private val hub: 
                 val j = m.getJSONObject("jam")
                 val first = hub.jam.value == null
                 jamCode = j.getString("code")
-                hub.jamSend = { type, data -> send(data.put("type", type)) }
+                hub.jamSend = { type, data -> sendOrWarn(data.put("type", type)) }
                 hub.applyJam(parseJam(j)) { track(it) }
                 if (first) toasts.tryEmit("ON AIR • Jam ${j.getString("code")}")
             }
@@ -138,10 +162,17 @@ class Live(private val api: Api, private val session: Session, private val hub: 
 
     // ---------------------------------------------------------------- Connect
     private var lastReport = 0L
+    private var trailing: Job? = null
+    /** At most one report per 300 ms, but the last state always goes out (trailing edge): a pause right
+     *  after a skip used to be swallowed, leaving other devices showing it as playing. */
     fun reportState() {
-        val now = System.currentTimeMillis()
-        if (now - lastReport < 300) return
-        lastReport = now
+        val wait = throttleWait(lastReport, System.currentTimeMillis(), REPORT_MS)
+        if (wait > 0) { if (trailing?.isActive != true) trailing = scope.launch { delay(wait); sendState() }; return }
+        trailing?.cancel(); trailing = null
+        sendState()
+    }
+    private fun sendState() {
+        lastReport = System.currentTimeMillis()
         val t = hub.current()
         send(JSONObject().put("type", "connect.state").put("state", if (t == null) JSONObject.NULL else JSONObject()
             .put("trackId", t.id).put("title", t.title).put("artist", t.artist.name).put("coverHash", t.album.coverHash ?: JSONObject.NULL)
@@ -152,7 +183,7 @@ class Live(private val api: Api, private val session: Session, private val hub: 
         when (cmd.optString("action")) {
             "toggle" -> hub.toggle(); "play" -> hub.play(); "pause" -> hub.pause()
             "next" -> hub.next(); "prev" -> hub.prev(); "seek" -> hub.seekTo(cmd.optLong("positionMs"))
-            "volume" -> hub.exo.volume = cmd.optDouble("volume", 1.0).toFloat()
+            "volume" -> hub.setVolume(cmd.optDouble("volume", 1.0).toFloat())
             "load" -> {
                 val ids = cmd.getJSONArray("trackIds")
                 val list = (0 until ids.length()).map { track(ids.getInt(it)) }
@@ -161,18 +192,27 @@ class Live(private val api: Api, private val session: Session, private val hub: 
             }
         }
     }
-    fun remote(deviceId: String, action: String) = send(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", action)))
-    fun transferTo(deviceId: String) {
+    fun remote(deviceId: String, action: String) = sendOrWarn(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", action)))
+    fun transferTo(deviceId: String): Boolean {
         val q = hub.ui.value.queue.drop(hub.exo.currentMediaItemIndex.coerceAtLeast(0)).take(200)
-        if (q.isEmpty()) { toasts.tryEmit("Nada tocando para transferir"); return }
-        send(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", "load")
+        if (q.isEmpty()) { toasts.tryEmit("Nada tocando para transferir"); return false }
+        val sent = sendOrWarn(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", "load")
             .put("trackIds", JSONArray(q.map { it.id })).put("index", 0).put("positionMs", hub.positionMs() + 250).put("play", true)))
-        hub.pause(); toasts.tryEmit("Transferido")
+        if (sent) { hub.pause(); toasts.tryEmit("Transferido") } // otherwise keep playing here: nothing reached the other device
+        return sent
     }
 
     // ---------------------------------------------------------------- Jam
-    fun createJam() = send(JSONObject().put("type", "jam.create").put("trackId", hub.current()?.id ?: JSONObject.NULL).put("positionMs", hub.positionMs()))
-    fun joinJam(code: String) = send(JSONObject().put("type", "jam.join").put("code", code.trim()))
-    fun leaveJam() = send(JSONObject().put("type", "jam.leave"))
-    fun dequeue(key: String) = send(JSONObject().put("type", "jam.dequeue").put("key", key))
+    fun createJam() = sendOrWarn(JSONObject().put("type", "jam.create").put("trackId", hub.current()?.id ?: JSONObject.NULL).put("positionMs", hub.positionMs()))
+    fun joinJam(code: String) = sendOrWarn(JSONObject().put("type", "jam.join").put("code", code.trim()))
+    fun leaveJam() = sendOrWarn(JSONObject().put("type", "jam.leave"))
+    fun dequeue(key: String) = sendOrWarn(JSONObject().put("type", "jam.dequeue").put("key", key))
+
+    private companion object {
+        const val OFFLINE = "Sem conexão com o servidor"
+        const val REPORT_MS = 300L
+    }
 }
+
+/** Milliseconds until the next report may go out (0 = now). */
+internal fun throttleWait(last: Long, now: Long, window: Long): Long = (last + window - now).coerceAtLeast(0)

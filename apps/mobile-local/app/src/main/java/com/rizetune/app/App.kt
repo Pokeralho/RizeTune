@@ -78,7 +78,10 @@ class App : Application() {
     fun toggleLike(t: Track) = scope.launch {
         val on = t.id !in store.likes.value
         store.likes.update { if (on) it + t.id else it - t.id }
-        runCatching { api.setLike(t, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
+        runCatching { api.setLike(t, on) }
+            // the same song may show under other ids (its stream / its downloaded file): reload them all
+            .onSuccess { runCatching { store.likes.value = api.likeIds() } }
+            .onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
     }
 
     companion object { lateinit var instance: App; private set }

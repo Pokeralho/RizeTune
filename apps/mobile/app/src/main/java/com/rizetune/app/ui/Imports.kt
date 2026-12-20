@@ -62,7 +62,11 @@ fun ImportDialog(prefill: String = "", onDone: (playlistId: Int?) -> Unit) {
                         .onSuccess { r ->
                             haptic(Haptic.Success)
                             app.store.toast.tryEmit(if (r.optBoolean("resolving")) "“${r.optString("name")}”: lendo ${plural(r.optInt("total"), "faixa", "faixas")} — vão aparecendo aos poucos" else "“${r.optString("name")}”: ${plural(r.optInt("total"), "faixa", "faixas")} · ${r.optInt("existing")} no acervo · ${r.optInt("queued")} baixando" + (if (r.optBoolean("truncated")) " · o Spotify só liberou as 100 primeiras" else ""))
-                            app.refresh(); onDone(r.getInt("playlistId"))
+                            app.refresh()
+                            // an answer without the id (server change / partial import) used to crash here, outside runCatching
+                            val id = r.optInt("playlistId").takeIf { it > 0 }
+                            if (id == null) app.store.toast.tryEmit("Importação iniciada, mas o servidor não informou a playlist")
+                            onDone(id)
                         }
                         .onFailure { err = it.message; busy = false }
                 }

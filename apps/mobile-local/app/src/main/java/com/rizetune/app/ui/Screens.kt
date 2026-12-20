@@ -148,7 +148,7 @@ fun HomeScreen() {
             // (the Smart Shuffle mode is still one tap away on the Now Playing shuffle button)
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AccentButton("Aleatório") {
-                    data?.getOrNull()?.third?.let { all -> app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(all, -1, "BIBLIOTECA • ALEATÓRIO") }
+                    data?.getOrNull()?.third?.let { all -> app.hub.playContext(all, -1, "BIBLIOTECA • ALEATÓRIO", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
                 }
                 GhostButton("Smart Radio") { (ui.track ?: data?.getOrNull()?.third?.randomOrNull())?.let { app.hub.startRadio(it) } }
                 GhostButton("⇣ Importar playlist") { ImportState.open() }
@@ -398,11 +398,11 @@ fun LibraryScreen(initial: String) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
                         Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns").uppercase(), style = Type.tech) }
                     } } } } }
-            "liked", "tracks" -> { val r by load(tab) { if (tab == "liked") app.api.likes() else app.api.tracks() }
+            "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
                     item { Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }; GhostButton("Aleatório") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(list, -1, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") } }
+                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }; GhostButton("Aleatório") { app.hub.playContext(list, -1, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
                         Text(plural(list.size, "faixa", "faixas").uppercase(), style = Type.tech) } }
                     if (list.isEmpty()) item { EmptyState(if (tab == "liked") "Nenhuma curtida ainda." else "Sem faixas.") }
                     itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }) }
@@ -441,7 +441,7 @@ fun AlbumScreen(id: Int) {
             DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize(), 20.dp) }, a.tracks.size, "Álbum" + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.title,
                 "${a.artist.name}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min") {
                 AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "ÁLBUM • ${a.title}".uppercase()) }
-                GhostButton("Aleatório") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase()) }
+                GhostButton("Aleatório") { app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
             }
         }
         itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, "ÁLBUM • ${a.title}".uppercase()) }, showNo = true) }
@@ -491,8 +491,8 @@ fun PlaylistScreen(id: Int) {
             }, p.tracks.size, if (p.collaborative) "Playlist · colaborativa" else "Playlist", p.name, listOfNotNull(p.description ?: p.owner, plural(p.tracks.size, "faixa", "faixas")).joinToString(" · "), kanji = "選") {
                 if (p.tracks.isNotEmpty()) {
                     AccentButton("Tocar") { app.hub.playContext(p.tracks, 0, "PLAYLIST • ${p.name}".uppercase()) }
-                    GhostButton("Aleatório") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase()) }
-                    GhostButton("Smart") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.SMART); app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase()) }
+                    GhostButton("Aleatório") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+                    GhostButton("Smart") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.SMART) }
                 }
                 IconBtn(Ico.More, "Renomear", tint = Rize.TextSecondary) { rename = p.name }
                 IconBtn(Ico.Close, "Excluir playlist", tint = Rize.Error) { confirmDelete = true }

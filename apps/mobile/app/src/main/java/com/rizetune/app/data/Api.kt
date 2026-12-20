@@ -19,6 +19,10 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
+/** The server's {"error": "..."} text, else "HTTP <code>". */
+internal fun errorText(body: String, code: Int): String =
+    runCatching { JSONObject(body).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "HTTP $code"
+
 /** Persisted session: server URL, token, user, stable device id. */
 class Session(ctx: Context) {
     private val p = ctx.getSharedPreferences("session", Context.MODE_PRIVATE)
@@ -29,12 +33,23 @@ class Session(ctx: Context) {
         get() = p.getString("token", null)
         set(v) = p.edit().putString("token", v).apply()
     var user: User?
-        get() = p.getString("user", null)?.let { JSONObject(it) }?.let { User(it.getInt("id"), it.getString("username"), it.optBoolean("isAdmin")) }
+        get() = p.getString("user", null)?.let { runCatching { JSONObject(it).let { j -> User(j.getInt("id"), j.getString("username"), j.optBoolean("isAdmin")) } }.getOrNull() }
         set(v) = p.edit().putString("user", v?.let { JSONObject().put("id", it.id).put("username", it.username).put("isAdmin", it.isAdmin).toString() }).apply()
     val deviceId: String = p.getString("device", null) ?: ("android-" + UUID.randomUUID().toString().take(8)).also { p.edit().putString("device", it).apply() }
     val deviceName: String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".replace("motorola moto", "Moto", ignoreCase = true)
     val loggedIn = MutableStateFlow(token != null)
+
+    /** A 401 ends the session only if it answered the token that is still current: a late reply to the
+     *  previous account's request must not sign out the account that logged in meanwhile. */
+    @Synchronized fun expire(sentToken: String?) {
+        if (sentToken == null || token != sentToken) return
+        token = null; loggedIn.value = false
+    }
 }
+
+/** True when an HTTP reply should end the session (see Session.expire). Login answers 401 for a wrong password. */
+internal fun endsSession(code: Int, path: String, sentToken: String?, currentToken: String?) =
+    code == 401 && !path.startsWith("/api/auth") && sentToken != null && sentToken == currentToken
 
 /** Optional server features (GET /api/server-info → {features:{ingest}}). A missing field (older server) means enabled. */
 object ServerFeatures {
@@ -51,31 +66,46 @@ class Api(private val session: Session) {
     val base get() = session.server
     fun authHeader() = session.token?.let { "Bearer $it" }
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
-        val b = Request.Builder().url(base + path)
-        authHeader()?.let { b.header("Authorization", it) }
-        when (method) {
-            "GET" -> b.get()
-            "DELETE" -> b.delete()
-            else -> b.method(method, (body ?: JSONObject()).toString().toRequestBody(json))
-        }
-        http.newCall(b.build()).execute().use { r ->
+    /** Runs an authorised request (token header added here) and returns the body; non-2xx → ApiException.
+     *  Every path that talks to the server with the session token goes through this, so a 401 is handled once. */
+    fun execute(path: String, client: OkHttpClient = http, server: String = base, build: Request.Builder.() -> Unit): String {
+        val sent = session.token
+        val b = Request.Builder().url(server + path)
+        sent?.let { b.header("Authorization", "Bearer $it") }
+        b.apply(build)
+        return client.newCall(b.build()).execute().use { r ->
             val text = r.body.string()
-            if (r.code == 401 && !path.startsWith("/api/auth")) { session.token = null; session.loggedIn.value = false }
-            if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(text).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "HTTP ${r.code}")
+            checkAuth(path, sent, r.code)
+            if (!r.isSuccessful) throw ApiException(r.code, errorText(text, r.code))
             text
+        }
+    }
+    /** Token as it is right now: callers that read a response themselves pass it back to checkAuth. */
+    fun token() = session.token
+    /** Same 401 rule for callers that read the response themselves (streams). */
+    fun checkAuth(path: String, sent: String?, code: Int) { if (endsSession(code, path, sent, session.token)) session.expire(sent) }
+
+    private suspend fun call(method: String, path: String, body: JSONObject? = null, server: String = base, client: OkHttpClient = http): String = withContext(Dispatchers.IO) {
+        execute(path, client, server) {
+            when (method) {
+                "GET" -> get()
+                "DELETE" -> delete()
+                else -> method(method, (body ?: JSONObject()).toString().toRequestBody(json))
+            }
         }
     }
     private suspend fun obj(path: String) = JSONObject(call("GET", path))
     private suspend fun arr(path: String) = JSONArray(call("GET", path))
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    /** The server is persisted only once it accepted the login: a typo must not replace a working address. */
     suspend fun login(server: String, username: String, password: String): User {
-        session.server = server
-        val r = JSONObject(call("POST", "/api/auth/login", JSONObject().put("username", username).put("password", password)))
-        session.token = r.getString("token")
+        val srv = server.trim().trimEnd('/')
+        val r = JSONObject(call("POST", "/api/auth/login", JSONObject().put("username", username).put("password", password), server = srv))
+        val token = r.getString("token")
         val u = r.getJSONObject("user").let { User(it.getInt("id"), it.getString("username"), it.optBoolean("isAdmin")) }
-        session.user = u; session.loggedIn.value = true
+        // user before token: anything keyed on the account (scrobble queue) must never see the new token with the old user
+        session.server = srv; session.user = u; session.token = token; session.loggedIn.value = true
         return u
     }
     private fun requireIngest() { if (!ServerFeatures.ingest) error(ServerFeatures.DISABLED) }
@@ -123,13 +153,7 @@ class Api(private val session: Session) {
     suspend fun uploadPlaylistCover(id: Int, bytes: ByteArray, mime: String): String = withContext(Dispatchers.IO) {
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("file", "cover", bytes.toRequestBody(mime.toMediaType())).build()
-        val b = Request.Builder().url("$base/api/playlists/$id/cover").post(body)
-        authHeader()?.let { b.header("Authorization", it) }
-        http.newCall(b.build()).execute().use { r ->
-            val text = r.body.string()
-            if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(text).optString("error") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "HTTP ${r.code}")
-            JSONObject(text).getString("coverHash")
-        }
+        JSONObject(execute("/api/playlists/$id/cover") { post(body) }).getString("coverHash")
     }
 
     suspend fun lyrics(id: Int) = obj("/api/tracks/$id/lyrics").toLyrics()
@@ -168,9 +192,14 @@ class Api(private val session: Session) {
     suspend fun invites(): List<JSONObject> = JSONArray(call("GET", "/api/invites")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
     suspend fun createInvite(name: String): JSONObject = JSONObject(call("POST", "/api/invites", JSONObject().put("name", name)))
     suspend fun resetInvite(id: Int): JSONObject = JSONObject(call("POST", "/api/invites/$id/reset"))
-    suspend fun changePassword(current: String, next: String) = call("POST", "/api/me/password", JSONObject().put("current", current).put("next", next))
+    /** The server revokes older tokens on a password change and answers with a fresh one; keep the old one if it
+     *  sends none (older servers). Swapping the token first means a 401 to an old-token request can't sign us out. */
+    suspend fun changePassword(current: String, next: String) {
+        val r = call("POST", "/api/me/password", JSONObject().put("current", current).put("next", next))
+        runCatching { JSONObject(r).optString("token") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { session.token = it }
+    }
     suspend fun wsTicket(): String = obj("/api/ws-ticket").getString("ticket")
-    suspend fun postEvents(events: JSONArray) = call("POST", "/api/play-events", JSONObject().put("events", events))
+    suspend fun postEvents(events: JSONArray, client: OkHttpClient? = null) = call("POST", "/api/play-events", JSONObject().put("events", events), client = client ?: http)
 
     fun streamUrl(id: Int, profile: String? = null) = "$base/api/tracks/$id/stream" + (profile?.let { "?profile=$it" } ?: "")
     fun coverUrl(hash: String?, size: Int = 512) = hash?.let { "$base/api/covers/$it/$size" }

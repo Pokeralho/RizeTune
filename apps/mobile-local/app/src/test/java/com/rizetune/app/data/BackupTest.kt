@@ -17,6 +17,13 @@ class BackupTest {
         validateBackup(JSONObject("""{"app":"radio-morioh-local-android"}"""))
     }
 
+    @Test fun songsFromTheInternetAndTheDownloadsIndexPass() {
+        validateBackup(JSONObject("""{"app":"rizetune-local-android","version":2,
+            "likes":[{"id":-5,"at":1,"o":{"key":"dz:1","title":"x"}}],
+            "playlists":[{"id":1,"name":"x","entries":[{"e":1,"t":12,"o":{"key":"sp:2"}}]}],
+            "downloads":{"12":{"key":"sp:2","title":"x","artist":"y"},"13":{"key":"dz:3","linked":true}}}"""))
+    }
+
     @Test fun anotherAppsFileIsRefused() {
         val e = assertThrows(IllegalArgumentException::class.java) { validateBackup(JSONObject("""{"app":"something-else","likes":[]}""")) }
         assertEquals("arquivo de backup inválido", e.message)
@@ -30,6 +37,12 @@ class BackupTest {
             """{"app":"rizetune-local","playlists":[{"id":1,"name":"x","entries":[{"e":1}]}]}""", // entry without track
             """{"app":"rizetune-local","plays":[{"t":"abc","at":1,"ms":1}]}""",                  // track id not a number
             """{"app":"rizetune-local","plays":[{"t":1,"at":1}]}""",                             // no played ms
+            """{"app":"rizetune-local","likes":[{"id":-5,"at":1,"o":"dz:1"}]}""",                // liked song from the internet not an object
+            """{"app":"rizetune-local","likes":[{"id":-5,"at":1,"o":{"title":"x"}}]}""",          // … or without its key
+            """{"app":"rizetune-local","playlists":[{"id":1,"name":"x","entries":[{"e":1,"t":-5,"o":[]}]}]}""",
+            """{"app":"rizetune-local","downloads":[]}""",                                       // downloads index not an object
+            """{"app":"rizetune-local","downloads":{"abc":{"key":"dz:1"}}}""",                   // not a MediaStore id
+            """{"app":"rizetune-local","downloads":{"12":"x"}}""",
         )
         for (c in cases) {
             val e = assertThrows(c, IllegalArgumentException::class.java) { validateBackup(JSONObject(c)) }

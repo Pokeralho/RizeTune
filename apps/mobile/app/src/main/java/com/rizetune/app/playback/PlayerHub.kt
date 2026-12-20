@@ -103,13 +103,15 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             override fun onIsPlayingChanged(isPlaying: Boolean) { accumulate(); publish() }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepEndOfTrack()
+                // another app took the audio / headphones unplugged: the Jam tick must not start the speaker again
+                if (!playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) jamHold = true
                 publish()
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
                     finishScrobble(true)
                     if (sleep.value.endOfTrack) sleepEndOfTrack()
-                    else if (ui.value.shuffle == Shuffle.SMART) current()?.let { startRadio(it) }
+                    else if (ui.value.shuffle == Shuffle.SMART && !inJam()) current()?.let { startRadio(it) } // in a Jam the server picks what's next
                 }
                 publish()
             }
@@ -157,9 +159,12 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     private fun applyDsp() {
         val s = dsp.state.value
-        exo.skipSilenceEnabled = s.skipSilence
-        exo.playbackParameters = PlaybackParameters(s.speed, s.pitch)
-        Spectrum.speed = s.speed
+        // a Jam follows the wall clock: any speed but 1 (or skipped silence) drifts and forces a seek every tick
+        val inJam = jam.value != null
+        exo.skipSilenceEnabled = s.skipSilence && !inJam
+        val speed = if (inJam) 1f else s.speed
+        exo.playbackParameters = PlaybackParameters(speed, s.pitch)
+        Spectrum.speed = speed
         // ReplayGain (attenuation only) + negative preamp via player volume
         val rg = if (s.replayGain) current()?.replayGainDb ?: 0.0 else 0.0
         val pre = if (s.enabled && s.preampDb < 0) s.preampDb.toDouble() else 0.0
@@ -170,9 +175,16 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     // ---------------------------------------------------------------- click-free transport (short volume fades instead of hard cuts)
     private var baseVolume = 1f
     private var fadeLevel = 1f
+    /** Lowered while a voice note plays over the music. */
+    private var duckLevel = 1f
+    /** Set by a Connect remote. */
+    private var userVolume = 1f
     private var fadeJob: kotlinx.coroutines.Job? = null
     private var pausing = false
-    private fun pushVolume() { exo.volume = (baseVolume * fadeLevel).coerceIn(0f, 1f) }
+    // every writer goes through here: setting exo.volume elsewhere was undone by the next fade (or restored a stale value)
+    private fun pushVolume() { exo.volume = mixVolume(baseVolume, fadeLevel, duckLevel, userVolume) }
+    fun duck(on: Boolean) { duckLevel = if (on) DUCK else 1f; pushVolume() }
+    fun setVolume(v: Float) { userVolume = v.coerceIn(0f, 1f); pushVolume() }
     private fun fadeTo(to: Float, ms: Long, then: (() -> Unit)? = null) {
         fadeJob?.cancel()
         val from = fadeLevel
@@ -251,22 +263,33 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         return out
     }
 
-    fun playContext(list: List<Track>, index: Int, source: String, radio: Boolean = false) {
+    /** Bumped whenever the queue is replaced: async work started for an older queue must not apply to a newer one.
+     *  (Edits reassign `tracks`, which an in-flight reorder checks by identity.) */
+    private var queueGen = 0
+    private var shuffleGen = 0
+    private var contextJob: Job? = null
+
+    /** order: how to arrange the list (default: the user's shuffle setting). Only the latest call applies. */
+    fun playContext(list: List<Track>, index: Int, source: String, radio: Boolean = false, order: Shuffle = ui.value.shuffle) {
         if (list.isEmpty()) return
         radioOn = radio
-        jamSend?.let { send -> send("jam.load", JSONObject().put("trackId", list[index.coerceAtLeast(0)].id).put("positionMs", 0)); return }
-        scope.launch {
-            val first = if (index >= 0) list[index] else if (ui.value.shuffle == Shuffle.OFF) list[0] else list.random()
-            val ordered = when (ui.value.shuffle) {
+        jamSend?.let { send -> send("jam.load", JSONObject().put("trackId", list[index.coerceIn(0, list.size - 1)].id).put("positionMs", 0)); return }
+        val gen = ++queueGen
+        contextJob?.cancel()
+        contextJob = scope.launch {
+            val first = if (index in list.indices) list[index] else if (order == Shuffle.OFF) list[0] else list.random()
+            val ordered = when (order) {
                 Shuffle.OFF -> list
                 Shuffle.REAL -> realShuffle(list, first)
-                Shuffle.SMART -> runCatching {
+                Shuffle.SMART -> if (list.size <= 2) realShuffle(list, first) else runCatching {
                     val byId = list.associateBy { it.id }
                     val o = api.smartShuffle(list.map { it.id }).mapNotNull { byId[it] }
                     listOf(first) + o.filter { it.id != first.id }
                 }.getOrElse { realShuffle(list, first) }
             }
-            val start = if (ui.value.shuffle == Shuffle.OFF) ordered.indexOf(first) else 0
+            if (gen != queueGen || jamSend != null) return@launch // a newer request (or a Jam) took over while smart shuffle was asked
+            ++queueGen
+            val start = if (order == Shuffle.OFF) ordered.indexOf(first) else 0
             tracks = ordered; original = list
             ui.update { it.copy(source = source, error = null) }
             exo.setMediaItems(ordered.map(::item), start, 0)
@@ -294,16 +317,26 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         ui.update { it.copy(shuffle = mode) }
         val cur = exo.currentMediaItemIndex
         if (jamSend != null || cur < 0 || exo.mediaItemCount <= cur + 1) return
+        val gen = queueGen; val sg = ++shuffleGen // a mode change must not cancel a playlist that is still loading
+        val snapshot = tracks
         scope.launch {
-            val upcoming = tracks.drop(cur + 1)
+            val upcoming = snapshot.drop(cur + 1)
             val reordered = when (mode) {
-                Shuffle.OFF -> { val cur0 = original.indexOf(tracks[cur]); original.drop(cur0 + 1).filter { it in upcoming } }
+                Shuffle.OFF -> { val cur0 = original.indexOf(snapshot[cur]); original.drop(cur0 + 1).filter { it in upcoming } }
                 Shuffle.REAL -> realShuffle(upcoming, null)
                 Shuffle.SMART -> runCatching { val byId = upcoming.associateBy { it.id }; api.smartShuffle(upcoming.map { it.id }).mapNotNull { byId[it] } }.getOrElse { realShuffle(upcoming, null) }
             }
-            exo.removeMediaItems(cur + 1, exo.mediaItemCount)
-            exo.addMediaItems(reordered.map(::item))
-            tracks = tracks.take(cur + 1) + reordered
+            // the queue was replaced/edited (or another mode picked) while the server answered: this order is stale
+            if (gen != queueGen || sg != shuffleGen || jamSend != null || tracks !== snapshot) return@launch
+            // songs may have advanced meanwhile: keep what's playing, reorder only what's still ahead
+            val now = exo.currentMediaItemIndex
+            if (now < cur || now >= exo.mediaItemCount) return@launch
+            val ahead = tracks.drop(now + 1).toSet()
+            val rest = reordered.filter { it in ahead }
+            exo.removeMediaItems(now + 1, exo.mediaItemCount)
+            exo.addMediaItems(rest.map(::item))
+            tracks = tracks.take(now + 1) + rest
+            ++queueGen
             publish()
         }
     }
@@ -328,7 +361,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             runCatching { api.radioSimilar(s.id, tracks.map { it.id } + s.id, 8) }.onSuccess { more ->
                 val have = tracks.map { it.id }.toSet()
                 val fresh = more.filter { it.id !in have }
-                if (radioOn && fresh.isNotEmpty()) {
+                if (radioOn && fresh.isNotEmpty() && s.id in have && !inJam()) { // still the radio it was asked for
                     if (exo.mediaItemCount == 0) { radioLoading = false; return@launch }
                     exo.addMediaItems(fresh.map(::item))
                     tracks = tracks + fresh; original = original + fresh
@@ -339,20 +372,23 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         }
     }
 
+    /** Never in a Jam: playContext would broadcast jam.load and replace everyone's song. */
     fun startRadio(seed: Track) = scope.launch {
+        if (inJam()) return@launch
+        val gen = queueGen
         runCatching { api.radio(seed.id) }.onSuccess { list ->
-            if (list.isEmpty()) return@onSuccess
-            val prev = ui.value.shuffle
-            ui.update { it.copy(shuffle = Shuffle.OFF) }
-            playContext(list, 0, "RÁDIO • ${seed.title}".uppercase())
-            delay(50); ui.update { it.copy(shuffle = prev) }
+            // the user picked something else while the radio loaded
+            if (list.isEmpty() || inJam() || gen != queueGen) return@onSuccess
+            playContext(list, 0, "RÁDIO • ${seed.title}".uppercase(), order = Shuffle.OFF)
         }
     }
 
     // ---------------------------------------------------------------- transport (Jam-aware)
     private fun jam(action: String, data: JSONObject = JSONObject()): Boolean { val s = jamSend ?: return false; s(action, data); return true }
+    private fun inJam() = jamSend != null || jam.value != null
     fun toggle() {
         val playing = wantsPlay() // buffering counts as playing: the button can always pause
+        if (!playing) jamHold = false
         if (jam(if (playing) "jam.pause" else "jam.play")) return
         if (playing) {
             pausing = true; publishPausing(true)
@@ -369,8 +405,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     fun play() { if (!wantsPlay()) toggle() }
     fun pause() { if (wantsPlay()) toggle() }
     /** Notification swiped away: stop and drop the queue so nothing is left "now playing". */
-    fun close() { radioOn = false; setSleep(0); pause(); exo.stop(); exo.clearMediaItems(); tracks = emptyList(); publish() }
-    fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART) startRadio(it) } }
+    fun close() { radioOn = false; ++queueGen; contextJob?.cancel(); setSleep(0); pause(); exo.stop(); exo.clearMediaItems(); tracks = emptyList(); publish() }
+    fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART && !inJam()) startRadio(it) } }
     fun prev() { if (jam("jam.prev")) return; dipAround { if (exo.currentPosition > 3000 || !exo.hasPreviousMediaItem()) exo.seekTo(0) else exo.seekToPreviousMediaItem() } }
     fun seekTo(ms: Long) { if (jam("jam.seek", JSONObject().put("positionMs", ms))) return; dipAround { exo.seekTo(ms) }; onStateChanged?.invoke() }
     fun jumpTo(i: Int) { if (i in 0 until exo.mediaItemCount) { dipAround { exo.seekTo(i, 0); exo.play() }; if (!exo.isPlaying) exo.play() } }
@@ -378,6 +414,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** Load a list without touching shuffle state (Connect handoff / Jam). */
     fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: String) {
         radioOn = false
+        ++queueGen; contextJob?.cancel()
         tracks = list; original = list
         ui.update { it.copy(source = source) }
         exo.setMediaItems(list.map(::item), index, positionMs)
@@ -416,19 +453,33 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             .apply { if (j != null) put("jamId", j.code) })
     }
 
+    /** Music overlays (chat video) pause the player without telling the Jam; the tick must leave it paused. */
+    fun holdForOverlay() { jamHold = true; exo.pause() }
+    fun releaseOverlay() { jamHold = false; if (jam.value == null) exo.play() } // in a Jam the tick resumes it in sync
+
     // ---------------------------------------------------------------- Jam sync: <40 ms ignore · 40–180 ms ±2% speed · >180 ms seek
     private var loadingJamTrack: Int? = null
+    private var jamLoad: Job? = null
+    /** Paused here for a local reason (audio focus lost, headphones out, overlay): only the user's play resumes. */
+    private var jamHold = false
     fun applyJam(state: JamState?, resolve: suspend (Int) -> Track) {
+        val joining = jam.value == null && state != null
         jam.value = state
-        if (state == null) { exo.playbackParameters = PlaybackParameters(dsp.state.value.speed, dsp.state.value.pitch); return }
+        if (state == null) { jamLoad?.cancel(); jamLoad = null; loadingJamTrack = null; jamHold = false; applyDsp(); return }
+        if (joining) { jamHold = false; applyDsp() }
         val tid = state.trackId ?: return
-        if (current()?.id != tid && loadingJamTrack != tid) {
-            loadingJamTrack = tid
-            scope.launch {
-                runCatching { resolve(tid) }.onSuccess { t -> loadExternal(listOf(t), 0, expected(state).coerceAtLeast(0), state.playing, "JAM • ${state.code}") }
-                loadingJamTrack = null
-            }
-        } else jamTick(hard = true)
+        if (current()?.id == tid) { jamLoad?.cancel(); loadingJamTrack = null; jamTick(hard = true); return }
+        if (loadingJamTrack == tid) return
+        // two quick states with different songs: only the latest may load (an older resolve finishing last used to win)
+        jamLoad?.cancel()
+        loadingJamTrack = tid
+        jamLoad = scope.launch {
+            val t = runCatching { resolve(tid) }.getOrNull()
+            if (!isActive || loadingJamTrack != tid) return@launch
+            loadingJamTrack = null
+            val now = jam.value?.takeIf { it.trackId == tid } ?: return@launch
+            if (t != null) loadExternal(listOf(t), 0, expected(now).coerceAtLeast(0), now.playing && !jamHold, "JAM • ${now.code}")
+        }
     }
     private fun expected(j: JamState) = if (j.playing) j.positionMs + (serverNow() - j.anchor) else j.positionMs
     private fun jamTick(hard: Boolean = false) {
@@ -437,16 +488,28 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val exp = expected(j)
         if (!j.playing) { if (exo.playWhenReady) exo.pause(); if (abs(exo.currentPosition - exp) > 250) exo.seekTo(exp); drift.value = 0; return }
         if (exp < 0) { exo.pause(); return }
-        if (!exo.playWhenReady) { exo.seekTo(exp); exo.play() }
+        if (!exo.playWhenReady) { if (jamHold) { drift.value = 0; return }; exo.seekTo(exp); exo.play() }
         val diff = exo.currentPosition - exp
         drift.value = diff
-        val base = PlaybackParameters(1f, 1f)
-        exo.playbackParameters = when {
-            hard || abs(diff) > 180 -> { exo.seekTo(exp); base }
-            abs(diff) > 40 -> PlaybackParameters(if (diff > 0) 0.98f else 1.02f, 1f)
-            else -> base
-        }
+        val rate = jamSpeed(diff, hard)
+        if (rate == null) exo.seekTo(exp)
+        // keep the user's pitch; only the speed is the Jam's (see applyDsp)
+        val p = PlaybackParameters(rate ?: 1f, dsp.state.value.pitch)
+        if (exo.playbackParameters != p) exo.playbackParameters = p
     }
 
     fun release() { sleepJob?.cancel(); dsp.release(); exo.release() }
+}
+
+/** Ducking factor while a voice note plays. */
+private const val DUCK = 0.15f
+
+internal fun mixVolume(base: Float, fade: Float, duck: Float, user: Float) = (base * fade * duck * user).coerceIn(0f, 1f)
+
+/** Jam drift correction for `diff` = local - expected position: null = seek (hard sync or > 180 ms),
+ *  else the playback speed (2 % nudge between 40 and 180 ms, 1 inside the 40 ms dead zone). */
+internal fun jamSpeed(diffMs: Long, hard: Boolean): Float? = when {
+    hard || abs(diffMs) > 180 -> null
+    abs(diffMs) > 40 -> if (diffMs > 0) 0.98f else 1.02f
+    else -> 1f
 }

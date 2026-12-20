@@ -411,7 +411,7 @@ fun LibraryScreen(initial: String) {
                     if (list.isEmpty()) item { EmptyState("Você ainda não enviou músicas.") }
                     itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, "MINHAS MÚSICAS") }) }
                 } } }
-            "liked", "tracks" -> { val r by load(tab) { if (tab == "liked") app.api.likes() else app.api.tracks() }
+            "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
                     item { Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

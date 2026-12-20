@@ -1,5 +1,12 @@
 package com.rizetune.app.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.mutableStateMapOf
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -63,6 +70,12 @@ object ProfileStore {
         prefs(ctx).getString("accent", null)?.let { Rize.applyAccent(it) }
     }
 
+    /** Sign-out: drop the previous account's profile and cached look. */
+    fun reset(ctx: Context) {
+        profile.value = null
+        prefs(ctx).edit().clear().apply()
+    }
+
     suspend fun load() {
         val app = App.instance
         runCatching { withContext(Dispatchers.IO) { JSONObject(get("/api/me/profile")) } }.onSuccess { j ->
@@ -90,11 +103,7 @@ object ProfileStore {
     fun avatarUrl(hash: String?) = hash?.let { "${App.instance.api.base}/api/avatars/$it" }
 
     private fun get(path: String): String = send("GET", path, null)
-    private fun send(method: String, path: String, body: okhttp3.RequestBody?): String {
-        val api = App.instance.api
-        val req = Request.Builder().url(api.base + path).method(method, body).apply { api.authHeader()?.let { header("Authorization", it) } }.build()
-        return api.http.newCall(req).execute().use { r -> val s = r.body.string(); if (!r.isSuccessful) error(runCatching { JSONObject(s).optString("error") }.getOrNull() ?: "HTTP ${r.code}"); s }
-    }
+    private fun send(method: String, path: String, body: okhttp3.RequestBody?): String = App.instance.api.execute(path) { method(method, body) }
 }
 
 
@@ -129,14 +138,25 @@ fun CustomizeCard() {
             }
         }
         AccentButton("Salvar nome") { scope.launch { runCatching { ProfileStore.save(displayName = name.trim()) }.onSuccess { app.store.toast.tryEmit("Salvo") } } }
-        Text("LADO", style = Type.tech.copy(color = Rize.TextMuted))
-        Text("Ghoul: página de tinta. Humano: papel. O player e o visualizer usam sempre a máscara (tinta).", style = Type.sub)
-        // the iris grows from the chip that was tapped
-        var ghoulAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-        var humanAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.onGloballyPositioned { ghoulAt = it.boundsInRoot().center }) { MChip("喰 Ghoul", !Rize.human) { SideFlip.to(false, ghoulAt) } }
-            Box(Modifier.onGloballyPositioned { humanAt = it.boundsInRoot().center }) { MChip("人 Humano", Rize.human) { SideFlip.to(true, humanAt) } }
+        Text("TEMA", style = Type.tech.copy(color = Rize.TextMuted))
+        Text("O player e o visualizer ficam sempre escuros.", style = Type.sub)
+        // the iris grows from the option that was tapped
+        val at = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Offset>() }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, n) in listOf("ghoul" to "Ghoul · escuro", "human" to "Humano · claro", "ccg" to "CCG · azul"))
+                Box(Modifier.onGloballyPositioned { at[k] = it.boundsInRoot().center }) { MChip(n, Rize.side == k) { SideFlip.to(k, at[k] ?: androidx.compose.ui.geometry.Offset.Zero) } }
+        }
+        Text("COR DE DESTAQUE", style = Type.tech.copy(color = Rize.TextMuted))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, n) in listOf("" to "Do tema", "crimson" to "Carmesim", "steel" to "Aço", "amber" to "Âmbar", "violet" to "Violeta", "green" to "Verde")) {
+                val sw = com.rizetune.app.ui.theme.ACCENTS[k]?.let { if (Rize.isHuman) it.second.first else it.first.first }
+                Row(Modifier.background(if (Rize.accent == k) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (Rize.accent == k) Rize.Kakugan else Rize.Border)
+                    .clickable { Rize.pickAccent(k) }.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Rize.accent == k }
+                    .padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(12.dp).background(sw ?: Rize.Kakugan))
+                    Text(n, style = Type.tech.copy(color = if (Rize.accent == k) Rize.Text else Rize.TextSecondary))
+                }
+            }
         }
     }
 }

@@ -158,7 +158,7 @@ fun BlendScreen(id: Int) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 AccentButton("Tocar a mistura", Modifier.weight(1f)) { if (mix.isNotEmpty()) { haptic(Haptic.Light); app.hub.playContext(mix, 0, "BLEND • ${other?.displayName}".uppercase()) } }
                 GhostButton("Salvar") {
-                    scope.launch { runCatching { app.api.saveBlend(id) }.onSuccess { j -> haptic(Haptic.Success); app.refresh(); app.store.toast.tryEmit("Salvo: ${j.optString("name")}"); nav.go(Route.Playlist(j.getInt("playlistId"))) }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+                    scope.launch { runCatching { app.api.saveBlend(id) }.onSuccess { j -> haptic(Haptic.Success); app.refresh(); app.store.toast.tryEmit("Salvo: ${j.optString("name")}"); j.optInt("playlistId").takeIf { it > 0 }?.let { nav.go(Route.Playlist(it)) } }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
                 }
             }
         }

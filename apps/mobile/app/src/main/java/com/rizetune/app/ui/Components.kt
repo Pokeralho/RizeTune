@@ -101,7 +101,7 @@ fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)?
 fun AccentButton(text: String, modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") magenta: Boolean = false, onClick: () -> Unit) {
     val haptic = rememberHaptic()
     var pressed by remember { mutableStateOf(false) }
-    Box(modifier.graphicsLayer { if (pressed) { translationX = 1.dp.toPx(); translationY = 1.dp.toPx() } }.clip(Notch).background(Rize.Kakugan)
+    Box(modifier.graphicsLayer { if (pressed) { translationX = 1.dp.toPx(); translationY = 1.dp.toPx() } }.clip(Notch).background(Rize.KakuganBtn)
         .heightIn(min = 42.dp)
         .pointerInput(onClick) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); onClick() }) }
         .padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {

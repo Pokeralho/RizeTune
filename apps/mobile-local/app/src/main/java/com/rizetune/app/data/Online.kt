@@ -45,7 +45,6 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.abs
 
 /** A YouTube result (rare songs, covers, live versions). */
 data class YtItem(val url: String, val title: String, val channel: String, val durationMs: Long, val thumb: String?)
@@ -102,7 +101,10 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
 
     init {
         NewPipe.init(NpDownloader(ytHttp), Localization("pt", "BR"), ContentCountry("BR"))
-        done.value = readIndex().let { j -> j.keys().asSequence().mapNotNull { id -> j.optJSONObject(id)?.optString("key")?.takeIf { it.isNotEmpty() }?.let { it to id.toInt() } }.toMap() }
+        done.value = catching { indexKeys(readIndex()) }.getOrDefault(emptyMap())
+        // half-made downloads from a process that was killed mid-transfer (only files older than this start: a new download may already be running)
+        val started = System.currentTimeMillis()
+        scope.launch { ctx.cacheDir.listFiles { f -> f.name.startsWith("dl-") && f.lastModified() < started }?.forEach { it.delete() } }
     }
 
     // ---------------------------------------------------------------- search
@@ -255,7 +257,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
 
     /** A queue entry for a song from the internet: nothing is resolved until the player needs it. */
     fun streamTrack(w: Want): Track =
-        Track(id = -(abs(w.key.hashCode()) % 1_000_000_000 + 1), title = w.title, trackNo = null, durationMs = w.durationMs,
+        Track(id = streamTrackId(w.key), title = w.title, trackNo = null, durationMs = w.durationMs,
             artist = ArtistRef(0, w.artist), album = AlbumRef(0, w.album ?: "Online", null, null),
             audio = AudioInfo("Online", null, false, null, null, null, 0),
             replayGainDb = null, bpm = null, energy = null, genre = null, hasWaveform = false, lyrics = null, sha256 = null,
@@ -271,7 +273,11 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         scope.launch {
             try {
                 val have = catching { inLibrary?.invoke(w.artist, w.title) }.getOrNull()
-                if (have != null) { done.update { it + (w.key to have) }; events.tryEmit("“${w.title}” já está no celular"); return@launch }
+                if (have != null) {
+                    // kept in the index too: after a restart the song still shows as on the phone (its own tags stay)
+                    catching { synchronized(this@Online) { writeIndex(linkKey(readIndex(), have, w.key, w.artist, w.title)) } }
+                    done.update { it + (w.key to have) }; events.tryEmit("“${w.title}” já está no celular"); return@launch
+                }
                 val id = save(w)
                 done.update { it + (w.key to id) }; events.tryEmit("“${w.title}” salva no celular"); onLibraryChanged?.invoke()
             } catch (e: CancellationException) { throw e
@@ -286,7 +292,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         val name = safeFileName(w.artist, w.title, ext)
         val coverFile = w.cover?.let { c -> catching { File(coverDir, "${w.key.hashCode()}.jpg").also { f -> http.newCall(okhttp3.Request.Builder().url(c).build()).execute().use { res -> if (!res.isSuccessful) throw IOException("HTTP ${res.code}"); f.outputStream().use { res.body.byteStream().copyTo(it) } } } }.getOrNull() }
         // into the app cache first: a failed transfer never leaves half a song in Music/
-        val tmp = File(ctx.cacheDir, "dl-${abs(w.key.hashCode())}.$ext")
+        val tmp = File(ctx.cacheDir, "dl-${w.key.hashCode() and 0x7fffffff}.$ext")
         try {
             val total = r.contentLength ?: catching { dlHttp.newCall(okhttp3.Request.Builder().url(r.url).head().headers(headersFor(r.url)).build()).execute().use { it.header("Content-Length")?.toLong() } }.getOrNull() ?: -1L
             tmp.outputStream().buffered(256 * 1024).use { out ->
@@ -383,8 +389,19 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         }
     }
 
-    /** Metadata for files this app downloaded (MediaStore id → JSON). */
-    fun overrides(): Map<Int, JSONObject> = synchronized(this) { readIndex().let { j -> j.keys().asSequence().associate { it.toInt() to j.getJSONObject(it) } } }
+    /** Metadata for files this app downloaded or linked (MediaStore id → JSON; "linked" entries carry no tags to apply). */
+    fun overrides(): Map<Int, JSONObject> = synchronized(this) {
+        readIndex().let { j -> j.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { id -> j.optJSONObject(k)?.let { id to it } } }.toMap() }
+    }
+
+    /** The whole index, for the backup. */
+    fun exportIndex(): JSONObject = synchronized(this) { readIndex() }
+    /** Entries from a backup (already checked against the files on this phone); entries already here win. */
+    fun mergeIndex(entries: Map<Int, JSONObject>) {
+        if (entries.isEmpty()) return
+        val j = synchronized(this) { readIndex().also { j -> entries.forEach { (id, o) -> if (!j.has(id.toString())) j.put(id.toString(), o) }; writeIndex(j) } }
+        done.value = indexKeys(j)
+    }
     fun forget(id: Int) = forget(listOf(id))
     /** Drop index entries whose files are gone (deleted in a file manager, another app…). */
     fun forget(ids: Collection<Int>) {
@@ -394,8 +411,9 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         done.update { m -> m.filterValues { it !in gone } }
     }
 
-    private fun readIndex() = runCatching { JSONObject(index.readText()) }.getOrDefault(JSONObject())
-    private fun writeIndex(j: JSONObject) { val tmp = File(index.path + ".tmp"); tmp.writeText(j.toString()); tmp.renameTo(index) }
+    /** Throws on an I/O error (a write then never replaces the index with an empty one); a corrupt file is kept aside. */
+    private fun readIndex() = readObjectFile(index)
+    private fun writeIndex(j: JSONObject) = writeAtomic(index, j.toString())
 
     companion object {
         const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"

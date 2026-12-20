@@ -77,7 +77,8 @@ object Links {
         val first = spotifyEmbed(http, kind, id)
         if (kind != "playlist" || first.items.size < 100) return first
         // the public embed stops at 100: read the whole playlist page in an off-screen WebView
-        val r = runCatching { withContext(Dispatchers.Main) { SpotifyReader.read(ctx, "https://open.spotify.com/playlist/$id", onProgress) } }
+        // a cancelled import stops here (catching lets cancellation through); any other failure keeps the first 100
+        val r = catching { withContext(Dispatchers.Main) { SpotifyReader.read(ctx, "https://open.spotify.com/playlist/$id", onProgress) } }
             .onFailure { android.util.Log.w("RizeTune", "Spotify: leitura completa falhou, ficam as 100 primeiras", it) }.getOrNull()
             ?: return LinkList(first.source, first.title, first.cover, first.items, cut = true)
         if (r.items.length() <= first.items.size) return LinkList(first.source, first.title, first.cover, first.items, cut = true)

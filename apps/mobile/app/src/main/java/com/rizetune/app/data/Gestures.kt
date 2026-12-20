@@ -132,6 +132,12 @@ object Gestures {
         App.instance.getSharedPreferences("gestures", 0).edit().putString("prefs", prefs.toString()).apply()
     }
 
+    /** Sign-out: bindings point at the previous account's people. */
+    fun reset() {
+        bindings.value = emptyMap(); custom.value = emptyMap()
+        App.instance.getSharedPreferences("gestures", 0).edit().clear().apply()
+    }
+
     fun loadCached() = runCatching { App.instance.getSharedPreferences("gestures", 0).getString("prefs", null)?.let { loadFrom(JSONObject(it)) } }
 
     suspend fun bind(key: String, userId: Int?, drawn: List<Offset>? = null) {

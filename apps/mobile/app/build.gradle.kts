@@ -72,6 +72,9 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:core:1.6.1")          // animated WebP/GIF stickers
+    // JVM unit tests (pure logic only: session expiry, scrobble queue, Jam sync, sanitising)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // the real org.json: Android's is a stub on the JVM
     implementation("androidx.media3:media3-ui:1.11.1")         // chat video player
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

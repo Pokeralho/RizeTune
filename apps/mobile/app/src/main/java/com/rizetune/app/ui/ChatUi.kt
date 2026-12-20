@@ -412,7 +412,7 @@ private fun PlaylistCard(m: ChatMessage) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GhostButton("Abrir", color = Rize.Text) { nav.go(Route.Playlist(p.id)) }
-            if (!m.mine) GhostButton("Salvar cópia", color = Rize.Kakugan) { scope.launch { runCatching { Chat.copyPlaylist(p.id) }.onSuccess { id -> app.store.toast.tryEmit("Playlist salva na sua biblioteca"); nav.go(Route.Playlist(id)) } } }
+            if (!m.mine) GhostButton("Salvar cópia", color = Rize.Kakugan) { scope.launch { runCatching { Chat.copyPlaylist(p.id) }.onSuccess { id -> app.store.toast.tryEmit("Playlist salva na sua biblioteca"); nav.go(Route.Playlist(id)) }.onFailure { app.store.toast.tryEmit(it.message ?: "Não consegui salvar a playlist") } } }
         }
     }
 }
@@ -424,7 +424,6 @@ object VoicePlayer {
     val playing = mutableStateOf(false)
     val progress = mutableFloatStateOf(0f)
     private var player: ExoPlayer? = null
-    private var musicVol = 1f
     private fun get(): ExoPlayer = player ?: ExoPlayer.Builder(App.instance).build().also { p ->
         player = p
         p.addListener(object : Player.Listener {
@@ -433,8 +432,9 @@ object VoicePlayer {
         })
         App.instance.scope.launch { while (true) { delay(100); if (p.isPlaying) progress.floatValue = (p.currentPosition.toFloat() / p.duration.coerceAtLeast(1)).coerceIn(0f, 1f) } }
     }
-    private fun duck() { val m = App.instance.hub.exo; if (m.volume > 0.2f) { musicVol = m.volume; m.volume = 0.15f } }
-    private fun unduck() { App.instance.hub.exo.volume = musicVol }
+    // through PlayerHub's own volume mix: writing exo.volume here was undone by fades and restored a stale level
+    private fun duck() = App.instance.hub.duck(true)
+    private fun unduck() = App.instance.hub.duck(false)
     fun toggle(id: Long, url: String) {
         val p = get()
         if (current.value == id) { if (p.isPlaying) p.pause() else p.play(); return }
@@ -498,18 +498,25 @@ private fun VoiceButton(convId: Int) {
                         setAudioEncodingBitRate(96_000); setAudioSamplingRate(44_100); setOutputFile(file.absolutePath)
                     }
                     val ok = runCatching { rec.prepare(); rec.start() }.isSuccess
-                    if (!ok) { rec.release(); return@awaitEachGesture }
+                    if (!ok) { rec.release(); file.delete(); return@awaitEachGesture }
                     haptic(Haptic.Detent); recording = true; cancelling = false; startedAt = System.currentTimeMillis()
-                    var dx = 0f
-                    while (true) {
-                        val ev = awaitPointerEvent(); val ch = ev.changes.first()
-                        dx += ch.positionChange().x; cancelling = dx < -140f
-                        if (!ch.pressed) break
+                    // the gesture is cancelled if the screen goes away mid-recording: the mic must still be released
+                    var released = false
+                    try {
+                        var dx = 0f
+                        while (true) {
+                            val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                            dx += ch.positionChange().x; cancelling = dx < -140f
+                            if (!ch.pressed) break
+                        }
+                        val dur = System.currentTimeMillis() - startedAt
+                        val stopped = runCatching { rec.stop() }.isSuccess // fails when nothing was captured
+                        rec.release(); released = true; recording = false
+                        if (cancelling || dur < 700 || !stopped) { file.delete(); if (dur < 700 && !cancelling) app.store.toast.tryEmit("Segure o microfone para gravar") }
+                        else { haptic(Haptic.Success); Chat.sendMedia(ctx, convId, Uri.fromFile(file), "audio", false, dur) }
+                    } finally {
+                        if (!released) { runCatching { rec.stop() }; rec.release(); file.delete(); recording = false }
                     }
-                    val dur = System.currentTimeMillis() - startedAt
-                    runCatching { rec.stop() }; rec.release(); recording = false
-                    if (cancelling || dur < 700) { file.delete(); if (dur < 700 && !cancelling) app.store.toast.tryEmit("Segure o microfone para gravar") }
-                    else { haptic(Haptic.Success); Chat.sendMedia(ctx, convId, Uri.fromFile(file), "audio", false, dur) }
                 }
             }, contentAlignment = Alignment.Center) {
             Icon(Ico.Mic, "Segure para gravar", tint = if (recording) Bone else Rize.OnAccent, modifier = Modifier.size(22.dp))
@@ -679,8 +686,8 @@ private fun VideoPlayer(url: String, autoplay: Boolean) {
     val player = remember { ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(url)); prepare(); playWhenReady = autoplay } }
     DisposableEffect(Unit) {
         val wasPlaying = hub.exo.isPlaying
-        if (autoplay && wasPlaying) hub.exo.pause()
-        onDispose { player.release(); if (autoplay && wasPlaying) hub.exo.play() }
+        if (autoplay && wasPlaying) hub.holdForOverlay() // a bare pause was undone by the Jam sync tick
+        onDispose { player.release(); if (autoplay && wasPlaying) hub.releaseOverlay() }
     }
     AndroidView({ PlayerView(it).apply { this.player = player; useController = true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } }, Modifier.fillMaxSize())
 }

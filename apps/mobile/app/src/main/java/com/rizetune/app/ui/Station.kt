@@ -1,5 +1,6 @@
 package com.rizetune.app.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,6 +46,7 @@ import org.json.JSONObject
 fun StationScreen() {
     val app = App.instance
     val ui by app.hub.ui.collectAsState()
+    val nav = LocalNav.current
     var period by remember { mutableStateOf("month") }
     val rewind by load(period) { app.api.rewind(period) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -75,7 +77,17 @@ fun StationScreen() {
                 itemsIndexed(r.topTracks.take(5)) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(r.topTracks, i, "RIZE RECAP") }) }
                 if (r.discovered.isNotEmpty()) item {
                     SectionHeader("Descobertas")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(r.discovered) { MChip(it, false) {} } }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(r.discovered) { name ->
+                        val scope = rememberCoroutineScope()
+                        MChip(name, false) {
+                            // the recap only carries the name: find the artist and open it
+                            scope.launch {
+                                val a = runCatching { app.api.search(name).artists }.getOrNull().orEmpty()
+                                val hit = a.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: a.firstOrNull()
+                                if (hit != null) nav.go(Route.Artist(hit.id)) else app.store.toast.tryEmit("Artista não encontrado")
+                            }
+                        }
+                    } }
                 }
             }
         }
@@ -309,7 +321,7 @@ fun SettingsScreen() {
                 LedgerLine("Usuário", app.session.user?.username ?: "—")
                 LedgerLine("Servidor", app.session.server.removePrefix("https://").removePrefix("http://"))
                 LedgerLine("Dispositivo", app.session.deviceName)
-                GhostButton("Sair", color = Rize.Error) { app.hub.pause(); app.api.logout() }
+                GhostButton("Sair", color = Rize.Error) { app.signOut() }
             }
         }
     }

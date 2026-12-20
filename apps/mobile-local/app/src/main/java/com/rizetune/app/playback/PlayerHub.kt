@@ -25,6 +25,8 @@ import com.rizetune.app.data.Api
 import com.rizetune.app.data.Online
 import com.rizetune.app.data.StreamResolveException
 import com.rizetune.app.data.catching
+import com.rizetune.app.data.keepAll
+import com.rizetune.app.data.reorderById
 import com.rizetune.app.data.friendlyError
 import com.rizetune.app.data.Track
 import com.rizetune.app.offline.Offline
@@ -202,13 +204,22 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private fun recover(error: PlaybackException) {
         val i = failedIndex(error)
         val t = tracks.getOrNull(i)
+        val cur = exo.currentMediaItemIndex
         if (jamSend == null && t != null && httpRefused(error) && refreshed.add(t.id)) {
             t.localUri?.let { api.online.invalidate(Uri.parse(it)) }
-            val pos = if (i == exo.currentMediaItemIndex) exo.currentPosition else 0L
-            exo.seekTo(i, pos); exo.prepare()
+            // an upcoming song failed while preloading: prepare again where the current one is, never cut it
+            if (i == cur) exo.seekTo(i, exo.currentPosition)
+            exo.prepare()
             return
         }
         val msg = messageFor(error)
+        if (jamSend == null && t != null && i > cur && cur >= 0) {
+            // the song after this one can't play: take it out of the queue and let the current one go on
+            toasts.tryEmit("$msg: ${t.title}")
+            exo.removeMediaItem(i); tracks = tracks.toMutableList().apply { removeAt(i) }; dropOriginal(t); queueGen++
+            exo.prepare()
+            publish(); return
+        }
         ui.update { it.copy(error = msg) }
         toasts.tryEmit(if (t != null && exo.mediaItemCount > 1) "$msg: ${t.title}" else msg)
         failStreak++
@@ -338,22 +349,39 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         return out
     }
 
-    fun playContext(list: List<Track>, index: Int, source: String) {
+    /** Bumped whenever the queue is replaced or edited: a reorder computed for an older queue is thrown away. */
+    private var queueGen = 0
+    private var reorderJob: Job? = null
+
+    private fun persistShuffle(mode: Shuffle) {
+        ctx.getSharedPreferences("settings", 0).edit().putString("shuffle", mode.name).apply()
+        ui.update { it.copy(shuffle = mode) }
+    }
+
+    /** [shuffle]: switch the mode for this list (the "Aleatório" / "Smart" buttons) without reordering the old queue first. */
+    fun playContext(list: List<Track>, index: Int, source: String, shuffle: Shuffle? = null) {
+        shuffle?.let(::persistShuffle)
+        load(list, index, source, ui.value.shuffle)
+    }
+
+    private fun load(list: List<Track>, index: Int, source: String, mode: Shuffle) {
         if (list.isEmpty()) return
         radioGen++; radioOn = false; failStreak = 0   // anything the user picks ends the search radio / online list
         jamSend?.let { send -> send("jam.load", JSONObject().put("trackId", list[index.coerceAtLeast(0)].id).put("positionMs", 0)); return }
+        reorderJob?.cancel()
+        val gen = ++queueGen
         scope.launch {
-            val first = if (index >= 0) list[index] else if (ui.value.shuffle == Shuffle.OFF) list[0] else list.random()
-            val ordered = when (ui.value.shuffle) {
+            val first = if (index >= 0) list[index] else if (mode == Shuffle.OFF) list[0] else list.random()
+            val ordered = when (mode) {
                 Shuffle.OFF -> list
                 Shuffle.REAL -> realShuffle(list, first)
-                Shuffle.SMART -> runCatching {
-                    val byId = list.associateBy { it.id }
-                    val o = api.smartShuffle(list.map { it.id }).mapNotNull { byId[it] }
-                    listOf(first) + o.filter { it.id != first.id }
+                Shuffle.SMART -> catching {
+                    val o = reorderById(list, api.smartShuffle(list.map { it.id })) { it.id }
+                    listOf(first) + o.filter { it !== first }
                 }.getOrElse { realShuffle(list, first) }
             }
-            val start = if (ui.value.shuffle == Shuffle.OFF) ordered.indexOf(first) else 0
+            if (gen != queueGen) return@launch   // another list was picked while this one was being ordered
+            val start = if (mode == Shuffle.OFF) ordered.indexOf(first) else 0
             tracks = ordered; original = list
             ui.update { it.copy(source = source, error = null) }
             exo.setMediaItems(ordered.map(::item), start, 0)
@@ -411,7 +439,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val fresh = list.filter { it.id !in have }
         if (fresh.isEmpty()) return false
         exo.addMediaItems(fresh.map(::item))
-        tracks = tracks + fresh; original = original + fresh
+        tracks = tracks + fresh; original = original + fresh; queueGen++
         publish(); return true
     }
 
@@ -429,27 +457,44 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         if (exo.mediaItemCount == 0) return playContext(list, 0, "FILA")
         val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
         exo.addMediaItems(at, list.map(::item))
+        // the context order gets them too (right after the current song for "next"), so turning shuffle off keeps them
+        val curT = tracks.getOrNull(exo.currentMediaItemIndex)
+        val o = curT?.let { c -> original.indexOfFirst { it === c }.takeIf { it >= 0 } ?: original.indexOf(c) } ?: -1
+        original = original.toMutableList().apply { if (next && o >= 0) addAll(o + 1, list) else addAll(list) }
         tracks = tracks.toMutableList().apply { addAll(at.coerceAtMost(size), list) }
+        queueGen++
         publish()
     }
 
     fun removeAt(i: Int) {
         if (i <= exo.currentMediaItemIndex || i >= exo.mediaItemCount) return
-        exo.removeMediaItem(i); tracks = tracks.toMutableList().apply { removeAt(i) }; publish()
+        val t = tracks.getOrNull(i)
+        exo.removeMediaItem(i); tracks = tracks.toMutableList().apply { removeAt(i) }
+        t?.let(::dropOriginal); queueGen++
+        publish()
+    }
+
+    /** A song taken out of the queue leaves the context order too (else turning shuffle off brings it back). */
+    private fun dropOriginal(t: Track) {
+        val k = original.indexOfFirst { it === t }.takeIf { it >= 0 } ?: original.indexOf(t)
+        if (k >= 0) original = original.toMutableList().apply { removeAt(k) }
     }
 
     fun setShuffle(mode: Shuffle) {
-        ctx.getSharedPreferences("settings", 0).edit().putString("shuffle", mode.name).apply()
-        ui.update { it.copy(shuffle = mode) }
+        persistShuffle(mode)
         val cur = exo.currentMediaItemIndex
         if (jamSend != null || cur < 0 || exo.mediaItemCount <= cur + 1) return
-        scope.launch {
+        reorderJob?.cancel()
+        val gen = ++queueGen
+        reorderJob = scope.launch {
             val upcoming = tracks.drop(cur + 1)
             val reordered = when (mode) {
-                Shuffle.OFF -> { val cur0 = original.indexOf(tracks[cur]); original.drop(cur0 + 1).filter { it in upcoming } }
+                Shuffle.OFF -> { val c = tracks[cur]; val cur0 = original.indexOfFirst { it === c }.takeIf { it >= 0 } ?: original.indexOf(c); keepAll(original.drop(cur0 + 1), upcoming) }
                 Shuffle.REAL -> realShuffle(upcoming, null)
-                Shuffle.SMART -> runCatching { val byId = upcoming.associateBy { it.id }; api.smartShuffle(upcoming.map { it.id }).mapNotNull { byId[it] } }.getOrElse { realShuffle(upcoming, null) }
+                Shuffle.SMART -> catching { reorderById(upcoming, api.smartShuffle(upcoming.map { it.id })) { it.id } }.getOrElse { realShuffle(upcoming, null) }
             }
+            // the queue changed (new list, song added/removed, skipped ahead) while this was computed: keep what is there
+            if (gen != queueGen || exo.currentMediaItemIndex != cur || exo.mediaItemCount != tracks.size) return@launch
             exo.removeMediaItems(cur + 1, exo.mediaItemCount)
             exo.addMediaItems(reordered.map(::item))
             tracks = tracks.take(cur + 1) + reordered
@@ -459,12 +504,10 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     fun cycleShuffle() = setShuffle(when (ui.value.shuffle) { Shuffle.OFF -> Shuffle.REAL; Shuffle.REAL -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
 
     fun startRadio(seed: Track) = scope.launch {
-        runCatching { api.radio(seed.id) }.onSuccess { list ->
+        catching { api.radio(seed.id) }.onSuccess { list ->
             if (list.isEmpty()) return@onSuccess
-            val prev = ui.value.shuffle
-            ui.update { it.copy(shuffle = Shuffle.OFF) }
-            playContext(list, 0, "RÁDIO • ${seed.title}".uppercase())
-            delay(50); ui.update { it.copy(shuffle = prev) }
+            // the radio is already in order (most similar first): played as is, the shuffle setting stays
+            load(list, 0, "RÁDIO • ${seed.title}".uppercase(), Shuffle.OFF)
         }
     }
 
@@ -494,7 +537,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     /** Load a list without touching shuffle state (Connect handoff / Jam). */
     fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: String) {
-        radioGen++; radioOn = false
+        radioGen++; radioOn = false; queueGen++; reorderJob?.cancel()
         tracks = list; original = list
         ui.update { it.copy(source = source) }
         exo.setMediaItems(list.map(::item), index, positionMs)
@@ -567,7 +610,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     /** Notification swiped away (or a "stop" from Bluetooth/lock screen): stop and clear the queue so the mini player goes away. */
     fun dismiss() {
-        radioGen++; radioOn = false; setSleep(0)
+        radioGen++; radioOn = false; setSleep(0); queueGen++; reorderJob?.cancel()
         exo.stop(); exo.clearMediaItems() // the item transition to null closes the scrobble
         tracks = emptyList(); original = emptyList()
         publish()
