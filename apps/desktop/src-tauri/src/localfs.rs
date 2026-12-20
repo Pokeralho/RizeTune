@@ -14,21 +14,44 @@ use tauri::{AppHandle, Manager};
 // the last ones (AIFF, WavPack, Monkey's Audio, DSD) and ALAC inside .m4a are decoded natively: decode.rs
 const AUDIO: &[&str] = &["mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav", "webm", "aif", "aiff", "aifc", "wv", "ape", "dsf", "dff"];
 const IMAGE: &[&str] = &["jpg", "jpeg", "png", "webp"];
-static LOCK: Mutex<()> = Mutex::new(());
+/// The remembered folders, parsed once (every read_range / file_url checks them) and guarded by the same lock
+/// that serializes changes to folders.json. `None` until first use.
+static FOLDERS: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
 
 fn store(app: &AppHandle) -> Result<PathBuf, String> {
     let d = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     Ok(d.join("folders.json"))
 }
-fn folders(app: &AppHandle) -> Vec<PathBuf> {
-    let Ok(f) = store(app) else { return vec![] };
-    std::fs::read_to_string(f).ok().and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default()
-        .into_iter().map(PathBuf::from).collect()
+fn parse(s: &str) -> Vec<PathBuf> {
+    serde_json::from_str::<Vec<String>>(s).unwrap_or_default().into_iter().map(PathBuf::from).collect()
 }
-fn save(app: &AppHandle, list: &[PathBuf]) -> Result<(), String> {
+/// Run `f` on the folder list under the lock (loaded from disk on first use).
+fn with_folders<R>(app: &AppHandle, f: impl FnOnce(&mut Vec<PathBuf>) -> R) -> R {
+    let mut g = FOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+    let list = g.get_or_insert_with(|| store(app).ok().and_then(|f| std::fs::read_to_string(f).ok()).map(|s| parse(&s)).unwrap_or_default());
+    f(list)
+}
+fn folders(app: &AppHandle) -> Vec<PathBuf> { with_folders(app, |l| l.clone()) }
+/// Write `list` next to the real file and rename it over: a crash mid-write never leaves a half-written list
+/// (which would silently forget every folder).
+fn save_to(file: &Path, list: &[PathBuf]) -> Result<(), String> {
     let v: Vec<String> = list.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    std::fs::write(store(app)?, serde_json::to_string(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let tmp = file.with_extension("json.part");
+    std::fs::write(&tmp, serde_json::to_string(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, file).map_err(|e| { let _ = std::fs::remove_file(&tmp); e.to_string() })
+}
+/// Change the list: the cache only takes the new list once it is safely on disk.
+fn update(app: &AppHandle, f: impl FnOnce(&mut Vec<PathBuf>)) -> Result<(), String> {
+    let file = store(app)?;
+    with_folders(app, |list| {
+        let mut next = list.clone();
+        f(&mut next);
+        if next == *list { return Ok(()); }
+        save_to(&file, &next)?;
+        *list = next;
+        Ok(())
+    })
 }
 /// Inside a folder the user picked, or the app's own folders.
 pub(crate) fn allowed(app: &AppHandle, p: &Path) -> bool {
@@ -36,6 +59,8 @@ pub(crate) fn allowed(app: &AppHandle, p: &Path) -> bool {
     folders(app).iter().filter_map(|d| d.canonicalize().ok()).any(|d| p.starts_with(d)) || crate::online::inside(app, &p)
 }
 fn ext(p: &Path) -> String { p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase() }
+/// Only the kinds of file `folder_list` shows can be read back: a picked folder may hold documents too.
+fn media(p: &Path) -> bool { let x = ext(p); AUDIO.contains(&x.as_str()) || IMAGE.contains(&x.as_str()) }
 pub(crate) fn mime_of(p: &Path) -> &'static str {
     match ext(p).as_str() {
         "mp3" => "audio/mpeg", "flac" => "audio/flac", "m4a" | "mp4" | "aac" => "audio/mp4", "ogg" | "oga" | "opus" => "audio/ogg",
@@ -53,9 +78,7 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<Value>, String> {
     }).await.map_err(|e| e.to_string())?;
     let Some(fp) = picked else { return Ok(None) };
     let dir = fp.into_path().map_err(|e| e.to_string())?.canonicalize().map_err(|e| e.to_string())?;
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = folders(&app);
-    if !list.iter().any(|d| d == &dir) { list.push(dir.clone()); save(&app, &list)?; }
+    update(&app, |list| if !list.iter().any(|d| d == &dir) { list.push(dir.clone()) })?;
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dir.to_string_lossy().into_owned());
     Ok(Some(json!({ "path": dir.to_string_lossy(), "name": name })))
 }
@@ -63,10 +86,8 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<Value>, String> {
 #[tauri::command]
 pub fn folder_forget(app: AppHandle, path: String) -> Result<(), String> {
     crate::online::guard()?;
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let p = PathBuf::from(&path);
-    let list: Vec<PathBuf> = folders(&app).into_iter().filter(|d| d != &p).collect();
-    save(&app, &list)
+    update(&app, |list| list.retain(|d| d != &p))
 }
 
 #[tauri::command]
@@ -85,8 +106,7 @@ pub async fn folder_list(app: AppHandle, path: String) -> Result<Value, String> 
                 if name.starts_with('.') { continue; }
                 let Ok(ft) = e.file_type() else { continue };
                 if ft.is_dir() { if depth < 12 { stack.push((p, depth + 1)); } continue; }
-                let x = ext(&p);
-                if !AUDIO.contains(&x.as_str()) && !IMAGE.contains(&x.as_str()) { continue; }
+                if !media(&p) { continue; }
                 let Ok(m) = e.metadata() else { continue };
                 let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
                 let rel = p.strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or(name);
@@ -99,28 +119,60 @@ pub async fn folder_list(app: AppHandle, path: String) -> Result<Value, String> 
 }
 
 /// Bytes [start, end) of a file (≤ 8 MB per call) — enough for tags and covers without reading whole songs.
+/// Off the main thread: a slow or sleeping disk (network share, USB drive spinning up) must not freeze the window.
 #[tauri::command]
-pub fn read_range(app: AppHandle, path: String, start: u64, end: u64) -> Result<tauri::ipc::Response, String> {
+pub async fn read_range(app: AppHandle, path: String, start: u64, end: u64) -> Result<tauri::ipc::Response, String> {
     crate::online::guard()?;
-    let p = PathBuf::from(&path);
-    if !allowed(&app, &p) { return Err("fora das pastas autorizadas".into()); }
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
-    let len = end.saturating_sub(start).min(8 * 1024 * 1024);
-    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
-    let mut buf = Vec::with_capacity(len as usize);
-    f.take(len).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    Ok(tauri::ipc::Response::new(buf))
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if !media(&p) || !allowed(&app, &p) { return Err("fora das pastas autorizadas".to_string()); }
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
+        let len = end.saturating_sub(start).min(8 * 1024 * 1024);
+        f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+        let mut buf = Vec::with_capacity(len as usize);
+        f.take(len).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(buf))
+    }).await.map_err(|e| e.to_string())?
 }
 
 /// A local http URL that streams the file from disk with byte ranges (seeking works, playback starts at once).
 /// Formats the webview can't play (ALAC, AIFF, WavPack, APE, DSD) come out decoded, as a seekable WAV stream.
+/// Off the main thread: probing the format opens and parses the file.
 #[tauri::command]
-pub fn file_url(app: AppHandle, path: String) -> Result<String, String> {
+pub async fn file_url(app: AppHandle, path: String) -> Result<String, String> {
     crate::online::guard()?;
-    let p = PathBuf::from(&path);
-    if !allowed(&app, &p) { return Err("fora das pastas autorizadas".into()); }
-    let p = p.canonicalize().map_err(|e| e.to_string())?;
-    if crate::decode::kind(&p).is_some() { return crate::stream::publish_decoded(p); }
-    crate::stream::publish_file(p.clone(), mime_of(&p))
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if !media(&p) || !allowed(&app, &p) { return Err("fora das pastas autorizadas".to_string()); }
+        let p = p.canonicalize().map_err(|e| e.to_string())?;
+        if crate::decode::kind(&p).is_some() { return crate::stream::publish_decoded(p); }
+        crate::stream::publish_file(p.clone(), mime_of(&p))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_media_files_are_readable() {
+        assert!(media(Path::new("/m/a/01 - Song.FLAC")) && media(Path::new("C:\\m\\cover.jpg")) && media(Path::new("x.dsf")));
+        assert!(!media(Path::new("/home/u/.ssh/id_rsa")) && !media(Path::new("notes.txt")) && !media(Path::new("folder.json")));
+    }
+
+    #[test]
+    fn folder_list_is_replaced_whole() {
+        let dir = std::env::temp_dir().join(format!("rizetune-folders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("folders.json");
+        let list = vec![PathBuf::from("/música/ç"), PathBuf::from("D:\\Songs")];
+        save_to(&f, &list).unwrap();
+        assert_eq!(parse(&std::fs::read_to_string(&f).unwrap()), list);
+        assert!(!f.with_extension("json.part").exists(), "the temporary file is renamed over the list");
+        save_to(&f, &list[..1]).unwrap();
+        assert_eq!(parse(&std::fs::read_to_string(&f).unwrap()), list[..1]);
+        assert!(parse("{ half a fi").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

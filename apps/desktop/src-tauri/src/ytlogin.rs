@@ -55,6 +55,18 @@ pub(crate) fn signed_in(names: &[(String, String)]) -> bool {
     names.iter().any(|(d, n)| d.trim_start_matches('.').ends_with("youtube.com") && (n == "SAPISID" || n == "__Secure-3PAPISID" || n == "LOGIN_INFO"))
 }
 
+/// The session is a login: on Linux / macOS only the user may read it (0600; the per-run copies keep the mode,
+/// fs::copy carries it over). Windows already keeps the app data folder private to the user.
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path); // a leftover would keep its old mode
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    o.open(path)?.write_all(data)
+}
+
 /// Read the login window's cookies (on its own thread: WebView2 deadlocks if asked from an event handler) and, once the
 /// account is there, save them and close the window.
 fn try_capture(win: tauri::WebviewWindow) {
@@ -74,7 +86,7 @@ fn try_capture(win: tauri::WebviewWindow) {
         let Ok(d) = dir(&app) else { return };
         let _ = std::fs::create_dir_all(&d);
         let tmp = d.join("cookies.part");
-        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, d.join("cookies.txt")).is_ok() {
+        if write_private(&tmp, text.as_bytes()).is_ok() && std::fs::rename(&tmp, d.join("cookies.txt")).is_ok() {
             let _ = app.emit("yt-login", json!({ "ok": true }));
             let _ = win.close();
         }
@@ -141,6 +153,16 @@ mod tests {
     fn cookie_lines_are_netscape() {
         assert_eq!(netscape_line(".youtube.com", "/", true, Some(1_900_000_000), "SAPISID", "abc", 0), ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tabc");
         assert_eq!(netscape_line("accounts.google.com", "", false, None, "x", "y", 100), "accounts.google.com\tFALSE\t/\tFALSE\t15552100\tx\ty");
+    }
+    #[test]
+    fn session_file_is_private() {
+        let p = std::env::temp_dir().join(format!("rizetune-cookies-{}.part", std::process::id()));
+        std::fs::write(&p, "old").unwrap();
+        write_private(&p, b"# Netscape HTTP Cookie File\n").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"# Netscape HTTP Cookie File\n");
+        #[cfg(unix)]
+        { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600); }
+        let _ = std::fs::remove_file(&p);
     }
     #[test]
     fn only_youtube_and_google_cookies_are_kept() {

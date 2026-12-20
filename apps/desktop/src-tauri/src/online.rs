@@ -49,6 +49,35 @@ fn http() -> &'static ureq::Agent {
     A.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout_read(std::time::Duration::from_secs(30)).build())
 }
 
+/// The same, but redirects come back as they are: `follow` checks every hop against an allow-list.
+fn http_strict() -> &'static ureq::Agent {
+    static A: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    A.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout_read(std::time::Duration::from_secs(30)).redirects(0).build())
+}
+
+/// An https URL with no credentials or custom port whose host passes `host_ok`. Parsed, not prefix-matched:
+/// "https://is@evil.example#.mzstatic.com/" has host evil.example.
+pub(crate) fn https_to(u: &tauri::Url, host_ok: impl Fn(&str) -> bool) -> bool {
+    u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && u.port().is_none() && u.host_str().is_some_and(host_ok)
+}
+
+pub(crate) enum Hop { Http(Box<ureq::Error>), Refused(tauri::Url), Bad(String) }
+const MAX_HOPS: usize = 5;
+/// GET `start` following redirects by hand, each target checked with `ok` before it is requested.
+pub(crate) fn follow(start: tauri::Url, ok: impl Fn(&tauri::Url) -> bool, send: impl Fn(&str) -> Result<ureq::Response, Box<ureq::Error>>) -> Result<(ureq::Response, tauri::Url), Hop> {
+    let mut cur = start;
+    for _ in 0..=MAX_HOPS {
+        let r = send(cur.as_str()).map_err(Hop::Http)?;
+        if !(300..400).contains(&r.status()) { return Ok((r, cur)); }
+        let loc = r.header("Location").ok_or_else(|| Hop::Bad(format!("HTTP {} sem destino", r.status())))?;
+        let mut next = cur.join(loc).map_err(|e| Hop::Bad(e.to_string()))?;
+        next.set_fragment(None);
+        if !ok(&next) { return Err(Hop::Refused(next)); }
+        cur = next;
+    }
+    Err(Hop::Bad("redirecionamentos demais".into()))
+}
+
 /// Arguments every yt-dlp run gets: never read the user's own yt-dlp config, and give up on dead connections.
 const BASE: [&str; 5] = ["--ignore-config", "--no-warnings", "--socket-timeout", "10", "--no-playlist"];
 
@@ -164,12 +193,13 @@ fn yt_args(app: &AppHandle, base: &[&str], t: Try, sess: Option<&crate::ytlogin:
 fn run(bin: &Path, args: &[&str], secs: u64) -> Result<std::process::Output, String> {
     let mut child = cmd(bin).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let (mut so, mut se) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let child = Kid::new(child);
     let a = std::thread::spawn(move || { let mut v = vec![]; let _ = std::io::Read::read_to_end(&mut so, &mut v); v });
     let b = std::thread::spawn(move || { let mut v = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut v); v });
     let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     let status = loop {
-        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? { break st; }
-        if std::time::Instant::now() > end { let _ = child.kill(); let _ = child.wait(); return Err("o YouTube demorou para responder (timeout)".into()); }
+        if let Some(st) = child.get().try_wait().map_err(|e| e.to_string())? { break st; }
+        if std::time::Instant::now() > end { child.kill(); return Err("o YouTube demorou para responder (timeout)".into()); }
         std::thread::sleep(std::time::Duration::from_millis(40));
     };
     Ok(std::process::Output { status, stdout: a.join().unwrap_or_default(), stderr: b.join().unwrap_or_default() })
@@ -193,7 +223,38 @@ fn cmd(bin: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashing
     }
+    // Windows consoles default to the ANSI code page: without this, yt-dlp prints "Coração.opus" as mojibake and the
+    // path it reports no longer exists (--encoding utf-8 asks the same of yt-dlp itself)
+    c.env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
     c
+}
+
+/// yt-dlp processes still running: the app kills them on exit (a download must not outlive the player).
+static KIDS: std::sync::Mutex<Vec<(u64, std::sync::Arc<std::sync::Mutex<std::process::Child>>)>> = std::sync::Mutex::new(Vec::new());
+/// A child in `KIDS`, removed from it when this drops.
+struct Kid { id: u64, child: std::sync::Arc<std::sync::Mutex<std::process::Child>> }
+impl Kid {
+    fn new(c: std::process::Child) -> Kid {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let child = std::sync::Arc::new(std::sync::Mutex::new(c));
+        KIDS.lock().unwrap_or_else(|e| e.into_inner()).push((id, child.clone()));
+        Kid { id, child }
+    }
+    fn get(&self) -> std::sync::MutexGuard<'_, std::process::Child> { self.child.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn kill(&self) { let mut c = self.get(); let _ = c.kill(); let _ = c.wait(); }
+}
+impl Drop for Kid {
+    fn drop(&mut self) { KIDS.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| k.0 != self.id); }
+}
+/// App exit: stop every yt-dlp still running. A child whose lock is taken is being waited on or killed already
+/// (it closed its output): exit never blocks on it.
+pub fn kill_children() {
+    let kids: Vec<_> = KIDS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|k| k.1.clone()).collect();
+    for k in kids {
+        let c = match k.try_lock() { Ok(c) => Some(c), Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()), Err(_) => None };
+        if let Some(mut c) = c { let _ = c.kill(); }
+    }
 }
 
 /// Latest yt-dlp release tag (GitHub redirects /releases/latest → /releases/tag/<version>).
@@ -460,13 +521,11 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
     tauri::async_runtime::spawn_blocking(move || {
         let id: String = url.split(['=', '/', '&', '?']).filter(|p| p.len() == 11).last().unwrap_or("x").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
         let (dir, base) = if save { (music_dir(&app)?, safe_name(&name)) } else { (cache_dir(&app)?, id.clone()) };
-        if let Some(hit) = std::fs::read_dir(&dir).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s == base.as_str()) && p.extension().is_some_and(|x| x != "part" && x != "ytdl"))) {
-            return Ok(hit.to_string_lossy().into_owned());
-        }
+        if let Some(hit) = finished(&dir, &base) { return Ok(hit.to_string_lossy().into_owned()); }
         // saving a song that was just streamed: copy it from the cache instead of fetching it again
         if save {
             if let Ok(cache) = cache_dir(&app) {
-                if let Some(c) = std::fs::read_dir(&cache).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s == id.as_str()) && p.extension().is_some_and(|x| x != "part" && x != "ytdl"))) {
+                if let Some(c) = finished(&cache, &id) {
                     let dest = dir.join(format!("{base}.{}", c.extension().unwrap().to_string_lossy()));
                     if std::fs::copy(&c, &dest).is_ok() { let _ = app.emit("yt-progress", json!({ "key": key, "p": 1.0 })); return Ok(dest.to_string_lossy().into_owned()); }
                 }
@@ -481,19 +540,36 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let mut child = cmd(&bin)
             .args(yt_args(&app, &BASE, t, sess.as_ref()))
             // the same best audio as streaming: Opus ~130-160 kb/s (itag 251) on Windows, AAC 128 kb/s (140) elsewhere
-            .args(["-f", STREAM_FMT, "--newline", "--no-mtime", "--retries", "3", "--fragment-retries", "3",
+            .args(["-f", STREAM_FMT, "--encoding", "utf-8", "--newline", "--no-mtime", "--retries", "3", "--fragment-retries", "3",
                    "--progress", "--progress-template", "download:P %(progress._percent_str)s", "--print", "after_move:filepath",
                    "-o", &tpl.to_string_lossy(), "--", &url])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let (so, mut se) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+        let child = Kid::new(child);
+        // stderr is drained on its own thread: a chatty yt-dlp filling that pipe would otherwise block before it
+        // closes stdout, and both sides would wait forever
+        let errs = std::thread::spawn(move || { let mut v = vec![]; let _ = std::io::Read::read_to_end(&mut se, &mut v); v });
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            for l in BufReader::new(so).split(b'\n').map_while(Result::ok) { if tx.send(l).is_err() { break; } }
+        });
+        let end = std::time::Instant::now() + DOWNLOAD_MAX;
         let mut path = None;
-        for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
-            if let Some(p) = line.strip_prefix("P ") {
-                if let Ok(v) = p.trim().trim_end_matches('%').parse::<f64>() { let _ = app.emit("yt-progress", json!({ "key": key, "p": v / 100.0 })); }
-            } else if !line.trim().is_empty() { path = Some(line.trim().to_string()); }
+        let mut timed_out = false;
+        loop {
+            match rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())) {
+                Ok(raw) => match progress_line(&raw) {
+                    Line::Progress(v) => { let _ = app.emit("yt-progress", json!({ "key": key, "p": v })); }
+                    Line::Path(p) => path = Some(p),
+                    Line::Other => {}
+                },
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => { timed_out = true; child.kill(); break; }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
         }
-        let mut err = String::new();
-        if let Some(mut e) = child.stderr.take() { use std::io::Read; let _ = e.read_to_string(&mut err); }
-        let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+        let ok = !timed_out && child.get().wait().map(|s| s.success()).unwrap_or(false);
+        // after a timeout the reader is left behind: a grandchild (the JS engine) may still hold the pipe open
+        let err = if timed_out { String::new() } else { String::from_utf8_lossy(&errs.join().unwrap_or_default()).into_owned() };
         if !save { prune_cache(&dir); }
         if !ok { // never leave half a song behind
             if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -503,14 +579,38 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
                 }
             }
         }
-        let msg = last_error(err.as_bytes(), "não consegui baixar o áudio");
+        let msg = if timed_out { "o download demorou demais (timeout)".to_string() } else { last_error(err.as_bytes(), "não consegui baixar o áudio") };
+        // the printed path is the reliable answer; if it got mangled on the way, the file is still <base>.<ext>
+        let path = path.filter(|p| Path::new(p).exists()).or_else(|| ok.then(|| finished(&dir, &base)).flatten().map(|p| p.to_string_lossy().into_owned()));
         match path {
-            Some(p) if ok && Path::new(&p).exists() => { if let Some(s) = &sess { s.save(); } return Ok(p) }
+            Some(p) if ok => { if let Some(s) = &sess { s.save(); } return Ok(p) }
             _ if bot_blocked(&msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
             _ => return Err(msg),
         }
         }
     }).await.map_err(|e| e.to_string())?
+}
+
+/// The longest a single download may take (a stalled one is killed rather than spinning forever).
+const DOWNLOAD_MAX: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// A finished `<base>.<ext>` in `dir` (not a .part / .ytdl leftover).
+fn finished(dir: &Path, base: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
+        .find(|p| p.file_stem().is_some_and(|s| s == base) && p.extension().is_some_and(|x| x != "part" && x != "ytdl"))
+}
+
+#[derive(Debug, PartialEq)]
+enum Line { Progress(f64), Path(String), Other }
+/// One line of yt-dlp's stdout: "P  42.0%" progress, or the final file path. Bytes, not text: a stray non-UTF-8
+/// byte must not end the reading.
+fn progress_line(raw: &[u8]) -> Line {
+    let line = String::from_utf8_lossy(raw);
+    let line = line.trim_end_matches(['\r', '\n']);
+    if let Some(p) = line.strip_prefix("P ") {
+        return p.trim().trim_end_matches('%').parse::<f64>().map(|v| Line::Progress(v / 100.0)).unwrap_or(Line::Other);
+    }
+    if line.trim().is_empty() { Line::Other } else { Line::Path(line.trim().to_string()) }
 }
 
 /// Streaming cache stays under ~600 MB: oldest songs go first.
@@ -543,9 +643,12 @@ pub async fn read_audio(app: AppHandle, path: String) -> Result<tauri::ipc::Resp
 
 /// Songs in Music/RizeTune (the "Baixadas" source of the library).
 #[tauri::command]
-pub fn dl_list(app: AppHandle) -> Result<Value, String> {
+pub async fn dl_list(app: AppHandle) -> Result<Value, String> {
     guard()?;
-    let dir = music_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || list_downloads(&app)).await.map_err(|e| e.to_string())?
+}
+fn list_downloads(app: &AppHandle) -> Result<Value, String> {
+    let dir = music_dir(app)?;
     let mut out = vec![];
     for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
         let p = e.path();
@@ -559,12 +662,14 @@ pub fn dl_list(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn dl_delete(app: AppHandle, path: String) -> Result<(), String> {
+pub async fn dl_delete(app: AppHandle, path: String) -> Result<(), String> {
     guard()?;
-    let p = PathBuf::from(&path);
-    let Ok(dir) = music_dir(&app)?.canonicalize() else { return Err("pasta não encontrada".into()) };
-    if !p.canonicalize().is_ok_and(|c| c.starts_with(&dir)) { return Err("fora da pasta de downloads".into()); }
-    std::fs::remove_file(p).map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        let Ok(dir) = music_dir(&app)?.canonicalize() else { return Err("pasta não encontrada".into()) };
+        if !p.canonicalize().is_ok_and(|c| c.starts_with(&dir)) { return Err("fora da pasta de downloads".into()); }
+        std::fs::remove_file(p).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -578,16 +683,27 @@ pub fn dl_open(app: AppHandle) -> Result<(), String> {
     Command::new(prog).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+const IMAGE_HOSTS: [&str; 11] = ["i.ytimg.com", "i9.ytimg.com", "cdn-images.dzcdn.net", "e-cdns-images.dzcdn.net", "lh3.googleusercontent.com", "yt3.ggpht.com",
+    "i.scdn.co", "image-cdn-ak.spotifycdn.com", "image-cdn-fa.spotifycdn.com", "mosaic.scdn.co", "api.deezer.com"];
+/// Cover art hosts (Deezer / YouTube / Spotify / Apple's is1..is5-ssl.mzstatic.com), checked on every redirect too:
+/// api.deezer.com/…/image answers with a redirect to the CDN.
+pub(crate) fn image_url_ok(u: &tauri::Url) -> bool {
+    https_to(u, |h| IMAGE_HOSTS.contains(&h) || (h.starts_with("is") && h.ends_with(".mzstatic.com")))
+}
+
 /// Cover art for downloads (album art from Deezer / YouTube thumbnails only).
 #[tauri::command]
 pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
     guard()?;
-    let ok = ["https://i.ytimg.com/", "https://i9.ytimg.com/", "https://cdn-images.dzcdn.net/", "https://e-cdns-images.dzcdn.net/", "https://lh3.googleusercontent.com/", "https://yt3.ggpht.com/", "https://i.scdn.co/", "https://image-cdn-ak.spotifycdn.com/", "https://image-cdn-fa.spotifycdn.com/", "https://mosaic.scdn.co/", "https://api.deezer.com/"]
-        .iter().any(|p| url.starts_with(p))
-        || (url.starts_with("https://is") && url.split('/').nth(2).is_some_and(|h| h.ends_with(".mzstatic.com")));
-    if !ok { return Err("imagem de origem não permitida".into()); }
+    let mut u = tauri::Url::parse(url.trim()).map_err(|_| "imagem de origem não permitida")?;
+    u.set_fragment(None);
+    if !image_url_ok(&u) { return Err("imagem de origem não permitida".into()); }
     tauri::async_runtime::spawn_blocking(move || {
-        let r = http().get(&url).call().map_err(|e| e.to_string())?;
+        let (r, _) = follow(u, image_url_ok, |x| http_strict().get(x).call().map_err(Box::new)).map_err(|h| match h {
+            Hop::Http(e) => e.to_string(),
+            Hop::Refused(_) => "imagem de origem não permitida".to_string(),
+            Hop::Bad(e) => e,
+        })?;
         let mut buf = vec![];
         std::io::Read::read_to_end(&mut r.into_reader().take(8 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
         Ok(tauri::ipc::Response::new(buf))
@@ -630,6 +746,67 @@ mod tests {
         assert_eq!(safe_name("nul.txt"), "_nul.txt");
         assert_eq!(safe_name("  ...  "), "musica");
         assert_eq!(safe_name("Com Você"), "Com Você");
+    }
+    #[test]
+    fn image_hosts_are_parsed_not_prefixed() {
+        let ok = |s: &str| tauri::Url::parse(s).is_ok_and(|u| image_url_ok(&u));
+        assert!(ok("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
+        assert!(ok("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg"));
+        assert!(ok("https://api.deezer.com/album/302127/image"));
+        assert!(!ok("https://is@evil.example#.mzstatic.com/x"));
+        assert!(!ok("https://is.evil.example/#.mzstatic.com"));
+        assert!(!ok("https://i.ytimg.com@evil.example/x.jpg"));
+        assert!(!ok("https://user:pw@i.ytimg.com/x.jpg"));
+        assert!(!ok("http://i.ytimg.com/x.jpg"));
+        assert!(!ok("https://i.ytimg.com:8443/x.jpg"));
+        assert!(!ok("https://i.ytimg.com.evil.example/x.jpg"));
+        assert!(!ok("https://evilmzstatic.com/x.jpg"));
+    }
+    fn resp(raw: &str) -> ureq::Response { raw.parse().unwrap() }
+    #[test]
+    fn redirects_are_checked_hop_by_hop() {
+        let start = tauri::Url::parse("https://api.deezer.com/album/1/image").unwrap();
+        let seen = std::cell::RefCell::new(vec![]);
+        // a redirect to an allowed CDN is followed (relative Location too)
+        let r = follow(start.clone(), image_url_ok, |u| {
+            seen.borrow_mut().push(u.to_string());
+            Ok(match seen.borrow().len() {
+                1 => resp("HTTP/1.1 302 Found\r\nLocation: https://cdn-images.dzcdn.net/images/cover/x/500x500.jpg\r\n\r\n"),
+                2 => resp("HTTP/1.1 301 Moved\r\nLocation: /images/cover/y.jpg#frag\r\n\r\n"),
+                _ => resp("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+            })
+        });
+        let (r, at) = r.ok().unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(at.as_str(), "https://cdn-images.dzcdn.net/images/cover/y.jpg");
+        assert_eq!(seen.borrow().len(), 3);
+        // a redirect anywhere else is refused before it is requested
+        let calls = std::cell::Cell::new(0);
+        let r = follow(start.clone(), image_url_ok, |_| { calls.set(calls.get() + 1); Ok(resp("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest\r\n\r\n")) });
+        assert!(matches!(r, Err(Hop::Refused(u)) if u.host_str() == Some("169.254.169.254")));
+        assert_eq!(calls.get(), 1);
+        // a redirect loop ends
+        let r = follow(start, image_url_ok, |_| Ok(resp("HTTP/1.1 302 Found\r\nLocation: https://i.ytimg.com/a\r\n\r\n")));
+        assert!(matches!(r, Err(Hop::Bad(_))));
+    }
+    #[test]
+    fn ytdlp_output_lines() {
+        assert_eq!(progress_line(b"P  42.5%\r"), Line::Progress(0.425));
+        assert_eq!(progress_line(b"P N/A"), Line::Other);
+        assert_eq!(progress_line(b"   "), Line::Other);
+        assert_eq!(progress_line("C:\\Users\\Zé\\Music\\RizeTune\\Coração.opus\r".as_bytes()), Line::Path("C:\\Users\\Zé\\Music\\RizeTune\\Coração.opus".into()));
+        // cp1252 bytes (an old yt-dlp ignoring --encoding) still give a line instead of ending the read
+        assert!(matches!(progress_line(b"C:\\M\\Cora\xe7\xe3o.opus"), Line::Path(_)));
+    }
+    #[test]
+    fn finished_download_is_found_by_name() {
+        let d = std::env::temp_dir().join(format!("rizetune-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("Coração.opus.part"), b"x").unwrap();
+        assert_eq!(finished(&d, "Coração"), None);
+        std::fs::write(d.join("Coração.opus"), b"x").unwrap();
+        assert_eq!(finished(&d, "Coração"), Some(d.join("Coração.opus")));
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn link_lifetime_follows_expire() {

@@ -52,37 +52,47 @@ fn set_opacity(window: WebviewWindow, alpha: f64) {
 #[derive(Default)]
 struct PendingUpdate(std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>);
 
-fn watch_updates(app: tauri::AppHandle) {
-    use tauri_plugin_updater::UpdaterExt;
-    tauri::async_runtime::spawn(async move {
-        tokio_sleep(20).await; // let the app settle first
-        loop {
-            if let Ok(up) = app.updater() {
-                if let Ok(Some(u)) = up.check().await {
-                    if let Ok(bytes) = u.download(|_, _| {}, || {}).await {
-                        let v = u.version.clone();
-                        *app.state::<PendingUpdate>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some((u, bytes));
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.eval(&format!(r#"(() => {{
-  if (document.getElementById('rmUpd')) return;
+impl PendingUpdate {
+    fn version(&self) -> Option<String> { self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(u, _)| u.version.clone()) }
+}
+
+/// Show the "update ready" banner in the page. Also called on every page load while an update waits: the first
+/// try can land while the page is still loading or navigating (the server page, a server switch) and be lost.
+fn offer_update(w: &tauri::Webview, v: &str) {
+    // the version comes from the signed manifest, but it is still text going into a script
+    let v: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || ".-+".contains(*c)).take(32).collect();
+    let _ = w.eval(format!(r#"(() => {{
+  const show = () => {{
+  if (document.getElementById('rmUpd') || !document.body) return;
   const b = document.createElement('div'); b.id = 'rmUpd';
   b.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9999;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;background:var(--sheet,#131111);border:1.5px solid var(--ink,#ece4d8);color:var(--ink,#ece4d8);font:600 13px var(--font-body,system-ui);box-shadow:4px 4px 0 var(--kakugan-deep,#5c0915)';
   b.innerHTML = '<span><i style="display:inline-block;width:3px;height:12px;margin-right:8px;background:var(--kakugan,#e0142f);vertical-align:-1px"></i>Versão {v} pronta</span><button style="background:var(--kakugan-btn,#b8102a);color:var(--on-kakugan,#f4ede2);border:0;padding:8px 14px;font:700 12px var(--font-tech,system-ui);letter-spacing:.08em;text-transform:uppercase;cursor:pointer">Atualizar agora</button><button style="background:none;border:0;color:var(--ink-2,#a69e93);cursor:pointer;font:600 12px var(--font-body,system-ui)">Depois</button>';
   b.children[1].onclick = () => window.__TAURI__.core.invoke('apply_update');
   b.children[2].onclick = () => b.remove();
   document.body.append(b);
+  }};
+  if (document.body) show(); else addEventListener('DOMContentLoaded', show, {{ once: true }});
 }})()"#));
-                        }
+}
+
+fn watch_updates(app: tauri::AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await; // let the app settle first
+        loop {
+            if let Ok(up) = app.updater() {
+                if let Ok(Some(u)) = up.check().await {
+                    if let Ok(bytes) = u.download(|_, _| {}, || {}).await {
+                        let v = u.version.clone();
+                        *app.state::<PendingUpdate>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some((u, bytes));
+                        if let Some(w) = app.get_webview_window("main") { offer_update(w.as_ref(), &v); }
                         return;
                     }
                 }
             }
-            tokio_sleep(6 * 3600).await;
+            tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
         }
     });
-}
-async fn tokio_sleep(secs: u64) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_secs(secs))).await;
 }
 
 /// RM_DEBUG=1: the web side's errors are printed here (Linux users can send the terminal output in a bug report).
@@ -94,11 +104,16 @@ fn debug_log(msg: String) -> bool {
 }
 
 /// Install the downloaded update now (the installer closes the app and opens the new version).
+/// A failed install (installer blocked, disk full) keeps the update, so "Atualizar agora" can be tried again.
 #[tauri::command]
 fn apply_update(app: tauri::AppHandle) -> Result<(), String> {
-    let pending = app.state::<PendingUpdate>().0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let state = app.state::<PendingUpdate>();
+    let pending = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some((u, bytes)) = pending else { return Err("nenhuma atualização pronta".into()) };
-    u.install(bytes).map_err(|e| e.to_string())?;
+    if let Err(e) = u.install(&bytes) {
+        *state.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((u, bytes));
+        return Err(e.to_string());
+    }
     app.restart();
 }
 
@@ -126,6 +141,11 @@ pub fn run() {
                     api.prevent_close();
                     let _ = w.hide();
                 }
+            }
+        })
+        .on_page_load(|w, p| {
+            if w.label() == "main" && matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
+                if let Some(v) = w.app_handle().state::<PendingUpdate>().version() { offer_update(w, &v); }
             }
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -168,9 +188,10 @@ pub fn run() {
                 .on_menu_event(|app, ev| {
                     let Some(w) = app.get_webview_window("main") else { return };
                     match ev.id().as_ref() {
+                        // quitting with an update downloaded installs it (by design: the next start is the new version)
                         "quit" => {
                             let pending = app.state::<PendingUpdate>().0.lock().unwrap_or_else(|e| e.into_inner()).take();
-                            if let Some((u, b)) = pending { let _ = u.install(b); }
+                            if let Some((u, b)) = pending { let _ = u.install(&b); }
                             app.exit(0)
                         }
                         "show" => show(&w),
@@ -200,6 +221,7 @@ pub fn run() {
             watch_updates(app.handle().clone());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running RizeTune");
+        .build(tauri::generate_context!())
+        .expect("error while running RizeTune")
+        .run(|_, ev| if let tauri::RunEvent::Exit = ev { online::kill_children() });
 }

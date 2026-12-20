@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "remote-server",
-  "description": "The self-hosted server page loaded by the normal edition: window controls for the Mini Player, opacity, updates, diagnostics and Discord Rich Presence (song title, artist and album) only. No filesystem or downloader commands are exposed to remote origins.",
+  "description": "The self-hosted server page loaded by the normal edition: window controls for the Mini Player, opacity, the update banner's install button and Discord Rich Presence (song title, artist and album) only. No filesystem or downloader commands are exposed to remote origins.",
   "windows": [
     "main"
   ],
@@ -26,7 +26,6 @@
     "core:window:allow-set-position",
     "allow-set-opacity",
     "allow-apply-update",
-    "allow-debug-log",
     "allow-discord-set",
     "allow-discord-clear",
     "allow-discord-status",

@@ -22,6 +22,8 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
 ureq = { version = "2", features = ["json"] }
+# already in the tree through tauri: only for the updater's timer (no thread parked in a sleep)
+tokio = { version = "1", features = ["time"] }
 # high-quality formats the webview can't play (ALAC, AIFF, WavPack, Monkey's Audio) are decoded here: see decode.rs
 symphonia = { version = "0.6.1", default-features = false, features = ["aiff", "alac", "isomp4", "pcm"] }
 wavicle = { version = "0.2", default-features = false, features = ["decode"] }
@@ -48,5 +50,7 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", 
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# unwind, not abort: a panic inside a decoder crate on a damaged file is caught (decode::contained, the stream
+# proxy's worker threads) and costs one song instead of closing the player
+panic = "unwind"
 strip = true

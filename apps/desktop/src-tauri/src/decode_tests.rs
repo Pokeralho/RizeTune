@@ -5,7 +5,7 @@
 use super::*;
 use std::io::{BufRead, BufReader as BR};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn tmp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("rizetune-dec-{}-{name}", std::process::id()))
@@ -376,6 +376,65 @@ fn plain_formats_are_left_alone() {
     assert!(open(&k.0).is_err());
     let l = save("bad.wv", b"wvpk\x10\0\0\0garbage garbage garbage garbage garbage");
     assert!(open(&l.0).is_err());
+}
+
+/// DSDIFF chunk sizes are 64-bit numbers straight from the file: none may wrap, slice out of bounds or loop forever.
+#[test]
+fn dff_hostile_sizes_fail_cleanly() {
+    let ck = |id: &[u8; 4], size: u64, body: &[u8]| { let mut v = id.to_vec(); v.extend(size.to_be_bytes()); v.extend_from_slice(body); v };
+    let fs = ck(b"FS  ", 4, &2_822_400u32.to_be_bytes());
+    let chnl = ck(b"CHNL", 2, &1u16.to_be_bytes());
+    // PROP sub-chunks that claim nearly 2^64 bytes, as the first and as a later entry
+    for huge in [u64::MAX, u64::MAX - 11, u64::MAX / 2, usize::MAX as u64 - 3] {
+        let mut prop = b"SND ".to_vec();
+        prop.extend(fs.clone());
+        prop.extend(ck(b"JUNK", huge, b"abcd"));
+        prop.extend(chnl.clone());
+        let (mut rate, mut ch) = (0, 0);
+        assert!(dsd::prop(&prop, &mut rate, &mut ch).is_ok());
+        assert_eq!(rate, 2_822_400);
+        let mut first = b"SND ".to_vec();
+        first.extend(ck(b"FS  ", huge, &2_822_400u32.to_be_bytes()));
+        assert!(dsd::prop(&first, &mut rate, &mut ch).is_ok());
+    }
+    // a whole file: a top-level chunk whose size would wrap the read position back to the start
+    let mut prop = b"SND ".to_vec();
+    prop.extend(fs);
+    prop.extend(chnl);
+    for size in [u64::MAX, u64::MAX - 12, u64::MAX - 40] {
+        let body = [b"DSD ".to_vec(), ck(b"PROP", prop.len() as u64, &prop), ck(b"JUNK", size, &[0; 16]), ck(b"DSD ", 64, &[0x69; 64])].concat();
+        let f = save("hostile.dff", &[b"FRM8".to_vec(), (body.len() as u64).to_be_bytes().to_vec(), body].concat());
+        let started = Instant::now();
+        let _ = open(&f.0); // Ok or Err, but returns
+        assert!(started.elapsed() < Duration::from_secs(5), "chunk walk did not end");
+    }
+    // a DSD chunk longer than the file: only the bytes that exist are counted
+    let body = [b"DSD ".to_vec(), ck(b"PROP", prop.len() as u64, &prop), ck(b"DSD ", 1 << 40, &[0x69; 4096])].concat();
+    let f = save("long.dff", &[b"FRM8".to_vec(), (body.len() as u64).to_be_bytes().to_vec(), body].concat());
+    let d = open(&f.0).unwrap();
+    assert_eq!(d.spec().frames, 4096 / 4);
+}
+
+#[test]
+fn zero_rate_or_channels_are_refused() {
+    let ok = Spec { rate: 44_100, channels: 2, bits: 16, frames: 1 };
+    assert!(ok.clone().checked().is_ok());
+    assert!(Spec { rate: 0, ..ok.clone() }.checked().is_err());
+    assert!(Spec { channels: 0, ..ok.clone() }.checked().is_err());
+    assert!(Spec { rate: u32::MAX, ..ok }.checked().is_err());
+    // a DSF whose header says 0 channels
+    let bits = dsd_bits(2_822_400, 1, 0.1, 1000.0, 0.5);
+    let mut f = dsf(2_822_400, &bits);
+    f[52..56].copy_from_slice(&0u32.to_le_bytes());
+    let f = save("zero.dsf", &f);
+    assert!(open(&f.0).is_err());
+}
+
+#[test]
+fn decoder_panics_are_contained() {
+    let r: Result<(), String> = contained("test", || panic!("a decoder bug"));
+    assert!(r.is_err());
+    assert_eq!(contained("test", || Ok(7)), Ok(7));
 }
 
 #[test]

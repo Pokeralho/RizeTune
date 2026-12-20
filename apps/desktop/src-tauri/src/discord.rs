@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -194,6 +195,23 @@ fn read_frame(p: &mut dyn Pipe) -> std::io::Result<(u32, Value)> {
 
 enum Fail { Io, Closed(String) }
 
+/// Run `f` on a helper thread, giving up after `limit`. Windows named pipes have no I/O timeout, so a frozen
+/// Discord would otherwise park the worker forever. A call that times out is abandoned: its thread ends when
+/// Discord answers or exits (the pipe goes with it). While one is still stuck no other starts (`busy`), so a hung
+/// Discord costs one parked thread, not one per retry.
+fn within<T: Send + 'static>(busy: &Arc<AtomicBool>, limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if busy.swap(true, Ordering::SeqCst) { return None; }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let b = busy.clone();
+    let spawned = std::thread::Builder::new().name("discord-io".into()).spawn(move || {
+        let r = f();
+        b.store(false, Ordering::SeqCst);
+        let _ = tx.send(r);
+    });
+    if spawned.is_err() { busy.store(false, Ordering::SeqCst); return None; }
+    rx.recv_timeout(limit).ok()
+}
+
 /// Read until the reply we are waiting for (answering PINGs on the way).
 fn await_reply(p: &mut dyn Pipe, nonce: Option<&str>) -> Result<Value, Fail> {
     for _ in 0..32 {
@@ -250,11 +268,14 @@ pub struct Timing {
     pub backoff_max: Duration,
     /// Re-send the current state after this long without traffic: notices a restarted Discord.
     pub keepalive: Duration,
+    /// Longest wait for Discord to answer a handshake or an activity before the connection is dropped.
+    pub io_timeout: Duration,
 }
 impl Default for Timing {
     fn default() -> Self {
         Timing { min_gap: Duration::from_secs(4), window: Duration::from_secs(20), window_max: 5,
-            backoff_min: Duration::from_secs(5), backoff_max: Duration::from_secs(60), keepalive: Duration::from_secs(45) }
+            backoff_min: Duration::from_secs(5), backoff_max: Duration::from_secs(60), keepalive: Duration::from_secs(45),
+            io_timeout: Duration::from_secs(10) }
     }
 }
 
@@ -319,6 +340,9 @@ fn worker(inner: Arc<(Mutex<Shared>, Condvar)>, ep: Endpoint, t: Timing) {
     let mut last_io = Instant::now();
     let mut backoff = t.backoff_min;
     let mut next_try = Instant::now();
+    let busy = Arc::new(AtomicBool::new(false));
+    // clear the activity and hang up, without waiting on a Discord that stopped answering
+    let hang_up = |c: Conn, clear: bool| { let _ = within(&busy, t.io_timeout, move || { let mut c = c; if clear { let _ = c.set(&None); } }); };
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     loop {
         if guard.stop { break; }
@@ -328,10 +352,9 @@ fn worker(inner: Arc<(Mutex<Shared>, Condvar)>, ep: Endpoint, t: Timing) {
 
         // turned off, or a different application id: clear and hang up
         if conn.as_ref().is_some_and(|(_, cid)| !wanted || *cid != id) {
-            let (mut c, _) = conn.take().unwrap();
+            let (c, _) = conn.take().unwrap();
             drop(guard);
-            if sent_key != Some(None) { let _ = c.set(&None); }
-            drop(c);
+            hang_up(c, sent_key != Some(None));
             guard = m.lock().unwrap_or_else(|e| e.into_inner());
             guard.connected = false;
             next_try = Instant::now();
@@ -355,7 +378,8 @@ fn worker(inner: Arc<(Mutex<Shared>, Condvar)>, ep: Endpoint, t: Timing) {
                 continue;
             }
             drop(guard);
-            let r = Conn::open(&ep, &id);
+            let (ep2, id2) = (ep.clone(), id.clone());
+            let r = within(&busy, t.io_timeout, move || Conn::open(&ep2, &id2)).unwrap_or(Err(Fail::Io));
             guard = m.lock().unwrap_or_else(|e| e.into_inner());
             match r {
                 Ok(c) => {
@@ -391,7 +415,11 @@ fn worker(inner: Arc<(Mutex<Shared>, Condvar)>, ep: Endpoint, t: Timing) {
             let activity = guard.activity.clone();
             let gen = guard.gen;
             drop(guard);
-            let r = conn.as_mut().unwrap().0.set(&activity);
+            let (c, cid) = conn.take().unwrap();
+            let r = match within(&busy, t.io_timeout, move || { let mut c = c; let r = c.set(&activity); (c, r) }) {
+                Some((c, r)) => { conn = Some((c, cid)); r }
+                None => Err(Fail::Io), // no answer in time: treated like a closed pipe
+            };
             let at = Instant::now();
             guard = m.lock().unwrap_or_else(|e| e.into_inner());
             sends.push_back(at);
@@ -425,7 +453,7 @@ fn worker(inner: Arc<(Mutex<Shared>, Condvar)>, ep: Endpoint, t: Timing) {
         guard = cv.wait_timeout(guard, d).unwrap_or_else(|e| e.into_inner()).0;
     }
     drop(guard);
-    if let Some((mut c, _)) = conn { let _ = c.set(&None); }
+    if let Some((c, _)) = conn { hang_up(c, true); }
 }
 
 // ---------------------------------------------------------------- Tauri commands
@@ -536,7 +564,9 @@ mod tests {
     fn endpoint(base: &str) -> Endpoint { Endpoint { base: base.into(), unix_dirs: vec![std::env::temp_dir()] } }
 
     #[derive(Debug)]
-    enum Ev { Hello(Value), Activity(Value), Gone }
+    /// `Activity` carries when the fake server read the frame, taken before it replies: the worker can only stamp a
+    /// send after that reply, so gaps measured here are lower bounds of the worker's own, whatever the scheduling.
+    enum Ev { Hello(Value), Activity(Value, Instant), Gone }
 
     /// Accepts `conns` connections; each answers the handshake and then `per_conn` SET_ACTIVITY frames
     /// (None = until the client hangs up), then hangs up itself.
@@ -554,10 +584,11 @@ mod tests {
                 let mut n = 0;
                 while per_conn.map_or(true, |m| n < m) {
                     let Ok((op, msg)) = read_frame(&mut *p) else { break };
+                    let got = Instant::now();
                     assert_eq!(op, OP_FRAME);
                     let reply = json!({ "cmd": "SET_ACTIVITY", "data": msg["args"]["activity"], "evt": null, "nonce": msg["nonce"] });
                     write_frame(&mut *p, OP_FRAME, reply.to_string().as_bytes()).unwrap();
-                    let _ = tx.send(Ev::Activity(msg));
+                    let _ = tx.send(Ev::Activity(msg, got));
                     n += 1;
                 }
                 drop(p);
@@ -569,7 +600,8 @@ mod tests {
     fn next(rx: &mpsc::Receiver<Ev>, secs: u64) -> Ev { rx.recv_timeout(Duration::from_secs(secs)).expect("fake Discord got nothing") }
     fn fast() -> Timing {
         Timing { min_gap: Duration::from_millis(300), window: Duration::from_millis(1500), window_max: 3,
-            backoff_min: Duration::from_millis(50), backoff_max: Duration::from_millis(200), keepalive: Duration::from_secs(30) }
+            backoff_min: Duration::from_millis(50), backoff_max: Duration::from_millis(200), keepalive: Duration::from_secs(30),
+            io_timeout: Duration::from_secs(2) }
     }
     fn song(title: &str) -> Value { json!({ "details": title, "state": "por Alguém", "assets": { "large_image": "rizetune" } }) }
     const ID: &str = "123456789012345678";
@@ -583,7 +615,7 @@ mod tests {
         p.configure(true, ID);
         let Ev::Hello(h) = next(&rx, 5) else { panic!() };
         assert_eq!(h, json!({ "v": 1, "client_id": ID }));
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
+        let Ev::Activity(m, _) = next(&rx, 5) else { panic!() };
         assert_eq!(m["cmd"], "SET_ACTIVITY");
         assert_eq!(m["args"]["pid"], std::process::id());
         assert_eq!(m["args"]["activity"]["details"], "Unravel");
@@ -592,7 +624,7 @@ mod tests {
         assert_eq!(p.status()["connected"], true);
         // clearing sends a null activity
         p.set(None);
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
+        let Ev::Activity(m, _) = next(&rx, 5) else { panic!() };
         assert!(m["args"]["activity"].is_null());
         // turning it off hangs up (after a last clear, already sent)
         p.configure(false, ID);
@@ -601,44 +633,82 @@ mod tests {
 
     #[test]
     fn throttles_and_coalesces() {
+        // Every bound below is checked on the fake server's receive times (see `Ev`), and the gaps are wide enough
+        // that a busy machine (the whole suite in parallel) can't push a correct worker past them.
+        let t = Timing { min_gap: Duration::from_millis(1000), window: Duration::from_millis(3000), window_max: 3, ..fast() };
         let base = uniq();
         let rx = fake_discord(&base, 1, None);
-        let p = Presence::with(endpoint(&base), fast());
+        let p = Presence::with(endpoint(&base), t.clone());
         p.configure(true, ID);
         p.set(Some(song("Faixa 0")));
         assert!(matches!(next(&rx, 5), Ev::Hello(_)));
-        assert!(matches!(next(&rx, 5), Ev::Activity(_)));
-        // a burst of updates of the same song (pause / seek spam): only the latest gets out, after min_gap
-        let t0 = Instant::now();
+        let Ev::Activity(_, r0) = next(&rx, 5) else { panic!() };
+        let mut frames = vec![("Faixa 0".to_string(), r0)];
+        // a burst of updates of the same song (pause / seek spam): coalesced, and never closer than min_gap
         for i in 0..20 { p.set(Some(json!({ "details": "Faixa 0", "state": format!("seek {i}") }))); }
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
-        assert_eq!(m["args"]["activity"]["state"], "seek 19");
-        assert!(t0.elapsed() >= Duration::from_millis(250), "sent before min_gap: {:?}", t0.elapsed());
-        assert!(rx.recv_timeout(Duration::from_millis(600)).is_err(), "coalesced updates must not trickle out");
-        // song changes go out at once while the window budget allows (3 per 1.5 s here)
-        let t1 = Instant::now();
+        let mut burst = vec![];
+        loop {
+            let Ev::Activity(m, at) = next(&rx, 5) else { panic!() };
+            assert_eq!(m["args"]["activity"]["details"], "Faixa 0");
+            let st = m["args"]["activity"]["state"].as_str().unwrap().to_string();
+            burst.push(at);
+            frames.push(("Faixa 0".into(), at));
+            if st == "seek 19" { break; }
+        }
+        assert!(burst.len() <= 2, "20 updates of one song must collapse into the latest: {} frames", burst.len());
+        let mut prev = r0;
+        for at in &burst { assert!(at.duration_since(prev) >= t.min_gap, "sent before min_gap: {:?}", at.duration_since(prev)); prev = *at; }
+        // a song change skips min_gap: it arrives sooner after the last frame than a throttled update could,
+        // and is the very next frame (nothing of the burst trickles out ahead of it)
         p.set(Some(song("Faixa 1")));
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
+        let Ev::Activity(m, at) = next(&rx, 5) else { panic!() };
         assert_eq!(m["args"]["activity"]["details"], "Faixa 1");
-        assert!(t1.elapsed() < Duration::from_millis(250), "song change was delayed: {:?}", t1.elapsed());
+        assert!(at.duration_since(prev) < t.min_gap, "song change waited for min_gap: {:?}", at.duration_since(prev));
+        frames.push(("Faixa 1".into(), at));
         // never more than window_max frames in any window
-        let mut at = vec![];
+        let before = frames.len();
         let (tx2, rx2) = mpsc::channel();
         std::thread::spawn(move || {
             for i in 2..12 { p.set(Some(song(&format!("Faixa {i}")))); std::thread::sleep(Duration::from_millis(150)); }
             let _ = tx2.send(p);
         });
-        let end = Instant::now() + Duration::from_secs(8);
-        while let Ok(Ev::Activity(m)) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            at.push((Instant::now(), m["args"]["activity"]["details"].as_str().unwrap().to_string()));
-            if m["args"]["activity"]["details"] == "Faixa 11" { break; }
+        let end = Instant::now() + Duration::from_secs(20);
+        while let Ok(Ev::Activity(m, at)) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            let d = m["args"]["activity"]["details"].as_str().unwrap().to_string();
+            assert_ne!(d, "Faixa 0", "a coalesced update trickled out late");
+            frames.push((d.clone(), at));
+            if d == "Faixa 11" { break; }
         }
-        assert_eq!(at.last().map(|x| x.1.as_str()), Some("Faixa 11"), "the latest song must win");
-        assert!(at.len() < 10, "every update was sent: {}", at.len());
+        assert_eq!(frames.last().map(|x| x.0.as_str()), Some("Faixa 11"), "the latest song must win");
+        assert!(frames.len() - before < 10, "every update was sent: {}", frames.len() - before);
         // window_max = 3: any 4 frames in a row span at least one window
-        for w in at.windows(4) { assert!(w[3].0.duration_since(w[0].0) >= Duration::from_millis(1400), "rate limit broken"); }
+        for w in frames.windows(4) { assert!(w[3].1.duration_since(w[0].1) >= t.window, "rate limit broken: {:?}", w[3].1.duration_since(w[0].1)); }
         let p = rx2.recv().unwrap();
-        assert!(p.status()["sent"].as_u64().unwrap() >= 4);
+        // the worker counts a frame once it has read Discord's reply, a moment after the server saw it
+        let end = Instant::now() + Duration::from_secs(5);
+        while p.status()["sent"].as_u64().unwrap() < frames.len() as u64 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+        assert_eq!(p.status()["sent"].as_u64().unwrap(), frames.len() as u64);
+    }
+
+    #[test]
+    fn frozen_discord_does_not_park_the_worker() {
+        let base = uniq();
+        let mut accept = listen(&base);
+        let (hold_tx, hold_rx) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let mut p = accept();
+            let _ = read_frame(&mut *p); // the handshake, never answered
+            let _ = hold_rx.recv_timeout(Duration::from_secs(30));
+            drop(p);
+        });
+        let p = Presence::with(endpoint(&base), Timing { io_timeout: Duration::from_millis(300), ..fast() });
+        p.configure(true, ID);
+        let end = Instant::now() + Duration::from_secs(5);
+        while p.status()["error"] != "not_running" && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+        let s = p.status();
+        assert_eq!(s["error"], "not_running", "the worker is still waiting on the frozen pipe");
+        assert_eq!(s["connected"], false);
+        drop(hold_tx);
     }
 
     #[test]
@@ -654,13 +724,13 @@ mod tests {
         // Discord opens: the backoff finds it and the current song shows up. It "restarts" after one frame.
         let rx = fake_discord(&base, 2, Some(1));
         assert!(matches!(next(&rx, 5), Ev::Hello(_)));
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
+        let Ev::Activity(m, _) = next(&rx, 5) else { panic!() };
         assert_eq!(m["args"]["activity"]["details"], "Unravel");
         assert!(matches!(next(&rx, 5), Ev::Gone));
         // the next update notices the dead pipe, reconnects and re-sends the latest state
         p.set(Some(song("Katharsis")));
         assert!(matches!(next(&rx, 5), Ev::Hello(_)));
-        let Ev::Activity(m) = next(&rx, 5) else { panic!() };
+        let Ev::Activity(m, _) = next(&rx, 5) else { panic!() };
         assert_eq!(m["args"]["activity"]["details"], "Katharsis");
         assert_eq!(p.status()["connected"], true);
     }

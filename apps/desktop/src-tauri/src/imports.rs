@@ -2,7 +2,7 @@
 //! Spotify (public embed + full list through an off-screen window), Apple Music and Deezer short links.
 //! The pages are fetched here because the app's webview can't read other sites (CORS).
 
-use crate::online::guard;
+use crate::online::{guard, Hop};
 use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -14,16 +14,41 @@ const PAGES: &[&str] = &[
     "https://www.deezer.com/", "https://spotify.link/", "https://spotify.app.link/",
 ];
 
+/// Hosts a short link may pass through on its way to the playlist (each redirect is checked before it is fetched).
+const HOPS: &[&str] = &["open.spotify.com", "music.apple.com", "link.deezer.com", "deezer.page.link", "www.deezer.com", "deezer.com", "spotify.link", "spotify.app.link"];
+
+/// Where `web_page` may start: https, no credentials or port, and one of `PAGES` by host and path.
+fn page_ok(u: &tauri::Url) -> bool {
+    crate::online::https_to(u, |_| true) && PAGES.iter().any(|p| {
+        let (host, path) = p["https://".len()..].split_once('/').unwrap_or((p, ""));
+        u.host_str() == Some(host) && u.path().starts_with(&format!("/{path}"))
+    })
+}
+fn hop_ok(u: &tauri::Url) -> bool { crate::online::https_to(u, |h| HOPS.contains(&h)) }
+
 /// GET a public page of a music platform → { url (after redirects), text }.
 #[tauri::command]
 pub async fn web_page(url: String) -> Result<Value, String> {
     guard()?;
-    if !PAGES.iter().any(|p| url.starts_with(p)) { return Err("site não suportado".into()); }
+    let mut start = tauri::Url::parse(url.trim()).map_err(|_| "site não suportado")?;
+    start.set_fragment(None);
+    if !page_ok(&start) { return Err("site não suportado".into()); }
     tauri::async_runtime::spawn_blocking(move || {
-        let r = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).redirects(8).build()
-            .get(&url).set("User-Agent", UA).set("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8").call()
-            .map_err(|e| match e { ureq::Error::Status(c, _) => format!("o site respondeu HTTP {c} (playlist privada?)"), e => e.to_string() })?;
-        let final_url = r.get_url().to_string();
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).redirects(0).build();
+        let send = |u: &str| agent.get(u).set("User-Agent", UA).set("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8").call().map_err(Box::new);
+        let (r, at) = match crate::online::follow(start, hop_ok, send) {
+            Ok(x) => x,
+            // a short link pointing off the list: report where it goes (all the UI wants from a short link)
+            // without fetching it
+            Err(Hop::Refused(next)) if next.scheme() == "https" => return Ok(json!({ "url": next.as_str(), "text": "" })),
+            Err(Hop::Refused(_)) => return Err("site não suportado".into()),
+            Err(Hop::Http(e)) => return Err(match *e {
+                ureq::Error::Status(c, _) => format!("o site respondeu HTTP {c} (playlist privada?)"),
+                e => e.to_string(),
+            }),
+            Err(Hop::Bad(e)) => return Err(e),
+        };
+        let final_url = at.to_string();
         let mut text = String::new();
         std::io::Read::read_to_string(&mut r.into_reader().take(16 * 1024 * 1024), &mut text).map_err(|e| e.to_string())?;
         Ok(json!({ "url": final_url, "text": text }))
@@ -90,4 +115,28 @@ pub async fn spotify_playlist(app: AppHandle, id: String) -> Result<String, Stri
         .await.map_err(|e| e.to_string())?;
     let _ = win.destroy();
     match res { Ok(r) => r, Err(_) => Err("o Spotify demorou demais para responder".into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn u(s: &str) -> tauri::Url { tauri::Url::parse(s).unwrap() }
+
+    #[test]
+    fn pages_are_matched_by_host_and_path() {
+        assert!(page_ok(&u("https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M")));
+        assert!(page_ok(&u("https://link.deezer.com/s/30ABCdef")));
+        assert!(page_ok(&u("https://music.apple.com/br/playlist/x/pl.u-123")));
+        assert!(!page_ok(&u("https://open.spotify.com/playlist/x"))); // only the embed is fetched directly
+        assert!(!page_ok(&u("https://music.apple.com@evil.example/")));
+        assert!(!page_ok(&u("https://www.deezer.com.evil.example/")));
+        assert!(!page_ok(&u("http://www.deezer.com/br/playlist/1")));
+        assert!(!page_ok(&u("https://www.deezer.com:444/br/playlist/1")));
+    }
+
+    #[test]
+    fn redirect_hops_stay_on_music_sites() {
+        assert!(hop_ok(&u("https://open.spotify.com/playlist/x?si=1")) && hop_ok(&u("https://www.deezer.com/br/playlist/1")));
+        assert!(!hop_ok(&u("https://evil.example/")) && !hop_ok(&u("http://open.spotify.com/")) && !hop_ok(&u("https://127.0.0.1/")));
+    }
 }

@@ -27,6 +27,16 @@ pub(crate) struct Spec {
     pub frames: u64,
 }
 
+impl Spec {
+    /// Header fields come from the file: a zero rate or channel count would divide by zero later (layout, seeking),
+    /// and absurd values overflow the WAV header's u32 byte rate.
+    fn checked(self) -> Result<Self, String> {
+        if self.rate == 0 || self.rate > 1_536_000 { return Err(format!("taxa de amostragem inválida ({})", self.rate)); }
+        if self.channels == 0 || self.channels > 8 { return Err(format!("número de canais não suportado ({})", self.channels)); }
+        Ok(self)
+    }
+}
+
 /// A decoder that can start anywhere. Samples are interleaved, full-scale i32 (MSB aligned).
 pub(crate) trait Pcm: Send {
     fn spec(&self) -> &Spec;
@@ -44,8 +54,18 @@ fn out_bits(src: u32, float: bool) -> u16 {
     if float { 24 } else if src <= 16 { 16 } else if src <= 24 { 24 } else { 32 }
 }
 
+/// A bug in a decoder crate on a damaged file must cost one song, not the app: every entry point that runs
+/// third-party parsing goes through here (the release profile unwinds for this reason).
+pub(crate) fn contained<T>(what: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(format!("{what}: arquivo danificado")))
+}
+
 /// Does this file need decoding (and with what)? `None` → the webview plays it as it is.
 pub(crate) fn kind(path: &Path) -> Option<Kind> {
+    contained("probe", || Ok(probe(path))).ok().flatten()
+}
+
+fn probe(path: &Path) -> Option<Kind> {
     let mut f = File::open(path).ok()?;
     let mut h = [0u8; 12];
     let n = f.read(&mut h).ok()?;
@@ -72,12 +92,13 @@ pub(crate) fn kind(path: &Path) -> Option<Kind> {
 
 /// Open a decoder for a file `kind` said needs one.
 pub(crate) fn open(path: &Path) -> Result<Box<dyn Pcm>, String> {
-    match kind(path).ok_or("formato não suportado")? {
-        Kind::Symphonia => Ok(Box::new(sym::Sym::open(path)?)),
+    let k = kind(path).ok_or("formato não suportado")?;
+    contained("open", || match k {
+        Kind::Symphonia => Ok(Box::new(sym::Sym::open(path)?) as Box<dyn Pcm>),
         Kind::WavPack => Ok(Box::new(wv::Wv::open(path)?)),
         Kind::Ape => Ok(Box::new(ape::Ape::open(path)?)),
         Kind::Dsf | Kind::Dff => Ok(Box::new(dsd::Dsd::open(path)?)),
-    }
+    })
 }
 
 // ---------------------------------------------------------------- WAV stream
@@ -234,7 +255,7 @@ mod sym {
             let Some(CodecParameters::Audio(p)) = &t.codec_params else { return Err("sem faixa de áudio".into()) };
             let dec = symphonia::default::get_codecs().make_audio_decoder(p, &AudioDecoderOptions::default()).map_err(|e| e.to_string())?;
             let rate = p.sample_rate.ok_or("taxa de amostragem desconhecida")?;
-            let channels = p.channels.as_ref().map(|c| c.count()).ok_or("canais desconhecidos")? as u16;
+            let channels = u16::try_from(p.channels.as_ref().map(|c| c.count()).ok_or("canais desconhecidos")?).unwrap_or(0);
             use symphonia::core::audio::sample::SampleFormat as F;
             let float = matches!(p.sample_format, Some(F::F32 | F::F64));
             // MP4 leaves the depth to the ALAC magic cookie (byte 5)
@@ -245,7 +266,8 @@ mod sym {
             let frames = t.num_frames
                 .or_else(|| Some(super::ts_to_frames(t.duration?.get() as i64, tb?, rate)))
                 .ok_or("duração desconhecida")?;
-            Ok(Sym { track: t.id, tb, spec: Spec { rate, channels, bits, frames }, fmt, dec, tmp: Vec::new(), fresh: true })
+            let spec = Spec { rate, channels, bits, frames }.checked()?;
+            Ok(Sym { track: t.id, tb, spec, fmt, dec, tmp: Vec::new(), fresh: true })
         }
     }
 
@@ -323,11 +345,12 @@ mod wv {
             let first = blocks.first().ok_or("WavPack vazio")?;
             let mut raw = Vec::new();
             let d = decode(&mut file, first, &mut raw)?;
-            let frames = blocks.last().map(|b| b.index + b.samples as u64 - first.index).unwrap_or(0);
+            // indexes come from the file: a block numbered before the first must not wrap around
+            let frames = blocks.last().map(|b| (b.index + b.samples as u64).saturating_sub(first.index)).unwrap_or(0);
             let bits = out_bits(d.bits_per_sample, d.is_float);
             Ok(Wv {
                 file, blocks, next: 0, float: d.is_float, shift: 32 - d.bits_per_sample.clamp(8, 32), raw,
-                spec: Spec { rate: d.sample_rate, channels: d.channels as u16, bits, frames },
+                spec: Spec { rate: d.sample_rate, channels: u16::try_from(d.channels).unwrap_or(0), bits, frames }.checked()?,
             })
         }
     }
@@ -336,9 +359,9 @@ mod wv {
         fn spec(&self) -> &Spec { &self.spec }
         fn seek(&mut self, frame: u64) -> Result<u64, String> {
             let base = self.blocks[0].index;
-            let i = self.blocks.partition_point(|b| b.index - base + b.samples as u64 <= frame).min(self.blocks.len() - 1);
+            let i = self.blocks.partition_point(|b| (b.index + b.samples as u64).saturating_sub(base) <= frame).min(self.blocks.len() - 1);
             self.next = i;
-            Ok(self.blocks[i].index - base)
+            Ok(self.blocks[i].index.saturating_sub(base).min(frame))
         }
         fn read(&mut self, out: &mut Vec<i32>) -> Result<bool, String> {
             let Some(b) = self.blocks.get(self.next) else { return Ok(false) };
@@ -364,7 +387,7 @@ mod ape {
         pub fn open(path: &Path) -> Result<Self, String> {
             let dec = ape_decoder::ApeDecoder::new(BufReader::new(File::open(path).map_err(|e| e.to_string())?)).map_err(|e| format!("APE: {e}"))?;
             let i = dec.info();
-            let spec = Spec { rate: i.sample_rate, channels: i.channels, bits: out_bits(i.bits_per_sample as u32, false), frames: i.total_samples };
+            let spec = Spec { rate: i.sample_rate, channels: i.channels, bits: out_bits(i.bits_per_sample as u32, false), frames: i.total_samples }.checked()?;
             Ok(Ape { src_bits: i.bits_per_sample, dec, next: 0, spec })
         }
     }
@@ -375,7 +398,7 @@ mod ape {
             if self.dec.total_frames() == 0 { return Ok(0); }
             let r = self.dec.seek(frame).map_err(|e| format!("APE: {e}"))?;
             self.next = r.frame_index;
-            Ok(r.actual_sample - r.skip_samples as u64)
+            Ok(r.actual_sample.saturating_sub(r.skip_samples as u64).min(frame))
         }
         fn read(&mut self, out: &mut Vec<i32>) -> Result<bool, String> {
             if self.next >= self.dec.total_frames() { return Ok(false); }
@@ -445,6 +468,27 @@ pub(crate) mod dsd {
 
     fn rev(b: u8) -> u8 { b.reverse_bits() }
 
+    /// The PROP/SND chunk's sub-chunks (FS, CHNL, CMPR). Sizes are untrusted: every bound saturates at the buffer.
+    pub(crate) fn prop(p: &[u8], rate: &mut u32, ch: &mut usize) -> Result<(), String> {
+        let mut o = 4; // "SND "
+        while p.len().saturating_sub(o) >= 12 {
+            let id = &p[o..o + 4];
+            let sz = u64::from_be_bytes(p[o + 4..o + 12].try_into().unwrap());
+            let start = o + 12;
+            let end = usize::try_from(sz).map_or(p.len(), |n| start.saturating_add(n).min(p.len()));
+            let d = &p[start..end];
+            match id {
+                b"FS  " if d.len() >= 4 => *rate = u32::from_be_bytes(d[..4].try_into().unwrap()),
+                b"CHNL" if d.len() >= 2 => *ch = u16::from_be_bytes([d[0], d[1]]) as usize,
+                b"CMPR" if d.len() >= 4 && &d[..4] != b"DSD " => return Err("DFF comprimido (DST) não é suportado".into()),
+                _ => {}
+            }
+            let Some(next) = usize::try_from(sz.saturating_add(sz & 1)).ok().and_then(|n| start.checked_add(n)) else { break };
+            o = next;
+        }
+        Ok(())
+    }
+
     impl Dsd {
         pub fn open(path: &Path) -> Result<Self, String> {
             let mut file = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
@@ -469,6 +513,7 @@ pub(crate) mod dsd {
                 let mut b = [0u8; 12];
                 file.read_exact(&mut b).map_err(e)?;
                 if &b[8..12] != b"DSD " { return Err("DFF inválido".into()); }
+                let file_len = file.get_ref().metadata().map_err(e)?.len();
                 let (mut rate, mut ch, mut data, mut len) = (0u32, 0usize, 0u64, 0u64);
                 let mut pos = 16u64;
                 let mut hd = [0u8; 12];
@@ -479,25 +524,16 @@ pub(crate) mod dsd {
                         b"PROP" => {
                             let mut p = vec![0u8; size.min(1 << 16) as usize];
                             file.read_exact(&mut p).map_err(e)?;
-                            let mut o = 4; // "SND "
-                            while o + 12 <= p.len() {
-                                let id = &p[o..o + 4];
-                                let sz = u64::from_be_bytes(p[o + 4..o + 12].try_into().unwrap()) as usize;
-                                let d = &p[o + 12..(o + 12 + sz).min(p.len())];
-                                match id {
-                                    b"FS  " if d.len() >= 4 => rate = u32::from_be_bytes(d[..4].try_into().unwrap()),
-                                    b"CHNL" if d.len() >= 2 => ch = u16::from_be_bytes([d[0], d[1]]) as usize,
-                                    b"CMPR" if d.len() >= 4 && &d[..4] != b"DSD " => return Err("DFF comprimido (DST) não é suportado".into()),
-                                    _ => {}
-                                }
-                                o += 12 + sz + (sz & 1);
-                            }
+                            prop(&p, &mut rate, &mut ch)?;
                         }
-                        b"DSD " => { data = body; len = size; }
+                        // a chunk may claim more than the file holds: only what is really there is audio
+                        b"DSD " => { data = body; len = size.min(file_len.saturating_sub(body)); }
                         b"DST " => return Err("DFF comprimido (DST) não é suportado".into()),
                         _ => {}
                     }
-                    pos = body + size + (size & 1);
+                    // sizes come from the file: an overflowing one ends the walk instead of wrapping back to the start
+                    let Some(next) = body.checked_add(size).and_then(|n| n.checked_add(size & 1)) else { break };
+                    pos = next;
                 }
                 if ch == 0 || ch > 6 || data == 0 { return Err("DFF inválido".into()); }
                 (Layout::Dff, data, ch, rate, len / ch as u64, false)
@@ -508,7 +544,7 @@ pub(crate) mod dsd {
             let mut decim = 32usize;
             while rate as usize / decim > 192_000 { decim *= 2; }
             let f = Filter::new(decim);
-            let spec = Spec { rate: rate / decim as u32, channels: ch as u16, bits: 24, frames: bytes / f.step as u64 };
+            let spec = Spec { rate: rate / decim as u32, channels: ch as u16, bits: 24, frames: bytes / f.step as u64 }.checked()?;
             Ok(Dsd { file, layout, data, ch, bytes, lsb, next: 0, hist: vec![vec![IDLE; f.taps]; ch], f, spec })
         }
 
