@@ -40,6 +40,8 @@ class BackupTest {
             """{"app":"rizetune-local","playlists":[{"id":1,"name":"x","entries":[{"e":1}]}]}""", // entry without track
             """{"app":"rizetune-local","plays":[{"t":"abc","at":1,"ms":1}]}""",                  // track id not a number
             """{"app":"rizetune-local","plays":[{"t":1,"at":1}]}""",                             // no played ms
+            """{"app":"rizetune-local","plays":[{"t":1,"at":1,"ms":1,"done":"yes"}]}""",          // flags must be booleans (or 0/1)
+            """{"app":"rizetune-local","plays":[{"t":1,"at":1,"ms":1,"skip":{}}]}""",
             """{"app":"rizetune-local","likes":[{"id":-5,"at":1,"o":"dz:1"}]}""",                // liked song from the internet not an object
             """{"app":"rizetune-local","likes":[{"id":-5,"at":1,"o":{"title":"x"}}]}""",          // … or without its key
             """{"app":"rizetune-local","playlists":[{"id":1,"name":"x","entries":[{"e":1,"t":-5,"o":[]}]}]}""",
@@ -59,6 +61,24 @@ class BackupTest {
             val e = assertThrows(c, IllegalArgumentException::class.java) { validateBackup(JSONObject(c)) }
             assertEquals("arquivo de backup corrompido", e.message)
         }
+    }
+
+    @Test fun playsKeepDoneAndSkip() {
+        validateBackup(JSONObject("""{"app":"rizetune-local","plays":[{"t":1,"at":1,"ms":1,"done":true,"skip":false},{"t":2,"at":2,"ms":2,"done":0,"skip":1},{"t":3,"at":3,"ms":3}]}"""))
+        // older plays have no flags: neither done nor skipped
+        assertEquals(LocalStore.Play(3, 3, 3, false, false), parsePlay(JSONObject("""{"t":3,"at":3,"ms":3}""")))
+        assertEquals(LocalStore.Play(2, 2, 2, false, true), parsePlay(JSONObject("""{"t":2,"at":2,"ms":2,"done":0,"skip":1}""")))
+        // across devices the flags travel with the play
+        val j = remapBackup(JSONObject(WEB), here).getJSONArray("plays").getJSONObject(0)
+        assertTrue(parsePlay(j).done)
+    }
+
+    @Test fun playerEventsBecomePlaysWithTheirFlags() {
+        val p = playOf(JSONObject().put("trackId", 7).put("startedAt", "2026-12-20T10:00:00Z").put("playedMs", 9_000).put("completed", false).put("skipped", true), 0)!!
+        assertEquals(LocalStore.Play(7, 1_797_760_800_000, 9_000, false, true), parsePlay(p))
+        assertTrue(p.has("done") && p.has("skip"))
+        assertEquals(LocalStore.Play(8, 42, 0, false, false), parsePlay(playOf(JSONObject().put("trackId", 8), 42)!!))
+        assertEquals(null, playOf(JSONObject().put("playedMs", 1), 0))
     }
 
     @Test fun gradesPassInBothShapes() {

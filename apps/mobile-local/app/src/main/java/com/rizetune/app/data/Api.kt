@@ -276,7 +276,14 @@ class Api(private val session: Session, private val ctx: Context) {
     }
 
     // ---------------------------------------------------------------- listening history → recent, Smart Radio, Rize Recap
-    suspend fun postEvents(events: JSONArray) = store.addPlays(events)
+    /** Bumped when the history changes (a play logged, a backup restored, a wipe): Início recomputes its shelves. */
+    val playsVersion = MutableStateFlow(0)
+    suspend fun postEvents(events: JSONArray) { store.addPlays(events); playsVersion.value++ }
+    /** Início's shelves (see [buildHome]), computed off the main thread from the library, history, likes and grades. */
+    suspend fun home(): HomeFeed {
+        val lib = all(); val plays = store.plays(); val likes = likeIds(); val grades = grades()
+        return withContext(Dispatchers.Default) { buildHome(lib, plays, likes, grades, System.currentTimeMillis()) }
+    }
     suspend fun recent(): List<Track> {
         val byId = all().associateBy { it.id }
         val seen = LinkedHashSet<Int>()
@@ -489,9 +496,9 @@ class Api(private val session: Session, private val ctx: Context) {
         val downloads = store.import(withContext(Dispatchers.Default) { remapBackup(j, here) })
         // backups from before the downloads index was included simply leave it as it is
         downloads?.let { d -> withContext(Dispatchers.IO) { online.mergeIndex(restorableDownloads(d)) } }
-        invalidate()
+        invalidate(); playsVersion.value++
     }
-    fun wipe() = store.wipe()
+    fun wipe() { store.wipe(); playsVersion.value++ }
 
     /**
      * Downloads-index entries whose MediaStore id is, on this phone, still the same file (same name or same artist + title).
@@ -588,7 +595,7 @@ fun validateBackup(j: JSONObject) {
                 val e = p.getJSONArray("entries"); for (k in 0 until e.length()) e.getJSONObject(k).let { it.getLong("e"); it.getInt("t"); song(it) }
             }
         }
-        j.optJSONArray("plays")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { it.getInt("t"); it.getLong("at"); it.getLong("ms") } }
+        j.optJSONArray("plays")?.let { a -> for (i in 0 until a.length()) parsePlay(a.getJSONObject(i)) }
         if (j.has("downloads")) j.getJSONObject("downloads").let { d ->
             for (k in d.keys()) { if (k.toIntOrNull() == null) throw org.json.JSONException("id $k"); d.getJSONObject(k) }
         }
@@ -611,7 +618,8 @@ class LocalStore(ctx: Context) {
     /** [online]: entry id → the song from the internet behind that entry (imported playlists, songs added while streaming). */
     data class Pl(val id: Int, val name: String, val createdAt: Long, val entries: List<Pair<Long, Int>>,
                   val online: Map<Long, JSONObject> = emptyMap(), val description: String? = null, val cover: String? = null)
-    data class Play(val trackId: Int, val at: Long, val playedMs: Long)
+    /** [done]: heard to the end; [skip]: skipped early (both false in plays from before they were kept). */
+    data class Play(val trackId: Int, val at: Long, val playedMs: Long, val done: Boolean = false, val skip: Boolean = false)
     /** [online]: a liked song from the internet (its want), so the like survives until — and after — it is downloaded. */
     data class Like(val id: Int, val at: Long, val online: JSONObject?) {
         val key: String? get() = online?.optString("key")?.ifEmpty { null }
@@ -689,17 +697,12 @@ class LocalStore(ctx: Context) {
     suspend fun deletePlaylist(id: Int) = mutatePl { l -> l.filter { it.id != id } }
 
     @Volatile private var playsCache: List<Play>? = null
-    private fun readPlays() = read(playsF).parseEach { o -> Play(o.getInt("t"), o.getLong("at"), o.getLong("ms")) }
+    private fun readPlays() = read(playsF).parseEach(::parsePlay)
     // the cache is filled under the lock: a read racing a write can't put the old list back after the write cleared it
     suspend fun plays(): List<Play> = playsCache ?: io { playsCache ?: readPlays().also { playsCache = it } }
     suspend fun addPlays(events: JSONArray) = io {
         val a = read(playsF)
-        for (i in 0 until events.length()) {
-            val e = events.optJSONObject(i) ?: continue
-            val t = e.optInt("trackId", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } ?: continue
-            val at = runCatching { Instant.parse(e.getString("startedAt")).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
-            a.put(JSONObject().put("t", t).put("at", at).put("ms", e.optLong("playedMs")))
-        }
+        for (i in 0 until events.length()) events.optJSONObject(i)?.let { playOf(it, System.currentTimeMillis()) }?.let(a::put)
         // keep the log bounded (~50k plays)
         val trimmed = if (a.length() > 50_000) JSONArray().apply { for (i in a.length() - 50_000 until a.length()) put(a.get(i)) } else a
         write(playsF, trimmed); playsCache = null

@@ -192,6 +192,25 @@ fun withGrade(m: Map<Int, Grade>, id: Int, g: Int?, online: JSONObject?, now: Lo
     return out
 }
 
+// ---------------------------------------------------------------- plays (history)
+/** A play's `done` / `skip` flag: missing (plays from before them) = false; 0/1 is read too. Anything else is broken. */
+fun playFlag(o: JSONObject, k: String): Boolean = when (val v = o.opt(k)) {
+    null, JSONObject.NULL -> false
+    is Boolean -> v
+    is Number -> v.toInt() != 0
+    else -> throw JSONException("$k: $v")
+}
+
+/** plays.json entry: `{ t, at, ms, done?, skip? }` (the web Local's shape). */
+fun parsePlay(o: JSONObject) = LocalStore.Play(o.getInt("t"), o.getLong("at"), o.getLong("ms"), playFlag(o, "done"), playFlag(o, "skip"))
+
+/** A player event (`trackId`, `startedAt` ISO, `playedMs`, `completed`, `skipped`) → plays.json entry; null = not a play. */
+fun playOf(e: JSONObject, now: Long): JSONObject? {
+    val t = e.optInt("trackId", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } ?: return null
+    val at = runCatching { java.time.Instant.parse(e.getString("startedAt")).toEpochMilli() }.getOrDefault(now)
+    return JSONObject().put("t", t).put("at", at).put("ms", e.optLong("playedMs")).put("done", e.optBoolean("completed")).put("skip", e.optBoolean("skipped"))
+}
+
 // ---------------------------------------------------------------- backups across devices
 private val ALL_MARKS = Regex("\\p{M}+")
 /** Folded like the web's `norm` (NFD, marks dropped, lower case, trimmed). */
