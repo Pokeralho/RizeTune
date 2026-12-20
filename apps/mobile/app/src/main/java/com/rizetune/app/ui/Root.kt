@@ -102,7 +102,7 @@ fun Root() {
     CompositionLocalProvider(LocalNav provides nav) {
       LGestureLayer {
         Box(Modifier.fillMaxSize().background(Rize.Void)) {
-            AnimatedContent(nav.top, transitionSpec = { (fadeIn(androidx.compose.animation.core.tween(220, 40)) + androidx.compose.animation.scaleIn(RizeMotion.sheet(), initialScale = 0.985f) + androidx.compose.animation.slideInVertically(RizeMotion.sheet()) { it / 48 }) togetherWith fadeOut(androidx.compose.animation.core.tween(110)) }, label = "route") { r ->
+            AnimatedContent(nav.top, transitionSpec = { (fadeIn(RizeMotion.tween(220, 40)) + androidx.compose.animation.scaleIn(RizeMotion.sheet(), initialScale = 0.985f) + androidx.compose.animation.slideInVertically(RizeMotion.sheet()) { it / 48 }) togetherWith fadeOut(RizeMotion.tween(110)) }, label = "route") { r ->
                 Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
                     when (r) {
                         Route.Home -> HomeScreen()
@@ -135,7 +135,7 @@ fun Root() {
             }
             FullscreenVisualizer()
             TutorialOverlay()
-            AnimatedVisibility(toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
+            AnimatedVisibility(toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn(RizeMotion.tween(150)) + slideInVertically(RizeMotion.sheet()) { it / 2 }, exit = fadeOut(RizeMotion.tween(110))) {
                 Row(Modifier.padding(horizontal = 16.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated).border(1.dp, Rize.BorderFocus, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mark(Rize.Kakugan, 7.dp); Text(toast ?: "", style = Type.tech.copy(color = Rize.Text))

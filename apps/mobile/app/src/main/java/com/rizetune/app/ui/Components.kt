@@ -175,7 +175,7 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
             if (current || pressed) drawRect(Rize.Kakugan, Offset.Zero, Size(2.dp.toPx(), size.height))
         }
         .pointerInput(t.id) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Tick); onPlay() }, onLongPress = { haptic(Haptic.Light); menu = true }) }
-        .padding(start = 6.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+        .padding(start = 6.dp, end = 0.dp, top = Look.rowPadding.dp, bottom = Look.rowPadding.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LedgerNo(if (showNo) t.trackNo ?: (index + 1) else index + 1, current)
         Cover(t.album.coverHash, 128, Modifier.size(44.dp), art = t.localArt)
@@ -186,6 +186,7 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
                 Text(listOfNotNull(t.artist.name, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        GradeCell(t, showEmpty = false)
         IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
         Box {
             IconBtn(Ico.More, "Mais", size = 34.dp, iconSize = 18.dp) { menu = true }
@@ -204,7 +205,7 @@ fun EqBars(playing: Boolean, color: Color = Rize.Accent) {
     Canvas(Modifier.size(20.dp, 16.dp)) {
         val w = size.width / 7f
         phases.forEachIndexed { i, a ->
-            val h = size.height * (if (playing) a.value else 0.3f)
+            val h = size.height * (if (playing && !Look.reduceMotion) a.value else if (playing) 0.7f else 0.3f)
             drawRoundRect(color, Offset(i * w * 2f, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
@@ -218,6 +219,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
     val offline by app.offline.entries.collectAsState()
     var pickPlaylist by remember { mutableStateOf(false) }
     var override by remember { mutableStateOf(false) }
+    var grade by remember { mutableStateOf(false) }
     DropdownMenu(open, onDismiss, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
         @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, onClick = { onDismiss(); onClick() })
         item("Tocar a seguir") { app.hub.addToQueue(listOf(t), true); app.store.toast.tryEmit("Toca a seguir") }
@@ -225,6 +227,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
         item("Iniciar Smart Radio") { app.hub.startRadio(t) }
         item("Adicionar à playlist…") { pickPlaylist = true }
+        if (t.id > 0) item("Dar nota…") { grade = true }
         if (t.id > 0) { if (t.id in offline) item("Remover do celular") { app.offline.remove(t.id) } else item("Baixar no celular") { app.offline.enqueue(listOf(t)); app.store.toast.tryEmit("Baixando no celular…") } }
         onRemove?.let { item("Remover desta playlist") { it() } }
         item("Ir para o álbum") { nav.go(Route.Album(t.album.id)) }
@@ -236,6 +239,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
     }
     if (pickPlaylist) PlaylistPicker(listOf(t)) { pickPlaylist = false }
     if (override) OverrideDialog(t) { override = false }
+    if (grade) GradePicker(t) { grade = false }
 }
 
 @Composable

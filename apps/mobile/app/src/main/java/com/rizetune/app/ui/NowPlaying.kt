@@ -121,9 +121,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         lyrics = app.offline.lyrics(t.id) ?: runCatching { app.api.lyrics(t.id) }.getOrNull()
     }
 
-    // GPU-only ambient mesh; paused when not playing (and Compose stops drawing in background)
-    val drift1 by rememberInfiniteTransition(label = "mesh").animateFloat(0f, 1f, infiniteRepeatable(tween(26000), RepeatMode.Reverse), label = "d1")
-    val phase = if (ui.playing) drift1 else 0.5f
+    // GPU-only ambient mesh; paused when not playing or with "Reduzir animações" (and Compose stops drawing in background)
+    val still = !ui.playing || Look.reduceMotion
+    val phase = if (still) 0.5f else rememberInfiniteTransition(label = "mesh").animateFloat(0f, 1f, infiniteRepeatable(tween(26000), RepeatMode.Reverse), label = "d1").value
     val land = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val coverScale by animateFloatAsState(if (ui.playing) 1f else 0.9f, RizeMotion.vinyl(), label = "breath")
 
@@ -206,6 +206,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Viz, "Visualizer", tint = Rize.TextSecondary) { haptic(Haptic.Light); VisualState.open = true }
                 IconBtn(Ico.Eq, "DSP / EQ", tint = if (dspOn.enabled && dspOn.bands.any { it.levelDb != 0f }) Rize.Ok else Rize.TextSecondary) { showDsp = true }
                 IconBtn(Ico.Plus, "Adicionar à playlist", tint = Rize.TextSecondary) { showAdd = true }
+                if (t.id > 0) GradeCell(t, showEmpty = true, Modifier.height(40.dp))
                 IconBtn(Ico.Devices, "Ouvir junto / outros aparelhos", tint = if (jam != null) Rize.Accent2 else Rize.TextSecondary) { onClose(); nav.tab(Route.Station) }
             }
             Text(when (ui.shuffle) { Shuffle.OFF -> "EM ORDEM"; Shuffle.REAL -> "ALEATÓRIO"; Shuffle.SMART -> "SMART SHUFFLE" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp),

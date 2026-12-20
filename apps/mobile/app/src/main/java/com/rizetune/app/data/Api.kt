@@ -138,6 +138,15 @@ class Api(private val session: Session) {
     suspend fun likes() = arr("/api/likes").map { it.toTrack() }
     suspend fun setLike(id: Int, on: Boolean) = call(if (on) "PUT" else "DELETE", "/api/likes/$id")
 
+    /** trackId → grade (1..6) for this account. */
+    suspend fun grades(): Map<Int, Int> = parseGrades(call("GET", "/api/grades"))
+    /** Notas tab: graded tracks, highest grade first, each with its grade. */
+    suspend fun gradedTracks(): List<Pair<Track, Int>> = arr("/api/grades/tracks").map { it.toTrack() to it.optInt("grade") }
+    /** null (or 0) removes the grade. */
+    suspend fun setGrade(id: Int, grade: Int?) {
+        if (grade == null || grade == 0) call("DELETE", "/api/grades/$id") else call("PUT", "/api/grades/$id", JSONObject().put("grade", grade))
+    }
+
     suspend fun playlists() = arr("/api/playlists").map { it.toPlaylist() }
     suspend fun playlist(id: Int) = obj("/api/playlists/$id").toPlaylist()
     suspend fun createPlaylist(name: String, collaborative: Boolean, trackIds: List<Int> = emptyList()): Int =

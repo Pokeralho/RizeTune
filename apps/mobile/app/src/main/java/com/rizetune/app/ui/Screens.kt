@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +91,21 @@ fun LoginScreen() {
     var pass by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Rize.Void).statusBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
+    val submit: () -> Unit = submit@{
+        if (busy) return@submit
+        val url = server.trim().trimEnd('/').let { if (it.isEmpty() || it.contains("://")) it else "https://$it" }
+        if (url.isEmpty()) { err = "Informe o endereço do seu servidor RizeTune"; return@submit }
+        busy = true; err = null
+        scope.launch {
+            runCatching { app.api.login(url, user.trim(), pass) }
+                .onFailure { err = if (it.message == "invalid credentials") "Usuário ou senha incorretos" else (it.message ?: "Falha de conexão") }
+            busy = false
+        }
+    }
+    // scrolls instead of squeezing the fields when the keyboard takes half the screen
+    BoxWithConstraints(Modifier.fillMaxSize().background(Rize.Void).statusBarsPadding().imePadding()) {
+      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+          horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Column(Modifier.padding(24.dp).clip(androidx.compose.ui.graphics.RectangleShape).inkPanel().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.fillMaxWidth().screentone(alpha = 0.1f)) {
@@ -100,23 +118,14 @@ fun LoginScreen() {
             Kicker("sintonize sua frequência", Rize.Accent)
             Spacer(Modifier.height(8.dp))
             val colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface)
-            OutlinedTextField(server, { server = it }, label = { Text("Servidor") }, placeholder = { Text("https://music.example.com", color = Rize.TextMuted) }, singleLine = true, colors = colors, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(user, { user = it }, label = { Text("Usuário") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(server, { server = it }, label = { Text("Servidor") }, placeholder = { Text("https://music.example.com", color = Rize.TextMuted) }, singleLine = true, colors = colors, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(user, { user = it }, label = { Text("Usuário") }, singleLine = true, colors = colors, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(pass, { pass = it }, label = { Text("Senha") }, singleLine = true, colors = colors, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { submit() }), modifier = Modifier.fillMaxWidth())
             err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
-            AccentButton(if (busy) "Conectando…" else "Entrar", Modifier.fillMaxWidth()) {
-                if (busy) return@AccentButton
-                val url = server.trim().trimEnd('/').let { if (it.isEmpty() || it.contains("://")) it else "https://$it" }
-                if (url.isEmpty()) { err = "Informe o endereço do seu servidor RizeTune"; return@AccentButton }
-                busy = true; err = null
-                scope.launch {
-                    runCatching { app.api.login(url, user.trim(), pass) }
-                        .onFailure { err = if (it.message == "invalid credentials") "Usuário ou senha incorretos" else (it.message ?: "Falha de conexão") }
-                    busy = false
-                }
-            }
+            AccentButton(if (busy) "Conectando…" else "Entrar", Modifier.fillMaxWidth()) { submit() }
         }
+      }
     }
 }
 
@@ -363,6 +372,7 @@ fun LibraryScreen(initial: String) {
             item { MChip("Playlists", tab == "playlists") { tab = "playlists" } }
             item { MChip("Álbuns", tab == "albums") { tab = "albums" } }
             item { MChip("Curtidas", tab == "liked", Rize.Accent2) { tab = "liked" } }
+            item { MChip("Notas", tab == "grades") { tab = "grades" } }
             item { MChip("No aparelho", tab == "device", Rize.Ok) { tab = "device" } }
             item { MChip("Minhas músicas", tab == "mine") { tab = "mine" } }
             item { MChip("Artistas", tab == "artists") { tab = "artists" } }
@@ -404,6 +414,7 @@ fun LibraryScreen(initial: String) {
                         Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns").uppercase(), style = Type.tech) }
                     } } } } }
             "device" -> DeviceMusicTab()
+            "grades" -> GradesTab()
             "mine" -> { val r by load { app.api.uploads() }
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
@@ -448,6 +459,7 @@ fun AlbumScreen(id: Int) {
     val ui by app.hub.ui.collectAsState()
     val nav = LocalNav.current
     val r by load(id) { app.api.album(id) }
+    var addAll by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
         val a = r?.getOrNull()
         if (a == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
@@ -458,7 +470,9 @@ fun AlbumScreen(id: Int) {
                 AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "ÁLBUM • ${a.title}".uppercase()) }
                 GhostButton("Aleatório") { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase()) }
                 GhostButton("Baixar", color = Rize.Ok) { app.offline.enqueue(a.tracks); app.store.toast.tryEmit("Baixando ${plural(a.tracks.size, "música", "músicas")} no celular") }
+                if (a.tracks.any { it.id > 0 }) GhostButton("Adicionar à playlist") { addAll = true }
             }
+            if (addAll) PlaylistPicker(a.tracks.filter { it.id > 0 }) { addAll = false }
         }
         itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, "ÁLBUM • ${a.title}".uppercase()) }, showNo = true) }
     }

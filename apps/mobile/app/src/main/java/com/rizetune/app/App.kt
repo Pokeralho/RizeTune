@@ -77,7 +77,7 @@ class App : Application() {
     /** Runs on sign-out and on an expired session: the next account must not inherit chats, likes, devices or prefs. */
     private fun resetUserState() {
         live.stop()
-        store.likes.value = emptySet(); store.playlists.value = emptyList()
+        store.likes.value = emptySet(); store.grades.value = emptyMap(); store.playlists.value = emptyList()
         com.rizetune.app.data.Chat.reset()
         com.rizetune.app.ui.ProfileStore.reset(this)
         com.rizetune.app.data.Gestures.reset()
@@ -85,6 +85,7 @@ class App : Application() {
 
     fun refresh() = scope.launch {
         runCatching { store.likes.value = api.likeIds() }
+        runCatching { store.grades.value = api.grades() }
         runCatching { store.playlists.value = api.playlists() }
     }
 
@@ -94,12 +95,26 @@ class App : Application() {
         runCatching { api.setLike(t.id, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
     }
 
+    /** Grade 1..6, or null to remove it. Optimistic, rolled back on failure. */
+    fun setGrade(t: Track, grade: Int?) = scope.launch {
+        if (t.id <= 0) return@launch
+        val g = grade?.takeIf { com.rizetune.app.data.Grades.valid(it) }
+        val before = store.grades.value[t.id]
+        if (g == before) return@launch
+        store.grades.update { if (g == null) it - t.id else it + (t.id to g) }
+        runCatching { api.setGrade(t.id, g) }
+            .onSuccess { if (g != null) com.rizetune.app.data.Grades.info(g, com.rizetune.app.ui.theme.Rize.side)?.let { store.toast.tryEmit("${t.title}: ${it.name}") } }
+            .onFailure { store.grades.update { m -> if (before == null) m - t.id else m + (t.id to before) }; store.toast.tryEmit(it.message ?: "erro") }
+    }
+
     companion object { lateinit var instance: App; private set }
 }
 
 /** App-wide UI state shared by screens. */
 class Store {
     val likes = MutableStateFlow<Set<Int>>(emptySet())
+    /** trackId → grade (1..6) of the signed-in account. */
+    val grades = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val libraryVersion = MutableStateFlow(0)
