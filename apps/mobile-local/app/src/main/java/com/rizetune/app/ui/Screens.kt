@@ -144,8 +144,12 @@ fun HomeScreen() {
     val plays by app.api.playsVersion.collectAsState()
     val data by load { app.api.recentlyAdded() to app.api.tracks() }
     var feed by remember { mutableStateOf(lastFeed) }
-    // ranked off the main thread (Api.home), again whenever the library, the history, likes or grades change
-    LaunchedEffect(lib, plays, likes, grades) { catching { app.api.home() }.onSuccess { lastFeed = it; feed = it } }
+    // ranked off the main thread (Api.home), again whenever the library, the history, likes or grades change;
+    // a burst of changes restarts the wait, so only the last one is ranked (a cancelled run stops between shelves)
+    LaunchedEffect(lib, plays, likes, grades) {
+        if (feed != null) kotlinx.coroutines.delay(300)
+        catching { app.api.home() }.onSuccess { lastFeed = it; feed = it }
+    }
     val prof by ProfileStore.profile
     val user = prof?.displayName?.takeIf { it.isNotBlank() }
     val hour = LocalTime.now().hour

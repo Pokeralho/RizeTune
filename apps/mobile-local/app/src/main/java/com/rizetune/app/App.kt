@@ -68,12 +68,18 @@ class App : Application() {
         rescanJob = scope.launch { delay(3000); rescan() }
     }
     /** Re-read MediaStore (after granting permission, or when files change). */
-    fun rescan() { api.invalidate(); store.libraryVersion.value++; refresh() }
+    fun rescan() { api.invalidate(); store.libraryVersion.update { it + 1 }; refresh() }
 
     fun refresh() = scope.launch {
         runCatching { store.likes.value = api.likeIds() }
-        runCatching { store.grades.value = api.grades() }
+        loadGrades()
         runCatching { store.playlists.value = api.playlists() }
+    }
+
+    /** Bumped by every grade change (main thread): a reload that started before a newer change is not applied over it. */
+    private var gradeSeq = 0
+    private suspend fun loadGrades(seq: Int = gradeSeq) {
+        runCatching { api.grades() }.onSuccess { if (seq == gradeSeq) store.grades.value = it }
     }
 
     fun toggleLike(t: Track) = scope.launch {
@@ -85,16 +91,24 @@ class App : Application() {
             .onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
     }
 
-    /** [g] null takes the grade off. Shown at once; put back if saving fails. */
+    /**
+     * [g] null takes the grade off. Shown at once; if saving fails the old grade is put back, but only while the song
+     * still shows this one (a newer change is never undone).
+     */
     fun setGrade(t: Track, g: Int?) = scope.launch {
-        val before = store.grades.value
+        val mine = ++gradeSeq
+        val before = store.grades.value[t.id]
         store.grades.update { if (g == null) it - t.id else it + (t.id to g) }
         runCatching { api.setGrade(t, g) }
             .onSuccess {
-                runCatching { store.grades.value = api.grades() }
+                loadGrades(mine)
                 if (g != null) store.toast.tryEmit("${t.title}: ${com.rizetune.app.ui.GradeScale.name(g)}")
             }
-            .onFailure { store.grades.value = before; store.toast.tryEmit(it.message ?: "erro") }
+            .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                store.grades.update { m -> if (m[t.id] != g) m else if (before == null) m - t.id else m + (t.id to before) }
+                store.toast.tryEmit(e.message ?: "erro")
+            }
     }
 
     companion object { lateinit var instance: App; private set }

@@ -66,7 +66,8 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
         confirmButton = { AccentButton("Excluir") { confirmDelete = false; scope.launch { catching { app.api.deletePlaylist(p.id) }.onSuccess { app.store.toast.tryEmit("Playlist excluída"); onDone(true) }.onFailure { err = it.message ?: "erro" } } } },
         dismissButton = { GhostButton("Cancelar") { confirmDelete = false } })
 
-    AlertDialog(onDismissRequest = { if (!busy) onDone(false) }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
+    // while a cover is being saved the dialog stays: closing it would cancel the save halfway
+    AlertDialog(onDismissRequest = { if (!busy && !coverBusy) onDone(false) }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
         modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f)),
         title = { Column { Kicker("Playlist"); Text("EDITAR", style = Type.h2, modifier = Modifier.padding(top = 6.dp)); InkStroke(Modifier.padding(top = 4.dp), width = 40.dp, height = 4.dp) } },
         text = {
@@ -80,7 +81,7 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         GhostButton(if (cover != null) "Trocar capa" else "Escolher capa") { if (!coverBusy) choose() }
                         if (cover != null) GhostButton("Capa automática", color = Rize.TextMuted) {
-                            scope.launch { catching { app.api.removePlaylistCover(p.id) }.onSuccess { cover = null }.onFailure { err = it.message ?: "erro" } }
+                            if (!coverBusy) scope.launch { catching { app.api.removePlaylistCover(p.id) }.onSuccess { cover = null }.onFailure { err = it.message ?: "erro" } }
                         }
                     }
                 }
@@ -99,7 +100,7 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
                     }
                 }
                 err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
-                GhostButton("Excluir playlist", color = Rize.Error) { confirmDelete = true }
+                GhostButton("Excluir playlist", color = Rize.Error) { if (!coverBusy) confirmDelete = true }
             }
         },
         confirmButton = {
@@ -113,5 +114,5 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
                 }
             }
         },
-        dismissButton = { GhostButton("Cancelar") { if (!busy) onDone(false) } })
+        dismissButton = { GhostButton("Cancelar") { if (!busy && !coverBusy) onDone(false) } })
 }

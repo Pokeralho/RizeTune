@@ -39,11 +39,13 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        (application as App).scrobbler.flush()
         val p = session?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        (application as App).scrobbler.flush()
         session?.release() // the player itself is owned by PlayerHub (process lifetime)
         session = null
         super.onDestroy()

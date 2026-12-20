@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        com.rizetune.app.App.instance.scrobbler.flush()
         controller?.let { MediaController.releaseFuture(it) }
         controller = null
         super.onStop()

@@ -344,30 +344,39 @@ fun unheard(T: Taste, rng: () -> Double, n: Int = 16): List<Track> {
 
 /**
  * The whole Início: the shelves with enough real data, in order. [hour] picks the time-of-day mix; [day] seeds the
- * randomness (stable for the day, new mixes tomorrow).
+ * randomness (stable for the day, new mixes tomorrow). [check] runs between the steps: the caller passes its
+ * coroutine's `ensureActive()`, so a run that was superseded (a newer play, like or grade) stops early.
  */
 fun buildHome(
     tracks: List<Track>, plays: List<LocalStore.Play>, likes: Set<Int>, grades: Map<Int, Int>, now: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     hour: Int = Instant.ofEpochMilli(now).atZone(zone).hour,
     day: String = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString(),
+    check: () -> Unit = {},
 ): HomeFeed {
+    check()
     val T = buildTaste(tracks, plays, likes, grades, now) { Instant.ofEpochMilli(it).atZone(zone).hour }
+    check()
     val rng = Mulberry32(seedOf("$day|${tracks.size}"))
     val shelves = mutableListOf<Shelf>()
     val firstRun = T.events.size < 3 && likes.isEmpty() && grades.isEmpty()
     val cont = continueListening(T)
+    check()
     if (cont.isNotEmpty()) shelves += Shelf("continue", "Continue de onde parou", tracks = cont)
     val mixes = listOfNotNull(daypartMix(T, hour, rng)) + dailyMixes(T, rng)
+    check()
     if (mixes.isNotEmpty()) shelves += Shelf("mixes", "Feito para você", "Mixes do seu gosto, renovados todo dia", mixes = mixes)
     val top = mostPlayed(T)
     if (top.size >= 3) shelves += Shelf("top", "Suas mais tocadas", "Últimos 90 dias", top)
+    check()
     val sim = similarTo(T, rng)
     if (sim != null && sim.second.size >= 4) shelves += Shelf("similar", "Parecido com ${sim.first.name}", "Do seu acervo, perto do que você tem ouvido", sim.second)
+    check()
     val redis = rediscover(T, rng, 16, cont.mapTo(HashSet()) { it.id })
     if (redis.size >= 3) shelves += Shelf("rediscover", "Redescubra", "Você amava, faz um mês que não toca", redis)
     val high = highGrades(T)
     if (high.size >= 3) shelves += Shelf("grades", "Notas altas", tracks = high)
+    check()
     val fresh = unheard(T, rng)
     if (fresh.size >= 4) shelves += Shelf("unheard", "Ainda sem play", "Do seu acervo, com a sua cara", fresh)
     return HomeFeed(firstRun, shelves, sim?.first, topArtists(T, 6).map { it.name })

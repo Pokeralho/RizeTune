@@ -31,6 +31,7 @@ class Offline(@Suppress("UNUSED_PARAMETER") ctx: Context, @Suppress("UNUSED_PARA
 class Scrobbler(@Suppress("UNUSED_PARAMETER") ctx: Context, private val api: Api) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     fun add(ev: JSONObject) { scope.launch { runCatching { api.postEvents(JSONArray().put(ev)) } } }
-    fun flush() {}
+    /** Plays are batched in memory: written now (the app left the screen, playback stopped). */
+    fun flush() = api.flushHistory()
     fun pending() = 0
 }

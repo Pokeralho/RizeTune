@@ -8,6 +8,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -280,8 +285,8 @@ class Api(private val session: Session, private val ctx: Context) {
 
     // a playlist's own cover: a copy of the picked picture in the app's storage (the original may be moved or deleted)
     private val coversDir get() = File(ctx.filesDir, "covers")
-    private fun ownCover(path: String?) = path != null && path.startsWith(coversDir.absolutePath + File.separator)
-    private suspend fun dropCover(path: String?) { if (ownCover(path)) withContext(Dispatchers.IO) { File(path!!).delete() } }
+    private fun ownCover(path: String?) = isOwnCover(path, coversDir)
+    private suspend fun dropCover(path: String?) { if (ownCover(path)) withContext(Dispatchers.IO) { if (ownCover(path)) File(path!!).canonicalFile.delete() } }
     suspend fun setPlaylistCover(id: Int, uri: android.net.Uri) {
         val f = withContext(Dispatchers.IO) {
             val f = File(coversDir.apply { mkdirs() }, "pl$id-${System.currentTimeMillis()}")
@@ -294,15 +299,21 @@ class Api(private val session: Session, private val ctx: Context) {
             } catch (e: Throwable) { f.delete(); throw e }
             f
         }
-        val old = try { store.setCover(id, f.absolutePath) } catch (e: Throwable) { f.delete(); throw e }
-        dropCover(old)
+        // once saved, the swap finishes even if the screen goes away: the new picture is only deleted when saving it failed
+        withContext(NonCancellable) {
+            val old = try { store.setCover(id, f.absolutePath) } catch (e: Throwable) { withContext(Dispatchers.IO) { f.delete() }; throw e }
+            dropCover(old)
+        }
     }
     /** Back to the songs' covers. */
-    suspend fun removePlaylistCover(id: Int) = dropCover(store.setCover(id, null))
-    /** Pictures no playlist names any more (a restored backup, a wipe). */
+    suspend fun removePlaylistCover(id: Int) = withContext(NonCancellable) { dropCover(store.setCover(id, null)) }
+    /** Pictures no playlist names any more (a restored backup, a wipe); one written in the last minute may be a cover being saved. */
     private suspend fun pruneCovers() {
-        val keep = store.playlists().mapNotNull { it.cover }.toSet()
-        withContext(Dispatchers.IO) { coversDir.listFiles()?.forEach { if (it.absolutePath !in keep) it.delete() } }
+        val keep = store.playlists().mapNotNull { c -> c.cover?.takeIf { ownCover(it) }?.let { runCatching { File(it).canonicalPath }.getOrNull() } }.toSet()
+        withContext(Dispatchers.IO) {
+            val recent = System.currentTimeMillis() - 60_000
+            coversDir.listFiles()?.forEach { if (it.lastModified() < recent && it.canonicalPath !in keep) it.delete() }
+        }
     }
 
     private fun LocalStore.Pl.toModel(byId: Map<Int, Track>, withTracks: Boolean): Playlist {
@@ -321,11 +332,16 @@ class Api(private val session: Session, private val ctx: Context) {
     // ---------------------------------------------------------------- listening history → recent, Smart Radio, Rize Recap
     /** Bumped when the history changes (a play logged, a backup restored, a wipe): Início recomputes its shelves. */
     val playsVersion = MutableStateFlow(0)
-    suspend fun postEvents(events: JSONArray) { store.addPlays(events); playsVersion.value++ }
+    suspend fun postEvents(events: JSONArray) { store.addPlays(events); playsVersion.update { it + 1 } }
+    /** Writes the history kept in memory now (the app went to the background, playback stopped). */
+    fun flushHistory() = store.flushPlaysSoon()
     /** Início's shelves (see [buildHome]), computed off the main thread from the library, history, likes and grades. */
     suspend fun home(): HomeFeed {
         val lib = all(); val plays = store.plays(); val likes = likeIds(); val grades = grades()
-        return withContext(Dispatchers.Default) { buildHome(lib, plays, likes, grades, System.currentTimeMillis()) }
+        return withContext(Dispatchers.Default) {
+            val job = coroutineContext
+            buildHome(lib, plays, likes, grades, System.currentTimeMillis(), check = { job.ensureActive() })
+        }
     }
     suspend fun recent(): List<Track> {
         val byId = all().associateBy { it.id }
@@ -444,11 +460,16 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun replayGain(t: Track): Double? {
         t.replayGainDb?.let { return it }
         gains[gainKey(t)]?.let { return it.takeUnless { g -> g.isNaN() } }
-        val uri = t.localUri?.takeIf { it.startsWith("content:") || it.startsWith("file:") }
-        val g = if (uri == null) null else withContext(Dispatchers.IO) {
-            runCatching { ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { EmbeddedLyrics.replayGain(it) } }.getOrNull()
+        val uri = t.localUri?.takeIf { it.startsWith("content:") || it.startsWith("file:") } ?: return null
+        // only "the file has no gain" is remembered: a file that could not be read (busy, gone, no access) is tried again
+        var known = true
+        val g = withContext(Dispatchers.IO) {
+            try { ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { EmbeddedLyrics.replayGain(it) } ?: run { known = false; null } }
+            catch (e: java.io.IOException) { known = false; null }
+            catch (e: SecurityException) { known = false; null }
+            catch (e: RuntimeException) { null } // a broken tag: read, nothing usable
         }
-        if (uri != null) gains[gainKey(t)] = g ?: Double.NaN
+        if (known) gains[gainKey(t)] = g ?: Double.NaN
         return g
     }
 
@@ -529,20 +550,30 @@ class Api(private val session: Session, private val ctx: Context) {
         val index = JSONObject().apply { for (t in all()) if (t.id > 0) put(t.id.toString(), songKey(t.artist.name, t.title)) }
         return withContext(Dispatchers.IO) { store.export(online.exportIndex(), index) }
     }
-    /** Songs are matched to this phone's library by artist + title when the backup names them (see [remapBackup]). */
-    suspend fun importBackup(json: String) {
+    /**
+     * Songs are matched to this phone's library by artist + title when the backup names them (see [remapBackup]).
+     * Refused when the library is empty and the backup has songs on files, and ([RestoreMismatch]) when most of them
+     * would be left out, unless [force]. The current files are copied aside (.restore.bak) before they are replaced.
+     */
+    suspend fun importBackup(json: String, force: Boolean = false) {
         val j = JSONObject(json)
         validateBackup(j)
         val lib = all()
-        if (lib.isEmpty() && j.has("index") && !j.isNull("index")) throw IllegalStateException("libere o acesso às músicas antes de restaurar")
         val here = LinkedHashMap<Int, String>().apply { for (t in lib) if (t.id > 0) put(t.id, songKey(t.artist.name, t.title)) }
-        val downloads = store.import(withContext(Dispatchers.Default) { remapBackup(j, here) })
+        val (kept, total) = withContext(Dispatchers.Default) { backupCoverage(j, here) }
+        if (lib.isEmpty() && total > 0) throw IllegalStateException("libere o acesso às músicas antes de restaurar")
+        if (!force && kept * 2 < total) throw RestoreMismatch(kept, total)
+        val remapped = withContext(Dispatchers.Default) { sanitizeBackupCovers(remapBackup(j, here), coversDir) }
+        val downloads = store.import(remapped)
         // backups from before the downloads index was included simply leave it as it is
         downloads?.let { d -> withContext(Dispatchers.IO) { online.mergeIndex(restorableDownloads(d)) } }
         catching { pruneCovers() }
-        invalidate(); playsVersion.value++
+        invalidate(); playsVersion.update { it + 1 }
     }
-    fun wipe() { store.wipe(); coversDir.deleteRecursively(); playsVersion.value++ }
+    suspend fun wipe() {
+        withContext(Dispatchers.IO) { store.wipe(); coversDir.deleteRecursively() }
+        playsVersion.update { it + 1 }
+    }
 
     /**
      * Downloads-index entries whose MediaStore id is, on this phone, still the same file (same name or same artist + title).
@@ -585,7 +616,7 @@ private val LRC_ANGLE = Regex("<[^>]*>")
  * Handles several stamps per line, `[mm:ss]` without fraction, `[offset:±ms]` (positive = earlier), CRLF and a BOM.
  * Only the leading time stamps are removed: brackets inside the verse ("[Refrão]") stay.
  * A second line with the same stamp is a translation (as on the web): it goes under the first one instead of
- * becoming a verse of its own; a blank repeat of a stamp is dropped.
+ * becoming a verse of its own; a blank repeat of a stamp, or the same text again at the same stamp, is dropped.
  */
 fun parseLrc(text: String?, source: String? = null): Lyrics {
     val clean = text?.removePrefix("\uFEFF")
@@ -616,6 +647,7 @@ fun parseLrc(text: String?, source: String? = null): Lyrics {
         val prev = merged.lastOrNull()
         when {
             prev == null || prev.t != l.t -> merged += l
+            l.text == prev.text || l.text == prev.translation -> {}   // the same line twice (a doubled file), not a translation
             l.text.isNotEmpty() && prev.text.isNotEmpty() && prev.translation == null -> merged[merged.size - 1] = prev.copy(translation = l.text)
             l.text.isEmpty() -> {}
             else -> merged += l
@@ -658,6 +690,9 @@ fun validateBackup(j: JSONObject) {
         }
     } catch (e: org.json.JSONException) { throw IllegalArgumentException("arquivo de backup corrompido", e) }
 }
+
+/** A play is on disk at most this long after it was logged (also written when the app leaves the screen). */
+private const val PLAYS_FLUSH_MS = 3_000L
 
 /** Likes, playlists and listening history — JSON in the app's private storage (never leaves the phone). */
 class LocalStore(ctx: Context) {
@@ -749,23 +784,45 @@ class LocalStore(ctx: Context) {
         return cover
     }
 
-    @Volatile private var playsCache: List<Play>? = null
+    // the history lives in memory once read: a play is appended there and written out in batches ([flushPlaysSoon])
+    @Volatile private var playsMem: List<Play>? = null
+    private var playsDirty = false
+    private var playsFlush: Job? = null
+    private val bg = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private fun readPlays() = read(playsF).parseEach(::parsePlay)
-    // the cache is filled under the lock: a read racing a write can't put the old list back after the write cleared it
-    suspend fun plays(): List<Play> = playsCache ?: io { playsCache ?: readPlays().also { playsCache = it } }
+    // filled under the lock: a read racing a restore can't put the old list back after it was replaced
+    private fun playsLocked(): List<Play> = playsMem ?: readPlays().also { playsMem = it }
+    suspend fun plays(): List<Play> = playsMem ?: io { playsLocked() }
     suspend fun addPlays(events: JSONArray) = io {
-        val a = read(playsF)
-        for (i in 0 until events.length()) events.optJSONObject(i)?.let { playOf(it, System.currentTimeMillis()) }?.let(a::put)
-        // keep the log bounded (~50k plays)
-        val trimmed = if (a.length() > 50_000) JSONArray().apply { for (i in a.length() - 50_000 until a.length()) put(a.get(i)) } else a
-        write(playsF, trimmed); playsCache = null
+        val now = System.currentTimeMillis()
+        val add = (0 until events.length()).mapNotNull { i -> events.optJSONObject(i)?.let { playOf(it, now) }?.let(::parsePlay) }
+        if (add.isEmpty()) return@io
+        playsMem = boundedPlays(playsLocked(), add)
+        playsDirty = true
+        if (playsFlush == null) playsFlush = bg.launch { delay(PLAYS_FLUSH_MS); writePlays() }
+    }
+    /** Writes the history now if plays are waiting in memory (the app went to the background, playback stopped). */
+    fun flushPlaysSoon() { bg.launch { writePlays() } }
+    private suspend fun writePlays() {
+        try { io { playsFlush = null; flushPlaysLocked() } }
+        catch (e: Exception) { android.util.Log.w("RizeTune", "history: write failed, kept in memory", e) }
+    }
+    /** Under the lock. A failed write keeps the plays marked: the next play or flush tries again. */
+    private fun flushPlaysLocked() {
+        if (!playsDirty) return
+        val p = playsMem ?: return
+        write(playsF, JSONArray().apply { p.forEach { put(playJson(it)) } })
+        playsDirty = false
     }
 
     /** The web Local's shape where it can be (likes, grades, playlists, plays, index), plus this app's downloads index. */
     fun export(downloads: JSONObject, index: JSONObject): String = synchronized(lock) {
+        runCatching { flushPlaysLocked() }
         val now = Instant.now().toString()
+        // the history from memory: plays not written yet go in too
+        val plays = JSONArray().apply { playsLocked().forEach { put(playJson(it)) } }
         JSONObject().put("app", "rizetune-local-android").put("version", 2).put("at", now).put("exportedAt", now)
-            .put("likes", read(likesF)).put("grades", gradesJson(readGrades())).put("playlists", read(plF)).put("plays", read(playsF))
+            .put("likes", read(likesF)).put("grades", gradesJson(readGrades())).put("playlists", read(plF)).put("plays", plays)
             .put("index", index).put("downloads", downloads).toString()
     }
     /**
@@ -774,12 +831,16 @@ class LocalStore(ctx: Context) {
      */
     suspend fun import(j: JSONObject): JSONObject? = io {
         validateBackup(j)
+        // what is here now is copied aside first (plays still in memory included), so a bad restore can be undone by hand
+        flushPlaysLocked()
+        val now = System.currentTimeMillis()
+        for (f in listOf(likesF, plF, playsF, gradesF)) keepRestoreCopy(f, now)
         write(likesF, j.optJSONArray("likes") ?: JSONArray()); write(plF, j.optJSONArray("playlists") ?: JSONArray()); write(playsF, j.optJSONArray("plays") ?: JSONArray())
         j.optJSONObject("grades")?.let { writeAtomic(gradesF, gradesJson(parseGrades(it)).toString()) }
-        playsCache = null
+        playsMem = null; playsDirty = false
         j.optJSONObject("downloads")
     }
-    fun wipe() = synchronized(lock) { likesF.delete(); plF.delete(); playsF.delete(); gradesF.delete(); playsCache = null }
+    fun wipe() = synchronized(lock) { likesF.delete(); plF.delete(); playsF.delete(); gradesF.delete(); playsMem = null; playsDirty = false }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { synchronized(lock) { block() } }
 }

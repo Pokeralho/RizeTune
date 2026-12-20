@@ -153,4 +153,19 @@ class RecsTest {
         assertTrue(h.shelves.filter { it.key in setOf("mixes", "rediscover", "grades") }.none { s -> (s.tracks + s.mixes.flatMap { it.tracks }).any { it.id == 12 } })
         assertTrue(all.isNotEmpty())
     }
+
+    @Test fun aSupersededRunStopsBetweenShelves() {
+        var calls = 0
+        buildHome(lib, history, likes, grades, now, ZoneOffset.UTC, 15, "2026-12-20", check = { calls++ })
+        assertTrue(calls >= 5)
+        // the caller's ensureActive() throws once the run is cancelled: nothing after that point is computed
+        var after = 0
+        val e = runCatching {
+            buildHome(lib, history, likes, grades, now, ZoneOffset.UTC, 15, "2026-12-20", check = { if (++after == 3) throw java.util.concurrent.CancellationException("x") })
+        }.exceptionOrNull()
+        assertTrue(e is java.util.concurrent.CancellationException)
+        assertEquals(3, after)
+        // the shelves themselves are the same with or without checks
+        assertEquals(dump(home()), dump(buildHome(lib, history, likes, grades, now, ZoneOffset.UTC, 15, "2026-12-20", check = {})))
+    }
 }

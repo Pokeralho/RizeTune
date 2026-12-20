@@ -175,4 +175,29 @@ class EmbeddedLyricsTest {
         val t = EmbeddedLyrics.tags(ByteArrayInputStream(f))
         assertNull(t.gainDb); assertNull(t.lyrics)
     }
+
+    /** A FLAC whose Vorbis block is [vc] as is (forged counts and lengths). */
+    private fun flacRaw(vc: ByteArray) = ByteArrayOutputStream().apply {
+        write("fLaC".toByteArray())
+        write(byteArrayOf(0x00, 0, 0, 34)); write(ByteArray(34))
+        write(byteArrayOf(0x84.toByte(), (vc.size shr 16).toByte(), (vc.size shr 8).toByte(), vc.size.toByte())); write(vc)
+    }.toByteArray()
+
+    @Test(timeout = 5_000) fun aForgedHugeCommentCountStopsAtOnce() {
+        val c = "REPLAYGAIN_TRACK_GAIN=-3 dB".toByteArray()
+        for (count in listOf(Int.MAX_VALUE, -1, 1_000_000)) {
+            val vc = le32(3) + "ref".toByteArray() + le32(count) + le32(c.size) + c
+            val t = EmbeddedLyrics.tags(ByteArrayInputStream(flacRaw(vc)))
+            assertNull(t.gainDb); assertNull(t.lyrics)
+        }
+    }
+
+    @Test(timeout = 5_000) fun aCommentRunningPastTheBlockEndsTheList() {
+        val good = "LYRICS=oi".toByteArray()
+        // the second comment claims more bytes than are left: the first one still counts, the rest is ignored
+        val vc = le32(3) + "ref".toByteArray() + le32(3) + le32(good.size) + good + le32(Int.MAX_VALUE) + "x".toByteArray()
+        assertEquals("oi", EmbeddedLyrics.read(ByteArrayInputStream(flacRaw(vc))))
+        // a vendor length past the block: nothing read, no crash
+        assertNull(EmbeddedLyrics.tags(ByteArrayInputStream(flacRaw(le32(Int.MAX_VALUE) + ByteArray(8)))).lyrics)
+    }
 }

@@ -142,13 +142,16 @@ object EmbeddedLyrics {
 
     private fun vorbis(b: ByteArray): FileTags {
         fun le(o: Int) = (b[o].toInt() and 0xff) or ((b[o + 1].toInt() and 0xff) shl 8) or ((b[o + 2].toInt() and 0xff) shl 16) or ((b[o + 3].toInt() and 0xff) shl 24)
-        var p = 4 + le(0)
-        val n = le(p); p += 4
         val found = mutableMapOf<String, String>()
-        repeat(n) {
-            if (p + 4 > b.size) return@repeat
+        val vendor = if (b.size >= 4) le(0) else -1
+        var p = if (vendor < 0 || vendor > b.size - 8) b.size else 4 + vendor
+        // the count comes from the file: each comment takes at least 4 bytes, so a bigger count is a broken block
+        val n = if (p + 4 <= b.size) le(p).also { p += 4 } else 0
+        if (n < 0 || n > (b.size - p) / 4) return FileTags(null, null)
+        for (i in 0 until n) {
+            if (p + 4 > b.size) break
             val l = le(p); p += 4
-            if (l < 0 || p + l > b.size) return@repeat
+            if (l < 0 || l > b.size - p) break
             val kv = String(b, p, l, Charsets.UTF_8); p += l
             val k = kv.substringBefore('=').uppercase()
             if (k in VORBIS_KEYS) if (k !in found) found[k] = kv.substringAfter('=')

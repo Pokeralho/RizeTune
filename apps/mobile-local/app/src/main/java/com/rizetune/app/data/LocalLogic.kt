@@ -109,6 +109,18 @@ fun readObjectFile(f: File): JSONObject {
 
 private fun keepCorrupt(f: File) { runCatching { f.copyTo(File(f.parentFile, "${f.name}.${System.currentTimeMillis()}.bak"), overwrite = false) } }
 
+/**
+ * A copy of [f] beside it (`<name>.<time>.restore.bak`) before a restore replaces it; only the newest [keep] stay.
+ * Missing or empty: nothing to keep. A copy that fails throws, so the restore stops before anything is overwritten.
+ */
+fun keepRestoreCopy(f: File, now: Long = System.currentTimeMillis(), keep: Int = 3) {
+    if (!f.exists() || f.length() == 0L) return
+    f.copyTo(File(f.parentFile, "${f.name}.$now.restore.bak"), overwrite = true)
+    val mine = Regex("^" + Regex.escape(f.name) + "\\.(\\d+)\\.restore\\.bak$")
+    f.parentFile?.listFiles()?.mapNotNull { b -> mine.find(b.name)?.groupValues?.get(1)?.toLongOrNull()?.let { it to b } }
+        ?.sortedByDescending { it.first }?.drop(keep)?.forEach { it.second.delete() }
+}
+
 /** Write via a temp file; rename can fail (some file systems, target busy): then copy over and drop the temp. */
 fun writeAtomic(f: File, text: String) {
     val tmp = File(f.path + ".tmp")
@@ -204,6 +216,13 @@ fun playFlag(o: JSONObject, k: String): Boolean = when (val v = o.opt(k)) {
 /** plays.json entry: `{ t, at, ms, done?, skip? }` (the web Local's shape). */
 fun parsePlay(o: JSONObject) = LocalStore.Play(o.getInt("t"), o.getLong("at"), o.getLong("ms"), playFlag(o, "done"), playFlag(o, "skip"))
 
+fun playJson(p: LocalStore.Play): JSONObject = JSONObject().put("t", p.trackId).put("at", p.at).put("ms", p.playedMs).put("done", p.done).put("skip", p.skip)
+
+/** The history kept bounded: the newest [max] plays. */
+const val MAX_PLAYS = 50_000
+fun boundedPlays(old: List<LocalStore.Play>, add: List<LocalStore.Play>, max: Int = MAX_PLAYS): List<LocalStore.Play> =
+    (old + add).let { if (it.size > max) it.takeLast(max) else it }
+
 /** A player event (`trackId`, `startedAt` ISO, `playedMs`, `completed`, `skipped`) → plays.json entry; null = not a play. */
 fun playOf(e: JSONObject, now: Long): JSONObject? {
     val t = e.optInt("trackId", Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } ?: return null
@@ -220,29 +239,56 @@ fun songKey(artist: String, title: String) = "${foldWeb(artist)}|${foldWeb(title
 
 private fun androidBackup(j: JSONObject) = j.optString("app").let { it.startsWith("rizetune-local-android") || it.startsWith("radio-morioh-local-android") }
 
+/** What a backup's song ids mean on this phone (see [remapBackup]). */
+private class Remap(j: JSONObject, private val here: Map<Int, String>) {
+    val android = androidBackup(j)
+    val index: JSONObject? = j.optJSONObject("index")
+    private val byKey = HashMap<String, Int>().apply { for ((id, k) in here) putIfAbsent(k, id) }
+    /** Ids here that a song of the backup lands on by its name (its own id, or a song with the same artist + title). */
+    private val claimed: Set<Int> = HashSet<Int>().apply {
+        val ix = index ?: return@apply
+        for (s in ix.keys()) {
+            val id = s.toIntOrNull() ?: continue
+            val k = ix.optString(s).takeIf { it.isNotEmpty() } ?: continue
+            if (here[id] == k) add(id) else byKey[k]?.let { add(it) }
+        }
+    }
+
+    fun local(id: Int): Int? {
+        if (id < 0 && android) return id   // songs from the internet: their ids come from the song itself
+        if (index == null) return if (android) id else id.takeIf { it in here }
+        val k = index.optString(id.toString()).takeIf { it.isNotEmpty() } ?: return null
+        if (here[id] == k) return id
+        byKey[k]?.let { return it }
+        // same phone, tags edited since the backup: the id is still here with the same artist or the same title,
+        // and no other song of the backup lands on it
+        val now = here[id] ?: return null
+        return id.takeIf { android && id !in claimed && sameHalf(now, k) }
+    }
+
+    private fun sameHalf(a: String, b: String): Boolean {
+        val (aa, at) = a.substringBefore('|') to a.substringAfter('|', "")
+        val (ba, bt) = b.substringBefore('|') to b.substringAfter('|', "")
+        return (aa.isNotEmpty() && aa == ba) || (at.isNotEmpty() && at == bt)
+    }
+}
+
 /**
  * A (validated) backup's ids mapped onto this phone's library ([here]: track id → [songKey], in library order).
  * With an `index` (web backups, and Android ones since grades) a song keeps its id when the same song still has it,
- * else it takes the id of a song here with the same artist + title. An entry that maps nowhere stays when it carries
- * the song from the internet (`o`), under that song's stream id, and is dropped otherwise. A backup of this app
+ * else it takes the id of a song here with the same artist + title; an Android backup's song whose tags changed since
+ * keeps its id when the song there still shares the artist or the title. An entry that maps nowhere stays when it
+ * carries the song from the internet (`o`), under that song's stream id, and is dropped otherwise. A backup of this app
  * without an index is from before it: its ids are this phone's and pass as they are. Never changes [j].
  */
 fun remapBackup(j: JSONObject, here: Map<Int, String>): JSONObject {
-    val android = androidBackup(j)
-    val index = j.optJSONObject("index")
-    if (index == null && android) return j
+    val r = Remap(j, here)
+    val android = r.android
+    if (r.index == null && android) return j
     val out = JSONObject(j.toString())
-    val byKey = HashMap<String, Int>()
-    for ((id, k) in here) byKey.putIfAbsent(k, id)
-    fun local(id: Int): Int? {
-        if (id < 0 && android) return id   // songs from the internet: their ids come from the song itself
-        if (index == null) return id.takeIf { it in here }
-        val k = index.optString(id.toString()).takeIf { it.isNotEmpty() } ?: return null
-        return if (here[id] == k) id else byKey[k]
-    }
     /** The id here, or the stream id of the song from the internet; [x]'s `o` is dropped when a web entry became a file. */
     fun song(x: JSONObject, id: Int): Int? {
-        local(id)?.let { if (!android) x.remove("o"); return it }
+        r.local(id)?.let { if (!android) x.remove("o"); return it }
         return x.optJSONObject("o")?.optString("key")?.takeIf { it.isNotEmpty() }?.let { streamTrackId(it) }
     }
     out.optJSONArray("likes")?.let { a ->
@@ -267,7 +313,70 @@ fun remapBackup(j: JSONObject, here: Map<Int, String>): JSONObject {
         }
     }
     out.optJSONArray("plays")?.let { a ->
-        out.put("plays", JSONArray().apply { for (i in 0 until a.length()) { val p = a.getJSONObject(i); local(p.getInt("t"))?.let { put(p.put("t", it)) } } })
+        out.put("plays", JSONArray().apply { for (i in 0 until a.length()) { val p = a.getJSONObject(i); r.local(p.getInt("t"))?.let { put(p.put("t", it)) } } })
+    }
+    return out
+}
+
+/** The songs on files (positive ids) a (validated) backup names: likes, grades, playlist entries, history. Id → it carries its song from the internet (`o`). */
+fun backupFileIds(j: JSONObject): Map<Int, Boolean> {
+    val out = HashMap<Int, Boolean>()
+    fun see(id: Int, x: JSONObject?) { if (id > 0) out[id] = (out[id] ?: false) || x?.optJSONObject("o")?.optString("key")?.isNotEmpty() == true }
+    j.optJSONArray("likes")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { see(it.optInt("id"), it) } }
+    j.optJSONObject("grades")?.let { g -> for (k in g.keys()) k.toIntOrNull()?.let { see(it, g.optJSONObject(k)) } }
+    j.optJSONArray("playlists")?.let { a ->
+        for (i in 0 until a.length()) a.optJSONObject(i)?.optJSONArray("entries")?.let { e -> for (k in 0 until e.length()) e.optJSONObject(k)?.let { see(it.optInt("t"), it) } }
+    }
+    j.optJSONArray("plays")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { see(it.optInt("t"), null) } }
+    return out
+}
+
+/**
+ * (kept, total): of the backup's songs on files, how many land on a song here (or stay as the song from the internet).
+ * The rest would be dropped by [remapBackup].
+ */
+fun backupCoverage(j: JSONObject, here: Map<Int, String>): Pair<Int, Int> {
+    val r = Remap(j, here)
+    val ids = backupFileIds(j)
+    return ids.count { (id, online) -> online || r.local(id) != null } to ids.size
+}
+
+/** A restore that would leave most of the backup behind (the library not loaded yet, another phone's files). */
+class RestoreMismatch(val kept: Int, val total: Int) :
+    IllegalStateException("só $kept de $total músicas do backup foram encontradas neste aparelho — confira se a biblioteca terminou de carregar")
+
+// ---------------------------------------------------------------- playlist covers
+private val OWN_COVER = Regex("^pl\\d+-\\d+$")
+
+/** A picture this app copied for a playlist: a `pl<id>-<time>` file directly inside [dir] (after resolving `..` and links). */
+fun isOwnCover(path: String?, dir: File): Boolean {
+    if (path.isNullOrEmpty()) return false
+    val f = File(path)
+    if (!f.isAbsolute) return false
+    return try {
+        val c = f.canonicalFile
+        c.parentFile == dir.canonicalFile && OWN_COVER.matches(c.name)
+    } catch (e: java.io.IOException) { false }
+}
+
+/** A playlist cover from a backup: a web link, or one of this phone's own pictures; anything else (other paths, file: URIs) is none. */
+fun safeCover(cover: String?, dir: File): String? = when {
+    cover.isNullOrBlank() -> null
+    cover.startsWith("https://", ignoreCase = true) || cover.startsWith("http://", ignoreCase = true) -> cover
+    isOwnCover(cover, dir) -> cover
+    else -> null
+}
+
+/** [j] with every playlist cover passed through [safeCover] (a copy; [j] is not changed). */
+fun sanitizeBackupCovers(j: JSONObject, dir: File): JSONObject {
+    if (j.optJSONArray("playlists") == null) return j
+    val out = JSONObject(j.toString())
+    val a = out.getJSONArray("playlists")
+    for (i in 0 until a.length()) {
+        val p = a.optJSONObject(i) ?: continue
+        if (!p.has("cover")) continue
+        val c = safeCover(p.opt("cover") as? String, dir)
+        if (c == null) p.remove("cover") else p.put("cover", c)
     }
     return out
 }

@@ -325,8 +325,9 @@ fun OverrideDialog(t: Track, onDone: () -> Unit) {
 
 // ---------------------------------------------------------------- seek: the zipper (waveform as tooth bars when known)
 @Composable
-fun Waveseek(peaks: FloatArray?, progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, showTimes: Boolean = true) =
-    ZipperSeek(progress, durationMs, onSeek, modifier, peaks = peaks, height = height, showTimes = showTimes)
+fun Waveseek(peaks: FloatArray?, progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, height: Dp = 44.dp, showTimes: Boolean = true,
+             abA: Long? = null, abB: Long? = null) =
+    ZipperSeek(progress, durationMs, onSeek, modifier, peaks = peaks, height = height, showTimes = showTimes, abA = abA, abB = abB)
 
 @Composable
 fun EmptyState(text: String) = KanjiEmpty(text)

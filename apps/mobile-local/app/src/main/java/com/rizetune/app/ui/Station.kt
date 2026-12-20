@@ -159,6 +159,16 @@ fun SettingsScreen() {
     var lyricsOn by remember { mutableStateOf(app.api.onlineLyrics) }
     var hideWa by remember { mutableStateOf(app.api.hideWhatsApp) }
     var confirmWipe by remember { mutableStateOf(false) }
+    /** A backup most of whose songs were not found here: kept until the user decides. */
+    var mismatch by remember { mutableStateOf<Pair<String, com.rizetune.app.data.RestoreMismatch>?>(null) }
+    fun restore(json: String, force: Boolean) = scope.launch {
+        runCatching { app.api.importBackup(json, force) }
+            .onSuccess { app.rescan(); app.store.toast.tryEmit("Backup restaurado") }
+            .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is com.rizetune.app.data.RestoreMismatch) mismatch = json to e else app.store.toast.tryEmit("Falhou: ${e.message}")
+            }
+    }
     val stats by load { app.api.tracks().let { ts -> Triple(ts.size, ts.map { it.album.id }.distinct().size, ts.sumOf { it.durationMs } / 3_600_000) } }
     val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -168,8 +178,8 @@ fun SettingsScreen() {
     }
     val importFrom = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            runCatching { app.api.importBackup(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }) }
-                .onSuccess { app.rescan(); app.store.toast.tryEmit("Backup restaurado") }.onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") }
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } } }
+                .onSuccess { restore(it, force = false) }.onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") }
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -222,6 +232,20 @@ fun SettingsScreen() {
     if (confirmWipe) AlertDialog(onDismissRequest = { confirmWipe = false }, containerColor = Rize.Elevated,
         title = { Text("Apagar tudo?", style = Type.h2) },
         text = { Text("Curtidas, notas, playlists e histórico deste app serão apagados. Seus arquivos de música NÃO são apagados. Não dá para desfazer.", style = Type.sub) },
-        confirmButton = { TextButton({ confirmWipe = false; app.api.wipe(); app.rescan(); app.store.toast.tryEmit("Dados apagados") }) { Text("Apagar", color = Rize.Error) } },
+        confirmButton = { TextButton({
+            confirmWipe = false
+            scope.launch {
+                runCatching { app.api.wipe() }
+                    .onSuccess { app.rescan(); app.store.toast.tryEmit("Dados apagados") }.onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") }
+            }
+        }) { Text("Apagar", color = Rize.Error) } },
         dismissButton = { TextButton({ confirmWipe = false }) { Text("Cancelar", color = Rize.TextSecondary) } })
+    mismatch?.let { (json, e) ->
+        AlertDialog(onDismissRequest = { mismatch = null }, containerColor = Rize.Elevated,
+            title = { Text("Restaurar mesmo assim?", style = Type.h2) },
+            text = { Text("Só ${e.kept} de ${e.total} músicas do backup foram encontradas neste aparelho. Confira se a biblioteca terminou de carregar. " +
+                "Restaurando agora, o que não foi encontrado fica de fora. Os dados atuais são guardados numa cópia antes.", style = Type.sub) },
+            confirmButton = { TextButton({ mismatch = null; restore(json, force = true) }) { Text("Restaurar mesmo assim", color = Rize.Error) } },
+            dismissButton = { TextButton({ mismatch = null }) { Text("Cancelar", color = Rize.TextSecondary) } })
+    }
 }

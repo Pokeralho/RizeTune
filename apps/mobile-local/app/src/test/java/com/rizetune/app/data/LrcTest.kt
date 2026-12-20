@@ -133,4 +133,13 @@ class LrcTest {
         assertEquals("Olá mundo", line.translation)
         assertEquals(2, line.words!!.size)
     }
+
+    @Test fun theSameLineTwiceAtTheSameStampIsOneLine() {
+        // files with every line doubled (two copies merged) are not translations of themselves
+        val l = parseLrc("[00:01.00]Hello\n[00:01.00]Hello\n[00:02.00]World\n[00:02.00]World")
+        assertEquals(listOf("Hello" to null, "World" to null), l.lines.map { it.text to it.translation })
+        // a real translation still pairs, and a repeat of either is dropped
+        val t = parseLrc("[00:01.00]I love you\n[00:01.00]Eu te amo\n[00:01.00]Eu te amo\n[00:01.00]I love you")
+        assertEquals(listOf("I love you" to "Eu te amo"), t.lines.map { it.text to it.translation })
+    }
 }
