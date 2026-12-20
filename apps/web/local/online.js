@@ -1,7 +1,7 @@
 // RizeTune Local — PC app only: the internet half of the mobile edition, with no server.
 //  • Deezer public catalog (clean title / artist / album / cover)  • YouTube search, playlists and Mix (yt-dlp in the app)
 //  • ▶ listen now (streamed through the app's local proxy)  • ⇩ download into Music/RizeTune (shows up in the library as "Baixadas")
-import { hashId, kv, lib, norm } from './library.js';
+import { keyedId, kv, lib, norm, onlineId, plainWant } from './library.js';
 import { rank, friendly } from './match.js';
 
 const T = window.__TAURI__;
@@ -11,13 +11,23 @@ const inv = (cmd, args) => T.core.invoke(cmd, args).catch((e) => { throw e insta
 // ---------------------------------------------------------------- registry of songs that live on the internet
 const reg = new Map(); // id (negative) → want { key, title, artist, album, durationMs, cover, thumb, deezerId, ytUrl }
 export const isOnline = (id) => reg.has(id);
-export function register(w) { const id = -(hashId('on:' + w.key) % 1_000_000_000) - 1_000_000_000; reg.set(id, w); return id; }
+export function register(w) { const id = onlineId(w.key); reg.set(id, w); return id; }
 export const wantOf = (id) => reg.get(id);
+/** What gets saved with a like / grade / playlist entry: data only (IndexedDB can't clone promises). */
+export const stored = (id) => (reg.has(id) ? plainWant(reg.get(id)) : null);
+export { plainWant };
+// per-song runtime state, kept off the want objects so they stay plain data: key → { r: candidates, s: { p, at } }
+const rt = new Map();
+const state = (w) => {
+  let x = rt.get(w.key);
+  if (!x) { x = { r: null, s: null }; rt.set(w.key, x); if (rt.size > 3000) rt.delete(rt.keys().next().value); }
+  return x;
+};
 export function dto(w) {
   const id = register(w);
   return {
     id, title: w.title, trackNo: null, discNo: null, durationMs: w.durationMs || null,
-    artist: { id: hashId('ar:' + norm(w.artist)), name: w.artist }, album: { id: 0, title: w.album || 'Da internet', year: null, coverHash: w.cover ? 'url:' + w.cover : null },
+    artist: { id: keyedId('ar', norm(w.artist)), name: w.artist }, album: { id: 0, title: w.album || 'Da internet', year: null, coverHash: w.cover ? 'url:' + w.cover : null },
     audio: { container: 'M4A', codec: 'AAC', lossless: false, bitrate: 128000, sampleRate: 44100, bitDepth: null, channels: 2 },
     replayGain: {}, genre: null, hasWaveform: false, lyrics: 'ok', remote: true, online: true, ytUrl: w.ytUrl ?? null,
   };
@@ -58,14 +68,16 @@ export const playlistItems = (url, max = 200) => inv('yt_list', { url, max });
 /** Uploads worth trying for a catalog song, best first (memoized per song: one search, shared by ▶, ⇩ and the radio). */
 function candidates(w) {
   if (w.ytUrl) return Promise.resolve([w.ytUrl]);
-  if (w._r) return w._r;
-  w._r = youtube(`${w.artist} ${w.title}`).then((list) => {
+  const st = state(w);
+  if (st.r) return st.r;
+  const r = youtube(`${w.artist} ${w.title}`).then((list) => {
     const urls = rank(w, list).map((y) => y.url);
     if (!urls.length) throw new Error('não achei uma versão confiável dessa música');
     return urls;
   });
-  w._r.catch(() => { w._r = null; });
-  return w._r;
+  st.r = r;
+  r.catch(() => { if (st.r === r) st.r = null; });
+  return r;
 }
 const resolve = async (w) => w.ytUrl ?? (await candidates(w))[0];
 
@@ -87,7 +99,7 @@ export async function streamUrl(id, { fresh = false } = {}) {
       catch { delete idx[w.key]; await kv.set('dlIndex', idx); } // the file was deleted outside the app: stream it again
     }
   }
-  if (fresh) w._s = null;
+  if (fresh) state(w).s = null;
   return prefetch(w, fresh); // streamed through the app's local proxy: starts after the first piece
 }
 const failed = new Map(); // key → time of a failed resolve (don't hammer YouTube for a dead video)
@@ -96,7 +108,8 @@ let botUntil = 0;
 const BOT = /not a bot|sign in to confirm/i;
 /** Resolve a song's stream ahead of time (hover / first results), so ▶ starts at once. Shared with the real play. */
 export function prefetch(w, fresh = false) {
-  if (w._s && Date.now() - w._s.at < 3 * 3600e3) return w._s.p;
+  const st = state(w);
+  if (st.s && Date.now() - st.s.at < 3 * 3600e3) return st.s.p;
   const p = (async () => {
     const list = await candidates(w);
     let last;
@@ -110,26 +123,26 @@ export function prefetch(w, fresh = false) {
     }
     throw new Error(friendly(last).text);
   })();
-  w._s = { p, at: Date.now() };
-  p.catch(() => { if (w._s?.p === p) w._s = null; failed.set(w.key, Date.now()); });
+  st.s = { p, at: Date.now() };
+  p.catch(() => { if (st.s?.p === p) st.s = null; failed.set(w.key, Date.now()); });
   return p;
 }
 let soft = 0; const softQ = [];
 /** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
 export function warm(w, hot = false) {
-  if (!ONLINE || !w || w._s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
+  if (!ONLINE || !w || rt.get(w.key)?.s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
   if (Date.now() < botUntil) return; // YouTube is challenging this network: no speculative requests (hover included)
   if (hot) { prefetch(w).catch(() => {}); return; }
-  if (softQ.includes(w)) return;
+  if (softQ.some((x) => x.key === w.key)) return;
   softQ.push(w);
-  const next = () => { while (soft < 2 && softQ.length) { const x = softQ.shift(); if (x._s) continue; soft++; prefetch(x).catch(() => {}).finally(() => { soft--; next(); }); } };
+  const next = () => { while (soft < 2 && softQ.length) { const x = softQ.shift(); if (rt.get(x.key)?.s) continue; soft++; prefetch(x).catch(() => {}).finally(() => { soft--; next(); }); } };
   next();
 }
 /** A new search: forget the old results' warm-ups. */
 export const cancelWarm = () => { softQ.length = 0; };
 /** YouTube's own Mix for a song (≈ the mobile app's "semelhantes"). */
 export async function similar(seed) {
-  const w = reg.get(seed.id) ?? { key: 'seed', title: seed.title, artist: seed.artist?.name ?? '', durationMs: seed.durationMs };
+  const w = reg.get(seed.id) ?? { key: `seed:${norm(seed.artist?.name)}|${norm(seed.title)}`, title: seed.title, artist: seed.artist?.name ?? '', durationMs: seed.durationMs };
   const url = await resolve(w).catch(() => null);
   if (!url) return [];
   const vid = /[?&]v=([\w-]{11})/.exec(url)?.[1];

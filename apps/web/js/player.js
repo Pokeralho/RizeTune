@@ -1,7 +1,7 @@
 // Playback engine: queue, shuffle modes, WebAudio DSP, Waveseek, lyrics, mood, Now Playing, mini player, visualizer.
 import { $, $$, LOCAL, S, api, calm, countdown, coverClass, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
-import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, upcoming, withLoop } from './play-math.js';
+import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
 // Two decks: the next song is preloaded on the idle one, so changes are gapless (or crossfaded) and skips never cut abruptly.
 const deckA = $('#audio');
@@ -159,12 +159,12 @@ function fisherYates(arr) {
   return a;
 }
 /** Shuffle Real: one full permutation, no repeats until everything played, avoids same artist back-to-back. */
-function realShuffle(indices, first) {
+function realShuffle(indices, first, list = P.list) {
   const rest = fisherYates(indices.filter((i) => i !== first));
   const out = first != null && first >= 0 ? [first] : [];
   while (rest.length) {
-    const prev = out.length ? P.list[out.at(-1)].artist.id : null;
-    const k = rest.findIndex((i) => P.list[i].artist.id !== prev);
+    const prev = out.length ? list[out.at(-1)].artist?.id : null;
+    const k = rest.findIndex((i) => list[i].artist?.id !== prev);
     out.push(rest.splice(k === -1 ? 0 : k, 1)[0]);
   }
   return out;
@@ -172,22 +172,28 @@ function realShuffle(indices, first) {
 // ---- Smart Shuffle hook (js/discover.js): taste-weighted order; may append suggested songs to the list
 let orderStrategy = null;
 export const setOrderStrategy = (fn) => { orderStrategy = fn; };
-async function smartOrder(first) {
-  const list = P.list;
+/** Taste-weighted order of `list` → { list (maybe with suggestions appended), order }. Pure: never touches P,
+ *  so a result that arrives after the queue changed can simply be dropped by the caller. */
+async function smartOrder(list, first) {
   if (orderStrategy) try {
     const r = await orderStrategy(list, first);
-    if (r?.order?.length && P.list === list) { if (r.add?.length) P.list = [...list, ...r.add]; return r.order; }
+    if (r?.order?.length) return { list: r.add?.length ? [...list, ...r.add] : list, order: r.order };
   } catch (e) { console.warn('smart shuffle', e); }
   // ---- end Smart Shuffle hook
-  const ids = P.list.map((t) => t.id);
+  const ids = list.map((t) => t.id);
   try {
     const { order } = await post('/api/smart-shuffle', { trackIds: ids });
     const idx = new Map(ids.map((id, i) => [id, i]));
     const o = order.map((id) => idx.get(id)).filter((i) => i !== undefined);
-    if (first != null && first >= 0) return [first, ...o.filter((i) => i !== first)];
-    return o;
-  } catch { return realShuffle(P.list.map((_, i) => i), first); }
+    // songs the endpoint left out (e.g. internet songs in the local edition) still play, at random places at the end
+    const seen = new Set(o);
+    o.push(...fisherYates(list.map((_, i) => i).filter((i) => !seen.has(i))));
+    if (first != null && first >= 0) return { list, order: [first, ...o.filter((i) => i !== first)] };
+    return { list, order: o };
+  } catch { return { list, order: realShuffle(list.map((_, i) => i), first, list) }; }
 }
+// bumped on every change to P.list / P.order: an async reorder started before a change must not overwrite it
+let queueVer = 0, ctxSeq = 0;
 
 export async function playContext(tracks, index, source) {
   if (P.jam) { // in a Jam: picking a track replaces the shared track, the rest goes to the shared queue
@@ -195,13 +201,19 @@ export async function playContext(tracks, index, source) {
     P.jam.send('jam.load', { trackId: tracks[i].id, positionMs: 0 });
     return;
   }
+  const seq = ++ctxSeq, mode = P.shuffle;
+  let list = [...tracks]; // our own copy: the queue grows (add to queue, radio) without touching the view's array
+  const all = list.map((_, i) => i);
+  const first = index >= 0 ? index : (mode === 'off' ? 0 : Math.floor(Math.random() * list.length));
+  let order;
+  if (mode === 'smart') {
+    ({ list, order } = await smartOrder(list, index >= 0 ? index : -1));
+    if (seq !== ctxSeq) return; // something else was picked while the order was being worked out
+  } else order = mode === 'real' ? realShuffle(all, first, list) : all;
   flushEvent(false);
   P.radio = false;
-  P.list = tracks; P.source = source;
-  const all = tracks.map((_, i) => i);
-  const first = index >= 0 ? index : (P.shuffle === 'off' ? 0 : Math.floor(Math.random() * tracks.length));
-  P.order = P.shuffle === 'real' ? realShuffle(all, first) : P.shuffle === 'smart' ? await smartOrder(index >= 0 ? index : -1) : all;
-  P.pos = P.shuffle === 'off' ? first : 0;
+  P.list = list; P.source = source; P.order = order; queueVer++;
+  P.pos = mode === 'off' ? first : 0;
   return load({ via: 'start' });
 }
 
@@ -212,6 +224,7 @@ export function addToQueue(tracks, next = false) {
   P.list.push(...tracks);
   const idx = tracks.map((_, i) => base + i);
   if (next) P.order.splice(P.pos + 1, 0, ...idx); else P.order.push(...idx);
+  queueVer++;
   emit('queue');
   toast(next ? 'Toca a seguir' : `${tracks.length > 1 ? tracks.length + ' faixas adicionadas' : 'Adicionada'} à fila`);
 }
@@ -219,6 +232,7 @@ export function addToQueue(tracks, next = false) {
 export function removeFromQueue(orderPos) {
   if (orderPos <= P.pos) return;
   P.order.splice(orderPos, 1);
+  queueVer++;
   emit('queue');
 }
 
@@ -226,12 +240,20 @@ export function setShuffle(mode, announce = true) {
   P.shuffle = mode; localStorage.setItem('rm_shuffle', mode);
   emit('shuffle', mode);
   if (P.list.length && !P.jam) {
-    const cur = P.order[P.pos];
-    const all = P.list.map((_, i) => i);
-    const apply = (o) => { P.order = o; P.pos = Math.max(0, P.order.indexOf(cur)); emit('queue'); };
-    if (mode === 'real') apply(realShuffle(all, cur));
-    else if (mode === 'smart') smartOrder(cur).then(apply);
-    else apply(all);
+    const cur = P.order[P.pos], list = P.list, ver = queueVer;
+    // only what is still queued (or already played): songs removed from the queue stay out of the new order
+    const n = list.length, queued = stillQueued(n, P.order);
+    const apply = (o) => { P.order = o; P.pos = Math.max(0, P.order.indexOf(cur)); queueVer++; emit('queue'); };
+    if (mode === 'real') apply(realShuffle(queued, cur));
+    else if (mode === 'smart') {
+      smartOrder(list, cur).then((r) => {
+        // the queue or the playing song changed meanwhile, or shuffle was switched again: this order is stale
+        if (ver !== queueVer || P.list !== list || P.order[P.pos] !== cur || P.shuffle !== 'smart') return;
+        P.list = r.list;
+        const keep = new Set(queued);
+        apply(r.order.filter((i) => i >= n || keep.has(i)));
+      });
+    } else apply(queued);
   }
   if (announce) toast(mode === 'real' ? 'Shuffle ligado' : mode === 'smart' ? 'Smart Shuffle: do seu gosto, artistas espalhados' : 'Shuffle desligado');
 }
@@ -257,7 +279,7 @@ async function topUpRadio(force = false) {
     const more = await post('/api/radio/similar', { trackId: seed.id, exclude: P.list.map((x) => x.id).filter((i) => i > 0).slice(-1500), count: 8 });
     const have = new Set(P.list.map((x) => x.id));
     const fresh = more.filter((x) => !have.has(x.id));
-    if (P.radio && fresh.length) { const base = P.list.length; P.list.push(...fresh); P.order.push(...fresh.map((_, i) => base + i)); emit('queue'); }
+    if (P.radio && fresh.length) { const base = P.list.length; P.list.push(...fresh); P.order.push(...fresh.map((_, i) => base + i)); queueVer++; emit('queue'); }
   } catch { /* the radio just stops growing */ }
   radioLoading = false;
 }
@@ -405,7 +427,8 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
 /** Load a single track outside of the local queue (used by Jam / Connect). */
 export async function loadExternal(track, { positionMs = 0, play = true, list, index = 0, source } = {}) {
   flushEvent(false);
-  P.list = list ?? [track]; P.order = P.list.map((_, i) => i); P.pos = list ? index : 0;
+  ctxSeq++; queueVer++; // a smart order still being worked out for an earlier pick is dropped
+  P.list = list ? [...list] : [track]; P.order = P.list.map((_, i) => i); P.pos = list ? index : 0;
   P.source = source ?? P.source;
   await load({ startMs: positionMs, autoplay: play });
 }
@@ -497,11 +520,14 @@ onAudio('loadedmetadata', paintDur);
 onAudio('durationchange', paintDur);
 ['playing', 'ended', 'error', 'emptied', 'abort'].forEach((ev) => onAudio(ev, syncPlayingClass));
 // a stream that dies mid-song (expired link, Wi-Fi/VPN change): get a fresh link once and continue from the same second
-let rescue = { id: null, n: 0 };
+let rescue = { id: null, n: 0, ok: 0 };
+// it played again for a while after the last rescue: a later failure (another network change) gets its own retry,
+// while a link that dies right away still gives up after one
+onAudio('playing', () => { if (rescue.id === current()?.id) rescue.ok = Date.now(); });
 onAudio('error', () => {
   const t = current(), e = audio.error;
   if (!t || audio._track?.id !== t.id || !e || e.code === 1 || P.jam) return; // 1 = aborted by us (song change)
-  if (rescue.id !== t.id) rescue = { id: t.id, n: 0 };
+  if (rescue.id !== t.id || (rescue.ok && Date.now() - rescue.ok > 20_000)) rescue = { id: t.id, n: 0, ok: 0 };
   if (rescue.n++ < 1 && !(t.id < 0 && localFiles.has(t.id))) { load({ startMs: (audio.currentTime || 0) * 1000, fresh: true }); return; }
   toast(`Não deu para continuar “${t.title}”`, 'error');
   if (P.pos < P.order.length - 1) next();

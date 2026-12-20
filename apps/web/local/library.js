@@ -36,6 +36,52 @@ export const kv = { get: (k, d) => get('kv', k).then((v) => v ?? d), set: (k, v)
 // ---------------------------------------------------------------- helpers
 export const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().trim();
 export function hashId(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 1) || 1; }
+/** Id of an internet song (negative, so it never meets a library id); the same key always gives the same id. */
+export const onlineId = (key) => -(hashId('on:' + key) % 1_000_000_000) - 1_000_000_000;
+/** hashId with collision handling: in a 31-bit space two names can share an id, which would merge them. The first
+ *  key seen keeps the plain hash, a later colliding one gets a salted hash (stable for the rest of the session). */
+const idOwners = new Map(), idOf = new Map(); // ns → (id → key); "ns:key" → id
+export function keyedId(ns, key) {
+  const k = ns + ':' + key;
+  let id = idOf.get(k);
+  if (id !== undefined) return id;
+  const owner = idOwners.get(ns) ?? idOwners.set(ns, new Map()).get(ns);
+  id = hashId(k);
+  for (let n = 1; owner.has(id) && owner.get(id) !== k; n++) id = hashId(`${k}#${n}`);
+  owner.set(id, k); idOf.set(k, id);
+  return id;
+}
+/** Track ids for one scan: `keys` are "source:path" strings. A key already in the library keeps its id; a new one
+ *  gets hashId(key), or a salted hash when that id is taken by another key. New keys go in sorted order, so the
+ *  result does not depend on the order files were listed in. */
+export function assignIds(keys, known = new Map()) {
+  const out = new Map(), taken = new Map();
+  for (const k of keys) if (known.has(k)) { out.set(k, known.get(k)); taken.set(known.get(k), k); }
+  for (const k of [...new Set(keys)].filter((x) => !out.has(x)).sort()) {
+    let id = hashId(k);
+    for (let n = 1; taken.has(id); n++) id = hashId(`${k}#${n}`);
+    out.set(k, id); taken.set(id, k);
+  }
+  return out;
+}
+/** An internet song as data only (no promises / runtime fields): safe for IndexedDB and backups. */
+export function plainWant(w) {
+  if (!w || typeof w !== 'object' || typeof w.key !== 'string') return null;
+  const o = {};
+  for (const [k, v] of Object.entries(w)) if (!k.startsWith('_') && (v === null || ['string', 'number', 'boolean'].includes(typeof v))) o[k] = v;
+  return o;
+}
+/** The profile photo is a small image data: URL; anything else (e.g. from an edited backup) is dropped. */
+export const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const validAvatar = (a) => typeof a === 'string' && a.length < 400_000 && AVATAR_RE.test(a);
+export function cleanProfile(p) {
+  if (!p || typeof p !== 'object') return {};
+  const out = {};
+  if (typeof p.displayName === 'string' && p.displayName.trim()) out.displayName = p.displayName.trim().slice(0, 40);
+  if (validAvatar(p.avatar)) out.avatar = p.avatar;
+  if (p.prefs && typeof p.prefs === 'object' && !Array.isArray(p.prefs)) out.prefs = { ...p.prefs };
+  return out;
+}
 // AIFF, WavPack, Monkey's Audio and DSD (and ALAC inside .m4a): the PC app decodes them natively (decode.rs);
 // a browser plays only what it can (AIFF is converted here, see playUrl)
 const AUDIO = /\.(mp3|flac|m4a|mp4|aac|ogg|oga|opus|wav|webm|aiff?|aifc|wv|ape|dsf|dff)$/i;
@@ -101,21 +147,49 @@ export async function addFolder() {
   lib.sources = sources;
   return scan();
 }
-/** Safari / Firefox / iPhone: copy the chosen files into this browser's storage. */
+// a loose file whose name is already taken by a different file is stored as "~<size>-<mtime>~name.ext"
+const DUP = /^~[0-9a-z]+-[0-9a-z]+~/;
+/** Storage key of an imported file. Files from a folder keep their relative path; a loose file keeps its plain name
+ *  (so re-importing the same file finds the same track) unless another file with that name is already stored. */
+export async function importKey(f, rel, lookup = (k) => get('files', k)) {
+  if (rel) return `import/${rel}`;
+  const plain = `import/${f.name}`, prev = await lookup(plain);
+  if (!prev || (prev.size === f.size && prev.lastModified === f.lastModified)) return plain;
+  return `import/~${f.size.toString(36)}-${Math.max(0, f.lastModified || 0).toString(36)}~${f.name}`;
+}
+/** Files from a drop, folders included (DataTransfer.files lists a dropped folder as one empty "file").
+ *  Takes FileSystemEntry objects (read them in the drop event itself) → [{ file, path }]. */
+export async function walkEntries(entries) {
+  const out = [];
+  const fileOfEntry = (en) => new Promise((res, rej) => en.file(res, rej));
+  const readAll = async (dir) => { // readEntries hands out batches (≈100) until an empty one
+    const r = dir.createReader(), all = [];
+    for (;;) { const batch = await new Promise((res, rej) => r.readEntries(res, rej)); if (!batch.length) return all; all.push(...batch); }
+  };
+  const walk = async (en) => {
+    if (!en || en.name.startsWith('.')) return;
+    if (en.isDirectory) { for (const c of await readAll(en)) await walk(c); return; }
+    if (en.isFile) { const file = await fileOfEntry(en).catch(() => null); if (file) out.push({ file, path: en.fullPath.replace(/^\/+/, '') }); }
+  };
+  for (const en of entries) await walk(en);
+  return out;
+}
+/** Safari / Firefox / iPhone: copy the chosen files into this browser's storage.
+ *  `files`: File objects, or { file, path } from walkEntries (a path with folders keeps them). */
 export async function importFiles(files) {
-  const list = [...files].filter((f) => AUDIO.test(f.name) || /^audio\//.test(f.type));
+  const items = [...files].map((x) => (x?.file ? { f: x.file, rel: x.path?.includes('/') ? x.path : '' } : { f: x, rel: x.webkitRelativePath || '' }));
+  const list = items.filter(({ f }) => AUDIO.test(f.name) || /^audio\//.test(f.type));
   const sources = await kv.get('sources', []);
   if (!sources.some((s) => s.id === 'import')) { sources.push({ id: 'import', kind: 'import', name: 'Músicas importadas' }); await kv.set('sources', sources); lib.sources = sources; }
   try { await navigator.storage?.persist?.(); } catch { /* best effort */ }
-  const imgs = [...files].filter((f) => IMAGE.test(f.name));
+  const imgs = items.filter(({ f }) => IMAGE.test(f.name));
   let n = 0;
-  for (const f of list) {
-    const path = `import/${f.webkitRelativePath || f.name}`;
-    await put('files', path, f);
+  for (const { f, rel } of list) {
+    await put('files', await importKey(f, rel), f);
     n++;
     emitProgress({ phase: 'Copiando', done: n, total: list.length });
   }
-  for (const f of imgs) await put('files', `import/${f.webkitRelativePath || f.name}`, f);
+  for (const { f, rel } of imgs) await put('files', `import/${rel || f.name}`, f);
   return scan();
 }
 export async function reconnect(id) {
@@ -181,15 +255,25 @@ export async function scan() {
     const keep = new Set(); const fresh = [];
     const coverHashes = new Set((await allEntries('covers')).map(([h]) => h));
     const dlMeta = await kv.get('dlMeta', {});
-    for (const s of sources) {
-      const entries = await listSource(s);
+    // list everything first: ids are assigned over the whole library at once (see assignIds)
+    const listed = [];
+    for (const s of sources) listed.push([s, await listSource(s)]);
+    const keyOf = (src, path) => `${src}:${path}`;
+    const known = new Map([...old.values()].map((t) => [keyOf(t.src, t.path), t.id]));
+    const keys = [];
+    for (const [s, entries] of listed) {
+      if (!entries) { for (const t of old.values()) if (t.src === s.id) keys.push(keyOf(t.src, t.path)); continue; }
+      for (const e of entries) if (AUDIO.test(e.path) && !SKIP.test(e.path)) keys.push(keyOf(s.id, e.path));
+    }
+    const ids = assignIds(keys, known);
+    for (const [s, entries] of listed) {
       if (!entries) { for (const t of old.values()) if (t.src === s.id) keep.add(t.id); continue; } // no permission now: keep what we knew
       const audio = entries.filter((e) => AUDIO.test(e.path) && !SKIP.test(e.path));
       const dirImages = new Map();
       for (const e of entries) if (IMAGE.test(e.path.split('/').pop())) dirImages.set(e.path.slice(0, e.path.lastIndexOf('/') + 1), e);
       let i = 0;
       const work = async (e) => {
-        const id = hashId(`${s.id}:${e.path}`);
+        const id = ids.get(keyOf(s.id, e.path));
         const prev = old.get(id);
         if (e.size != null && prev && prev.size === e.size && prev.mtime === e.mtime) { keep.add(id); return; } // unchanged: don't even read it
         const f = await e.file().catch(() => null);
@@ -197,7 +281,7 @@ export async function scan() {
         if (prev && prev.size === f.size && prev.mtime === f.lastModified) { keep.add(id); return; }
         const tg = await readTags(f);
         const dir = e.path.slice(0, e.path.lastIndexOf('/') + 1), folder = dir.split('/').filter(Boolean).pop();
-        let base = e.path.split('/').pop().replace(/\.[^.]+$/, '').replace(/^\d{1,3}[\s.\-_]+/, '');
+        let base = e.path.split('/').pop().replace(DUP, '').replace(/\.[^.]+$/, '').replace(/^\d{1,3}[\s.\-_]+/, '');
         const ov = s.kind === 'downloads' ? dlMeta[e.path] : null; // clean catalog tags kept at download time
         if (ov) { tg.title = ov.title; tg.artist = ov.artist; tg.albumArtist = ov.artist; tg.album = ov.album || 'Baixadas'; tg.durationMs ??= ov.durationMs; }
         let artist = tg.artist, title = tg.title;
@@ -226,7 +310,8 @@ export async function scan() {
       await Promise.all(workers);
     }
     const d = await db(), t = d.transaction('tracks', 'readwrite'), st = t.objectStore('tracks');
-    for (const id of old.keys()) if (!keep.has(id) && !fresh.some((x) => x.id === id)) st.delete(id);
+    const freshIds = new Set(fresh.map((x) => x.id));
+    for (const id of old.keys()) if (!keep.has(id) && !freshIds.has(id)) st.delete(id);
     for (const x of fresh) st.put(x);
     await done(t);
     await load();
@@ -319,14 +404,40 @@ export async function exportBackup() {
   out.index = Object.fromEntries(lib.tracks.map((t) => [t.id, `${norm(t.artistName)}|${norm(t.title)}`]));
   return new Blob([JSON.stringify(out)], { type: 'application/json' });
 }
+/** A backup's user data mapped onto the library of this device (pure: `tracks` = the library's track records).
+ *  Returns only the parts the backup has, ready to store. */
+export function restoreData(b, tracks) {
+  const here = new Map(tracks.map((t) => [`${norm(t.artistName)}|${norm(t.title)}`, t.id]));
+  const ids = new Set(tracks.map((t) => t.id));
+  const map = (id) => (b.index?.[id] ? here.get(b.index[id]) : ids.has(id) ? id : undefined);
+  // internet songs carry their data (o): their id comes from the song's key, so it is the same on any device
+  const withO = (x) => { const o = plainWant(x?.o); return o ? { o, id: onlineId(o.key) } : null; };
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const out = {};
+  if (b.likes) {
+    out.likes = arr(b.likes).map((l) => {
+      const id = map(l.id); if (id) { const { o, ...rest } = l; return { ...rest, id }; }
+      const x = withO(l); return x ? { ...l, ...x } : null;
+    }).filter(Boolean);
+  }
+  if (b.grades) {
+    out.grades = Object.fromEntries(Object.entries(b.grades).map(([id, v]) => {
+      const t = map(+id); if (t) return [t, v];
+      const x = withO(v); return x ? [x.id, { g: v.g, at: v.at, o: x.o }] : null;
+    }).filter(Boolean));
+  }
+  if (b.playlists) {
+    out.playlists = arr(b.playlists).map((p) => ({ ...p, entries: arr(p.entries).map((e) => {
+      const t = map(e.t); if (t) { const { o, ...rest } = e; return { ...rest, t }; }
+      const x = withO(e); return x ? { e: e.e, at: e.at, t: x.id, o: x.o } : null;
+    }).filter(Boolean) }));
+  }
+  if (b.plays) out.plays = arr(b.plays).map((p) => ({ ...p, t: map(p.t) })).filter((p) => p.t);
+  if (b.profile) out.profile = cleanProfile(b.profile);
+  return out;
+}
 export async function importBackup(text) {
   const b = JSON.parse(text);
   if (b.app !== 'rizetune-local') throw new Error('arquivo de backup inválido');
-  const here = new Map(lib.tracks.map((t) => [`${norm(t.artistName)}|${norm(t.title)}`, t.id]));
-  const map = (id) => (b.index?.[id] ? here.get(b.index[id]) : lib.byId.has(id) ? id : undefined);
-  if (b.likes) await kv.set('likes', b.likes.map((l) => ({ ...l, id: map(l.id) })).filter((l) => l.id));
-  if (b.grades) await kv.set('grades', Object.fromEntries(Object.entries(b.grades).map(([id, v]) => [map(+id) ?? (v.o ? +id : undefined), v]).filter(([id]) => id)));
-  if (b.playlists) await kv.set('playlists', b.playlists.map((p) => ({ ...p, entries: p.entries.map((e) => ({ ...e, t: map(e.t) })).filter((e) => e.t) })));
-  if (b.plays) await kv.set('plays', b.plays.map((p) => ({ ...p, t: map(p.t) })).filter((p) => p.t));
-  if (b.profile) await kv.set('profile', b.profile);
+  for (const [k, v] of Object.entries(restoreData(b, lib.tracks))) await kv.set(k, v);
 }

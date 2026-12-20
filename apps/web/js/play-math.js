@@ -22,6 +22,14 @@ export function upcoming(order, pos, n = WARM_AHEAD) {
   return out;
 }
 
+/** List indices still in the play order (played or to come), in list order. Songs removed from the queue are left out,
+ *  so a new shuffle / unshuffle doesn't bring them back. An empty order means "everything". */
+export function stillQueued(n, order) {
+  const kept = new Set(order ?? []), out = [];
+  for (let i = 0; i < n; i++) if (kept.has(i)) out.push(i);
+  return out.length ? out : Array.from({ length: n }, (_, i) => i);
+}
+
 /** Should the idle deck load the next song now? `t` = seconds played, `rem` = seconds left. */
 export function shouldPrepare({ t, rem, looping = false, saveData = false, hold = false }) {
   if (looping || hold || !Number.isFinite(rem) || !Number.isFinite(t)) return false;

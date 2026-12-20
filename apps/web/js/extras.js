@@ -4,8 +4,11 @@ import { $, LOCAL, S, api, calm, esc, modal, toast } from './core.js';
 // The user-selectable accent (Ciano, Magenta…) is gone: crimson is fixed and the choice is now the side (Ghoul / Humano).
 // Older builds wrote the accent as inline custom properties on <html>; nothing reads prefs.accent any more.
 
-// the Local edition keeps the photo itself (a data: URL) where the server keeps a hash
-export const avatarUrl = (h) => (!h ? null : h.startsWith('data:image/') ? h : `/api/avatars/${h}`);
+// the Local edition keeps the photo itself (a data: URL) where the server keeps a hash. Both are checked strictly
+// (same rule as local/library.js AVATAR_RE): a restored backup can carry anything, and this lands in an src attribute.
+const AVATAR_DATA = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const avatarUrl = (h) => (typeof h !== 'string' || !h ? null : h.startsWith('data:') ? (AVATAR_DATA.test(h) ? h : null)
+  : /^[A-Za-z0-9_-]{1,128}$/.test(h) ? `/api/avatars/${h}` : null);
 
 // square-crop and shrink a picked photo to a 256 px JPEG data: URL
 async function shrinkPhoto(file) {
@@ -19,14 +22,16 @@ async function shrinkPhoto(file) {
 export async function loadProfile() {
   try { S.profile = await api('/api/me/profile'); } catch { return; }
   const tag = $('#userTag');
-  if (tag) tag.innerHTML = `${S.profile.avatarHash ? `<img class="avatar-img" src="${avatarUrl(S.profile.avatarHash)}" alt="">` : `<span class="avatar-ini" aria-hidden="true">${esc((S.profile.displayName || '?').slice(0, 1).toUpperCase())}</span>`}<span>${esc(S.profile.displayName)}</span>`;
+  const src = avatarUrl(S.profile.avatarHash);
+  if (tag) tag.innerHTML = `${src ? `<img class="avatar-img" src="${esc(src)}" alt="">` : `<span class="avatar-ini" aria-hidden="true">${esc((S.profile.displayName || '?').slice(0, 1).toUpperCase())}</span>`}<span>${esc(S.profile.displayName)}</span>`;
 }
 
 export function customizeCard() {
   const p = S.profile ?? { displayName: S.user?.username, prefs: {} };
+  const src = avatarUrl(p.avatarHash);
   return `<section class="panel-card"><h3>Perfil</h3>
     <div class="profile-row">
-      <label class="avatar-pick" title="Trocar foto">${p.avatarHash ? `<img src="${avatarUrl(p.avatarHash)}" alt="">` : `<span>${esc((p.displayName || '?')[0].toUpperCase())}</span>`}
+      <label class="avatar-pick" title="Trocar foto">${src ? `<img src="${esc(src)}" alt="">` : `<span>${esc((p.displayName || '?')[0].toUpperCase())}</span>`}
         <input type="file" accept="image/*" id="avatarFile" hidden></label>
       <form id="nameForm" class="inline-form" style="flex:1;margin:0"><label class="sr-only" for="profileName">Seu nome</label><input id="profileName" name="name" maxlength="40" value="${esc(p.displayName || '')}" placeholder="Seu nome"><button class="btn-ghost">Salvar</button></form>
     </div>

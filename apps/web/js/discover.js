@@ -12,7 +12,7 @@ let sig = null;
 async function signals(fresh = false) {
   if (!fresh && sig && Date.now() - sig.at < 30e3) return sig;
   const [tracks, hist] = await Promise.all([
-    api('/api/tracks?limit=5000').catch(() => []),
+    api(LOCAL ? '/api/tracks' : '/api/tracks?limit=5000').catch(() => []), // the server caps a page at 5000; the local edition has no cap
     api('/api/me/history?limit=5000').catch(() => null), // an older server without it: shelves fall back to /api/me/recent
   ]);
   sig = { at: Date.now(), tracks, events: hist?.events ?? [], hasHistory: !!hist };

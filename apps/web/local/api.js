@@ -1,5 +1,5 @@
 // The "server" of the local edition: answers the web UI's /api/* calls from this browser's library.
-import { lib, kv, norm, hashId, playUrl, fileOf, get, unplayableHere, aiffToWav } from './library.js';
+import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar } from './library.js';
 import * as on from './online.js';
 import { parseLrc, cleanTitle, lyricText, pickHit } from './lrc.js';
 export { parseLrc };
@@ -26,8 +26,8 @@ async function buildWaveform(t) {
 }
 
 // ---------------------------------------------------------------- DTOs (same shape as the real server)
-const artistId = (name) => hashId('ar:' + norm(name));
-const albumId = (t) => hashId('al:' + norm(t.albumArtistName) + '|' + norm(t.albumTitle));
+const artistId = (name) => keyedId('ar', norm(name));
+const albumId = (t) => keyedId('al', norm(t.albumArtistName) + '|' + norm(t.albumTitle));
 export function dto(t) {
   return {
     id: t.id, title: t.title, trackNo: t.trackNo, discNo: t.discNo, durationMs: t.durationMs,
@@ -136,7 +136,8 @@ async function rewind(period) {
     topAlbums: [...alb.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((a) => ({ id: a.id, title: a.title, artist: a.artist, coverHash: a.coverHash, minutes: min(a.ms), plays: a.plays })),
     clock: clock.map(min), listenerType: inP.length && type[1] > 0 ? type[0] : null,
     discoveredArtists: since ? [...art.values()].filter((a) => (firstByArtist.get(norm(a.name)) ?? 0) >= since).slice(0, 12).map((a) => ({ id: a.id, name: a.name })) : [],
-    onRepeat: [...recent.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => dto(lib.byId.get(id))).filter(Boolean),
+    // songs since removed from the library (or internet songs) are left out before building their DTOs
+    onRepeat: [...recent.entries()].filter(([id, n]) => n >= 3 && lib.byId.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => dto(lib.byId.get(id))),
     jam: { minutes: 0, sessions: 0 },
   };
 }
@@ -203,12 +204,11 @@ export async function handle(method, url, body) {
     const prof = await kv.get('profile', {});
     if (method === 'PATCH' || method === 'POST') {
       // the photo is a small JPEG data: URL (resized in the page), kept with the profile on this device
-      const photo = body.avatar === null ? { avatar: null }
-        : typeof body.avatar === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.avatar) && body.avatar.length < 400_000 ? { avatar: body.avatar } : {};
+      const photo = body.avatar === null ? { avatar: null } : validAvatar(body.avatar) ? { avatar: body.avatar } : {};
       const next = { ...prof, ...(body.displayName ? { displayName: String(body.displayName).trim().slice(0, 40) } : {}), ...photo, prefs: { ...(prof.prefs ?? {}), ...(body.prefs ?? {}) } };
       await kv.set('profile', next); return { ok: true };
     }
-    return { id: 1, username: 'ouvinte', isAdmin: false, displayName: prof.displayName || 'ouvinte', avatarHash: prof.avatar || null, prefs: prof.prefs ?? {} };
+    return { id: 1, username: 'ouvinte', isAdmin: false, displayName: prof.displayName || 'ouvinte', avatarHash: validAvatar(prof.avatar) ? prof.avatar : null, prefs: prof.prefs ?? {} };
   }
   if (p === '/api/me/recent') {
     const seen = []; const ps = await plays();
@@ -267,7 +267,7 @@ export async function handle(method, url, body) {
     if (method === 'PUT') {
       const g = Math.round(+body?.grade);
       if (!(g >= 1 && g <= 6)) throw err(400, 'nota inválida');
-      gs[id] = { g, at: Date.now(), ...(on.isOnline(id) ? { o: on.wantOf(id) } : {}) };
+      gs[id] = { g, at: Date.now(), ...(on.isOnline(id) ? { o: on.stored(id) } : {}) };
     } else delete gs[id];
     await kv.set('grades', gs); return { grade: gs[id]?.g ?? 0 };
   }
@@ -276,7 +276,7 @@ export async function handle(method, url, body) {
   if (p === '/api/likes') return (await likes()).slice().sort((a, b) => b.at - a.at).map((l) => (lib.byId.has(l.id) ? dto(lib.byId.get(l.id)) : l.o ? on.dto(l.o) : null)).filter(Boolean);
   if ((m = /^\/api\/likes\/(-?\d+)$/.exec(p))) {
     const id = +m[1], ls = (await likes()).filter((l) => l.id !== id);
-    if (method === 'PUT') ls.push({ id, at: Date.now(), ...(on.isOnline(id) ? { o: on.wantOf(id) } : {}) });
+    if (method === 'PUT') ls.push({ id, at: Date.now(), ...(on.isOnline(id) ? { o: on.stored(id) } : {}) });
     await kv.set('likes', ls); return { liked: method === 'PUT' };
   }
   // playlists
@@ -284,7 +284,7 @@ export async function handle(method, url, body) {
     const pls = await playlists();
     if (method === 'POST') {
       const id = hashId('pl:' + Date.now() + Math.random());
-      pls.push({ id, name: String(body.name).slice(0, 100), description: body.description ?? null, createdAt: Date.now(), updatedAt: Date.now(), entries: (body.trackIds ?? []).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.wantOf(t) } : {}) })) });
+      pls.push({ id, name: String(body.name).slice(0, 100), description: body.description ?? null, createdAt: Date.now(), updatedAt: Date.now(), entries: (body.trackIds ?? []).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.stored(t) } : {}) })) });
       await kv.set('playlists', pls); return { id };
     }
     return pls.slice().sort((a, b) => b.updatedAt - a.updatedAt).map((x) => plDto(x, false));
@@ -297,7 +297,7 @@ export async function handle(method, url, body) {
     if (!rest && method === 'PATCH') { if (body.name) pl.name = String(body.name).slice(0, 100); if (body.description !== undefined) pl.description = body.description; if (body.color !== undefined) pl.color = body.color || null; return save(); }
     if (!rest && method === 'DELETE') { await kv.set('playlists', pls.filter((x) => x.id !== id)); return { ok: true }; }
     if (rest === '/import') return null;
-    if (rest === '/tracks' && method === 'POST') { pl.entries.push(...body.trackIds.filter((t) => lib.byId.has(t) || on.isOnline(t)).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.wantOf(t) } : {}) }))); return save(); }
+    if (rest === '/tracks' && method === 'POST') { pl.entries.push(...body.trackIds.filter((t) => lib.byId.has(t) || on.isOnline(t)).map((t, i) => ({ e: Date.now() * 1000 + i, t, at: Date.now(), ...(on.isOnline(t) ? { o: on.stored(t) } : {}) }))); return save(); }
     if ((m = /^\/tracks\/(\d+)$/.exec(rest)) && method === 'DELETE') { pl.entries = pl.entries.filter((e) => e.e !== +m[1]); return save(); }
     if (rest === '/sort') {
       const T = (e) => lib.byId.get(e.t) ?? {};
@@ -326,18 +326,19 @@ export async function handle(method, url, body) {
     const entries = r.items.map((w, i) => {
       const hit = mine.get(`${norm(w.artist).split(' ')[0]}|${norm(w.title)}`);
       if (hit) { existing++; return { e: now * 1000 + i, t: hit, at: now }; }
-      return { e: now * 1000 + i, t: on.register(w), at: now, o: w };
+      return { e: now * 1000 + i, t: on.register(w), at: now, o: on.plainWant(w) };
     });
     pls.push({ id, name: String(body.name || r.title || `Playlist do ${r.source}`).slice(0, 100), description: `Importada do ${r.source}`, createdAt: now, updatedAt: now, cover: r.cover ?? null, entries });
     await kv.set('playlists', pls);
     // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
-    const need = entries.filter((e) => e.o && !e.o.deezerId).map((e) => e.o);
+    // enrich() updates the registered (live) want objects; the saved entries get plain copies of them
+    const need = entries.filter((e) => e.o && !e.o.deezerId).map((e) => on.wantOf(e.t)).filter(Boolean);
     if (need.length) {
       let dirty = 0;
       const flush = async () => {
         const all = await playlists(), pl = all.find((x) => x.id === id); if (!pl) return;
         const by = new Map(need.map((w) => [w.key, w]));
-        pl.entries.forEach((e) => { if (e.o && by.has(e.o.key)) e.o = { ...e.o, ...by.get(e.o.key) }; });
+        pl.entries.forEach((e) => { if (e.o && by.has(e.o.key)) e.o = { ...e.o, ...on.plainWant(by.get(e.o.key)) }; });
         await kv.set('playlists', all); dirty = 0;
         window.dispatchEvent(new CustomEvent('rm-playlist', { detail: id }));
       };

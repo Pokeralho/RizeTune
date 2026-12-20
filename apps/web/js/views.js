@@ -192,8 +192,9 @@ export function trackMenu(anchor, t, ctx) {
     { label: 'Compartilhar', icon: SHARE_ICON, action: () => shareTrack(t) },
     c?.playlist?.canEdit && t.entryId ? { label: 'Remover desta playlist', icon: ICON.trash, action: async () => { await api(`/api/playlists/${c.playlist.id}/tracks/${t.entryId}`, { method: 'DELETE' }); route(); } } : null,
     '-',
-    { label: 'Ir para o álbum', icon: ICON.album, action: () => (location.hash = `#/album/${t.album.id}`) },
-    { label: 'Ir para o artista', icon: ICON.album, action: () => (location.hash = `#/artist/${t.artist.id}`) },
+    // internet songs and files opened from the computer have no album / artist page (their ids are 0 or not in the library)
+    !t.online && t.album?.id ? { label: 'Ir para o álbum', icon: ICON.album, action: () => (location.hash = `#/album/${t.album.id}`) } : null,
+    !t.online && t.artist?.id ? { label: 'Ir para o artista', icon: ICON.album, action: () => (location.hash = `#/artist/${t.artist.id}`) } : null,
     hunt() ? { label: 'Corrigir faixa (Override)', icon: ICON.wrench, action: () => overrideModal(t) } : null,
   ]);
 }
@@ -276,18 +277,18 @@ const views = {
         <p class="dim small" style="margin:0 0 14px">Você também pode arrastar arquivos MP3/FLAC/M4A/Opus para esta página. As músicas vão para o seu acervo no servidor (com capa, letras e waveform).</p>
         ${tracks.length ? `<div class="tracks">${tracks.map((t, i) => trackRow(t, i, 'lib')).join('')}</div>` : empty('Você ainda não enviou músicas.')}`;
     } else if (sub === 'tracks' || sub === 'liked') {
-      const tracks = await api(sub === 'liked' ? '/api/likes' : '/api/tracks?limit=1000');
+      const tracks = await api(sub === 'liked' ? '/api/likes' : LOCAL ? '/api/tracks' : '/api/tracks?limit=1000');
       bindTracks('lib', tracks, sub === 'liked' ? 'CURTIDAS' : 'BIBLIOTECA • FAIXAS');
       body = tracks.length ? `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-play-all="lib">▶ Tocar</button><button class="btn-ghost rt-tech" data-play-all="lib" data-mode="real">Aleatório</button><span class="rt-tech dim">${tracks.length} ${tracks.length === 1 ? "FAIXA" : "FAIXAS"}</span></div>
               <div class="tracks">${tracks.map((t, i) => trackRow(t, i, 'lib')).join('')}</div>` : empty(sub === 'liked' ? 'Nenhuma curtida ainda. Toque no coração de qualquer faixa.' : 'Sem faixas.');
     } else if (sub === 'grades') {
       body = await gradesBody();
-    } else if (sub === 'artists') body = `<div class="grid">${(await api('/api/artists?limit=500')).map(artistCard).join('')}</div>`;
+    } else if (sub === 'artists') body = `<div class="grid">${(await api(LOCAL ? '/api/artists' : '/api/artists?limit=500')).map(artistCard).join('')}</div>`;
     else if (sub === 'playlists') {
       await refreshPlaylists();
       body = `<div class="actions" style="margin:0 0 18px">${!canImport() ? '' : `<button class="btn-primary" data-import-playlist>⇣ Importar do Spotify / ${PC ? 'Deezer / Apple Music / ' : ''}YouTube</button>`}<button class="${LOCAL ? 'btn-primary' : 'btn-ghost rt-tech'}" data-new-playlist>＋ Nova playlist</button></div>
               ${S.playlists.length ? `<div class="grid">${S.playlists.map(playlistCard).join('')}</div>` : empty('Nenhuma playlist ainda.')}`;
-    } else { const al = await api('/api/albums?limit=5000'); body = al.length ? `<div class="grid">${al.map(albumCard).join('')}</div>` : LOCAL ? localWelcome(true) : empty('Biblioteca vazia.'); }
+    } else { const al = await api(LOCAL ? '/api/albums' : '/api/albums?limit=5000'); body = al.length ? `<div class="grid">${al.map(albumCard).join('')}</div>` : LOCAL ? localWelcome(true) : empty('Biblioteca vazia.'); }
     return `${chapter({ no: 3, title: 'Biblioteca', kanji: '蔵', kicker: 'Capítulo 03 · Biblioteca', sub: 'Sua rádio, em ordem: álbuns, playlists, curtidas e faixas.' })}
             <div class="chips lib-tabs">${chips}</div>${body}`;
   },
@@ -452,7 +453,7 @@ export async function route(opts = {}) {
   if (view === 'chat') setupChat();
 }
 addEventListener('hashchange', route);
-on('library-updated', () => { const h = location.hash; if (/^#\/(home|library)/.test(h) || h === '') { clearTimeout(route.t); route.t = setTimeout(route, 800); } });
+on('library-updated', () => { const h = location.hash; if (/^#\/(home|library)/.test(h) || h === '') { clearTimeout(route.t); route.t = setTimeout(() => route({ keepScroll: true }), 800); } });
 // Live refresh while an import fills the playlist (debounced, keeps scroll position)
 let plRefresh;
 const refreshOpenPlaylist = (id) => {
@@ -748,7 +749,12 @@ async function exportRewind(r, period) {
 function setupSettings() {
   $('#pwForm')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
-    try { await post('/api/me/password', { current: f.get('current'), next: f.get('next') }); e.target.reset(); toast('Senha alterada'); } catch (err) { toast(err.message, 'error'); }
+    try {
+      const r = await post('/api/me/password', { current: f.get('current'), next: f.get('next') });
+      // the change signs out every older session, this one included: keep going with the fresh token (older servers send none)
+      if (typeof r?.token === 'string' && r.token) { S.token = r.token; localStorage.setItem('rm_token', r.token); }
+      e.target.reset(); toast('Senha alterada');
+    } catch (err) { toast(err.message, 'error'); }
   });
   $('#userForm')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
@@ -898,7 +904,7 @@ async function onClick(t) {
     const off = o.onProgress(() => { const el = box(); if (el) el.innerHTML = onDlBtn(w.key); });
     o.download(w, async (err) => {
       off(); dlDone = await o.downloaded(); const el = box(); if (el) el.innerHTML = onDlBtn(w.key);
-      if (err) toast(`Falhou: ${w.title} — ${err.message ?? err}`, 'error'); else { toast(`“${w.title}” salva no PC`); emit('library'); }
+      if (err) toast(`Falhou: ${w.title} — ${err.message ?? err}`, 'error'); else toast(`“${w.title}” salva no PC`); // the rescan after it refreshes the views (library onChange → library-updated)
     });
     const el = box(); if (el) el.innerHTML = onDlBtn(w.key);
   } else if (d.onPl) {
@@ -1002,17 +1008,17 @@ $('#view').addEventListener('click', async (e) => {
     const p = contexts.get('pl')?.playlist;
     const SW = ['', '#E8B64C', '#E0457B', '#9B5DE5', '#3FA7D6', '#2EC4B6', '#59C36A', '#F2803A', '#E5484D', '#D9D9D9'];
     modal(`<h2>Editar playlist</h2><form id="plEdit" class="form">
-      <div class="pl-cover-edit"><span class="cover" id="plCov" style="${p.customCover ? `background-image:url('/api/covers/${p.covers[0]}/512')` : ''}"></span>
+      ${LOCAL ? '' : `<div class="pl-cover-edit"><span class="cover" id="plCov" style="${p.customCover ? `background-image:url('/api/covers/${p.covers[0]}/512')` : ''}"></span>
         <div><label class="btn-ghost rt-tech" style="cursor:pointer">Escolher capa<input type="file" accept="image/*" id="plCovIn" hidden></label>
-        ${p.customCover ? '<button type="button" class="btn-ghost rt-tech" id="plCovRm">Usar capas das músicas</button>' : ''}</div></div>
+        ${p.customCover ? '<button type="button" class="btn-ghost rt-tech" id="plCovRm">Usar capas das músicas</button>' : ''}</div></div>`}
       <input name="name" value="${esc(p.name)}" required maxlength="100" placeholder="Nome">
       <textarea name="description" maxlength="500" rows="3" placeholder="Descrição">${esc(p.description ?? '')}</textarea>
       <div class="pl-swatches">${SW.map((c) => `<label title="${c || 'sem cor'}"><input type="radio" name="color" value="${c}" ${(p.color || '') === c ? 'checked' : ''}><span style="background:${c || 'var(--bg-surface)'}">${c ? '' : '∅'}</span></label>`).join('')}</div>
-      <label class="check"><input type="checkbox" name="collab" ${p.collaborative ? 'checked' : ''}> <span>Colaborativa</span></label>
+      ${LOCAL ? '' : `<label class="check"><input type="checkbox" name="collab" ${p.collaborative ? 'checked' : ''}> <span>Colaborativa</span></label>`}
       <p class="err" id="plErr"></p>
       <div class="actions"><button type="button" class="btn-ghost" data-close>Cancelar</button><button class="btn-primary">Salvar</button></div></form>`, {
       onMount: (el, close) => {
-        $('#plCovIn', el).addEventListener('change', async (ev) => {
+        $('#plCovIn', el)?.addEventListener('change', async (ev) => {
           const file = ev.target.files[0]; if (!file) return;
           const fd = new FormData(); fd.append('file', file);
           try {
@@ -1024,7 +1030,7 @@ $('#view').addEventListener('click', async (e) => {
         $('#plCovRm', el)?.addEventListener('click', async () => { await api(`/api/playlists/${p.id}/cover`, { method: 'DELETE' }); $('#plCov', el).style.backgroundImage = ''; refreshPlaylists(); route({ keepScroll: true }); });
         $('#plEdit', el).addEventListener('submit', async (ev) => {
           ev.preventDefault(); const f = new FormData(ev.target);
-          await api(`/api/playlists/${p.id}`, { method: 'PATCH', body: JSON.stringify({ name: f.get('name'), description: f.get('description'), collaborative: f.get('collab') === 'on', color: f.get('color') ?? '' }) });
+          await api(`/api/playlists/${p.id}`, { method: 'PATCH', body: JSON.stringify({ name: f.get('name'), description: f.get('description'), ...(LOCAL ? {} : { collaborative: f.get('collab') === 'on' }), color: f.get('color') ?? '' }) });
           close(); refreshPlaylists(); route();
         });
       },
@@ -1148,15 +1154,25 @@ $('#view').addEventListener('change', async (e) => {
 if (LOCAL) {
   // scan progress pill
   const pill = document.createElement('div'); pill.className = 'local-scan rt-tech'; pill.hidden = true; document.body.append(pill);
-  window.RM_READY.then(() => LIB().onProgress((p) => {
-    pill.hidden = !p;
-    if (p) pill.textContent = p.total ? `${p.phase.toUpperCase()} ${p.done}/${p.total}${p.source ? ' • ' + p.source.toUpperCase() : ''}` : `${p.phase.toUpperCase()}…`;
-  }));
+  window.RM_READY.then(() => {
+    LIB().onProgress((p) => {
+      pill.hidden = !p;
+      if (p) pill.textContent = p.total ? `${p.phase.toUpperCase()} ${p.done}/${p.total}${p.source ? ' • ' + p.source.toUpperCase() : ''}` : `${p.phase.toUpperCase()}…`;
+    });
+    // any scan (a finished download, a reconnected folder…) refreshes the open views and the Início signals
+    LIB().onChange(() => emit('library-updated'));
+  });
   // music dropped anywhere on the page
   addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
   addEventListener('drop', async (e) => {
     if (!e.dataTransfer?.files?.length) return;
     e.preventDefault();
-    try { const r = await LIB().importFiles(e.dataTransfer.files); await afterLibraryChange(`${r.total} ${r.total === 1 ? 'faixa' : 'faixas'} no acervo`); } catch (err) { toast(err.message, 'error'); }
+    // a dropped folder shows up in .files as one empty entry: walk it (the entries must be taken during the event)
+    const entries = [...(e.dataTransfer.items ?? [])].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    const files = [...e.dataTransfer.files];
+    try {
+      const picked = entries.some((x) => x.isDirectory) ? await LIB().walkEntries(entries) : files;
+      const r = await LIB().importFiles(picked); await afterLibraryChange(`${r.total} ${r.total === 1 ? 'faixa' : 'faixas'} no acervo`);
+    } catch (err) { toast(err.message, 'error'); }
   });
 }
