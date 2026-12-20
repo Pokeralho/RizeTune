@@ -30,8 +30,11 @@ data class Artist(val id: Int, val name: String, val albumCount: Int = 0, val al
 data class Playlist(
     val id: Int, val name: String, val description: String?, val collaborative: Boolean, val owner: String,
     val mine: Boolean, val canEdit: Boolean, val trackCount: Int, val covers: List<String>, val tracks: List<Track> = emptyList(),
-    /** a picture for the whole playlist (imported ones bring the original cover) */
+    /** a picture for the whole playlist (imported ones bring the original cover; a picture picked on the phone, see [customCover]) */
     val cover: String? = null,
+    val customCover: Boolean = false,
+    /** "#RRGGBB" (the web's swatches) or null */
+    val color: String? = null,
 )
 data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>)
 data class Discover(val deezerId: Long, val title: String, val artist: String, val album: String, val durationMs: Long, val cover: String?, val explicit: Boolean, val inLibrary: Int?)
@@ -87,7 +90,7 @@ fun JSONObject.toPlaylist(): Playlist {
     val tracks = optJSONArray("tracks")?.map { it.toTrack() } ?: emptyList()
     return Playlist(getInt("id"), getString("name"), optStr("description"), optBoolean("collaborative"), owner?.optString("username") ?: "",
         optBoolean("mine"), optBoolean("canEdit", optBoolean("mine")), if (has("trackCount")) optInt("trackCount") else tracks.size,
-        covers.ifEmpty { tracks.mapNotNull { it.album.coverHash }.distinct() }, tracks)
+        covers.ifEmpty { tracks.mapNotNull { it.album.coverHash }.distinct() }, tracks, customCover = optBoolean("customCover"), color = plColor(opt("color")))
 }
 fun JSONObject.toDiscover() = Discover(getLong("deezerId"), getString("title"), getString("artist"), getString("album"), optLong("durationMs"),
     optStr("coverThumb"), optBoolean("explicit"), optIntOrNull("inLibrary"))

@@ -39,6 +39,8 @@ class ApiException(val code: Int, message: String) : Exception(message)
 /** What an import made: the new playlist and how much of the original came through ([missingOf] = songs the original has, when not all came). */
 data class ImportResult(val playlistId: Int, val total: Int, val existing: Int, val name: String, val source: String, val missingOf: Int, val cut: Boolean)
 
+/** A playlist cover picked on the phone is copied whole: past this it is refused. */
+private const val MAX_COVER = 20L * 1024 * 1024
 private const val OFFLINE_ONLY = "Indisponível na edição local (sem servidor)"
 
 /** Kept for source compatibility: the local edition is always "signed in". */
@@ -267,12 +269,53 @@ class Api(private val session: Session, private val ctx: Context) {
     /** A playlist's songs got better metadata in the background (import enrichment). */
     val playlistChanged = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
     suspend fun removeFromPlaylist(id: Int, entryId: Long) = store.removeEntry(id, entryId)
-    suspend fun renamePlaylist(id: Int, name: String) = store.renamePlaylist(id, name)
-    suspend fun deletePlaylist(id: Int) = store.deletePlaylist(id)
+    suspend fun deletePlaylist(id: Int) { store.deletePlaylist(id)?.let { dropCover(it) } }
+    /** "Editar": name, description and colour ("#RRGGBB", "" = none). */
+    suspend fun updatePlaylist(id: Int, name: String, description: String, color: String) = store.editPlaylist(id, name, description, color)
+    /** "Ordenar" ([PL_SORTS] keys): applies a new stored order. */
+    suspend fun sortPlaylist(id: Int, by: String) {
+        val order = sortedEntryIds(playlist(id).tracks, by) ?: throw IllegalArgumentException("ordem desconhecida")
+        store.reorder(id, order)
+    }
+
+    // a playlist's own cover: a copy of the picked picture in the app's storage (the original may be moved or deleted)
+    private val coversDir get() = File(ctx.filesDir, "covers")
+    private fun ownCover(path: String?) = path != null && path.startsWith(coversDir.absolutePath + File.separator)
+    private suspend fun dropCover(path: String?) { if (ownCover(path)) withContext(Dispatchers.IO) { File(path!!).delete() } }
+    suspend fun setPlaylistCover(id: Int, uri: android.net.Uri) {
+        val f = withContext(Dispatchers.IO) {
+            val f = File(coversDir.apply { mkdirs() }, "pl$id-${System.currentTimeMillis()}")
+            try {
+                val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("não deu para abrir a imagem")
+                input.use { i -> f.outputStream().use { o ->
+                    val buf = ByteArray(64 * 1024); var n = 0L
+                    while (true) { val r = i.read(buf); if (r < 0) break; n += r; if (n > MAX_COVER) throw IllegalStateException("imagem grande demais"); o.write(buf, 0, r) }
+                } }
+            } catch (e: Throwable) { f.delete(); throw e }
+            f
+        }
+        val old = try { store.setCover(id, f.absolutePath) } catch (e: Throwable) { f.delete(); throw e }
+        dropCover(old)
+    }
+    /** Back to the songs' covers. */
+    suspend fun removePlaylistCover(id: Int) = dropCover(store.setCover(id, null))
+    /** Pictures no playlist names any more (a restored backup, a wipe). */
+    private suspend fun pruneCovers() {
+        val keep = store.playlists().mapNotNull { it.cover }.toSet()
+        withContext(Dispatchers.IO) { coversDir.listFiles()?.forEach { if (it.absolutePath !in keep) it.delete() } }
+    }
 
     private fun LocalStore.Pl.toModel(byId: Map<Int, Track>, withTracks: Boolean): Playlist {
         val ts = entries.mapNotNull { (eid, tid) -> (byId[tid] ?: online[eid]?.let { catching { trackOf(it, byId) }.getOrNull() })?.copy(entryId = eid) }
-        return Playlist(id, name, description, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList(), cover)
+        // a picture of its own from a backup made on another phone is not here: the songs' covers show instead
+        val own = ownCover(cover)
+        val shown = when {
+            cover == null -> null
+            cover.startsWith("/") -> cover.takeIf { own && File(it).exists() }?.let { "file://$it" }
+            else -> cover
+        }
+        return Playlist(id, name, description, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList(),
+            shown, customCover = own && shown != null, color = color)
     }
 
     // ---------------------------------------------------------------- listening history → recent, Smart Radio, Rize Recap
@@ -496,9 +539,10 @@ class Api(private val session: Session, private val ctx: Context) {
         val downloads = store.import(withContext(Dispatchers.Default) { remapBackup(j, here) })
         // backups from before the downloads index was included simply leave it as it is
         downloads?.let { d -> withContext(Dispatchers.IO) { online.mergeIndex(restorableDownloads(d)) } }
+        catching { pruneCovers() }
         invalidate(); playsVersion.value++
     }
-    fun wipe() { store.wipe(); playsVersion.value++ }
+    fun wipe() { store.wipe(); coversDir.deleteRecursively(); playsVersion.value++ }
 
     /**
      * Downloads-index entries whose MediaStore id is, on this phone, still the same file (same name or same artist + title).
@@ -592,6 +636,8 @@ fun validateBackup(j: JSONObject) {
         j.optJSONArray("playlists")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
                 p.getInt("id"); p.getString("name")
+                // colour: "#RRGGBB" or null (web Local playlists too); an unknown string reads as none
+                if (p.has("color") && !p.isNull("color") && p.get("color") !is String) throw org.json.JSONException("cor ${p.opt("color")}")
                 val e = p.getJSONArray("entries"); for (k in 0 until e.length()) e.getJSONObject(k).let { it.getLong("e"); it.getInt("t"); song(it) }
             }
         }
@@ -616,8 +662,9 @@ fun validateBackup(j: JSONObject) {
 /** Likes, playlists and listening history — JSON in the app's private storage (never leaves the phone). */
 class LocalStore(ctx: Context) {
     /** [online]: entry id → the song from the internet behind that entry (imported playlists, songs added while streaming). */
+    /** [cover]: an imported playlist's picture (URL) or one picked on the phone (a file in the app's storage); [color]: "#RRGGBB". */
     data class Pl(val id: Int, val name: String, val createdAt: Long, val entries: List<Pair<Long, Int>>,
-                  val online: Map<Long, JSONObject> = emptyMap(), val description: String? = null, val cover: String? = null)
+                  val online: Map<Long, JSONObject> = emptyMap(), val description: String? = null, val cover: String? = null, val color: String? = null)
     /** [done]: heard to the end; [skip]: skipped early (both false in plays from before they were kept). */
     data class Play(val trackId: Int, val at: Long, val playedMs: Long, val done: Boolean = false, val skip: Boolean = false)
     /** [online]: a liked song from the internet (its want), so the like survives until — and after — it is downloaded. */
@@ -653,17 +700,9 @@ class LocalStore(ctx: Context) {
         writeAtomic(gradesF, gradesJson(withGrade(readGrades(), id, g, online, System.currentTimeMillis(), same)).toString())
     }
 
-    private fun readPl() = read(plF).parseEach { it.toPl() }
+    private fun readPl() = read(plF).parseEach(::parsePl)
     suspend fun playlists(): List<Pl> = io { readPl() }
-    private fun JSONObject.toPl(): Pl {
-        val e = getJSONArray("entries").parseEach { o -> Triple(o.getLong("e"), o.getInt("t"), o.optJSONObject("o")) }
-        return Pl(getInt("id"), getString("name"), optLong("createdAt"), e.map { it.first to it.second },
-            e.mapNotNull { (eid, _, o) -> o?.let { eid to it } }.toMap(),
-            optString("description").takeIf { it.isNotEmpty() && !isNull("description") }, optString("cover").takeIf { it.isNotEmpty() && !isNull("cover") })
-    }
-    private fun Pl.toJson() = JSONObject().put("id", id).put("name", name).put("createdAt", createdAt)
-        .apply { description?.let { put("description", it) }; cover?.let { put("cover", it) } }
-        .put("entries", JSONArray().apply { entries.forEach { put(JSONObject().put("e", it.first).put("t", it.second).apply { online[it.first]?.let { o -> put("o", o) } }) } })
+    private fun Pl.toJson() = plJson(this)
     /** Read, change and write the playlists under one lock: a background update (import enrichment) can't undo an edit made meanwhile. */
     private suspend fun mutatePl(change: (List<Pl>) -> List<Pl>) = io { write(plF, JSONArray().apply { change(readPl()).forEach { put(it.toJson()) } }) }
     private var lastEntry = 0L
@@ -693,8 +732,22 @@ class LocalStore(ctx: Context) {
         l.map { p -> if (p.id != id) p else p.copy(online = p.online.mapValues { (_, o) -> byKey[o.optString("key")] ?: o }) }
     }
     suspend fun removeEntry(id: Int, e: Long) = mutatePl { l -> l.map { if (it.id == id) it.copy(entries = it.entries.filter { x -> x.first != e }, online = it.online - e) else it } }
-    suspend fun renamePlaylist(id: Int, name: String) = mutatePl { l -> l.map { if (it.id == id) it.copy(name = name.take(100)) else it } }
-    suspend fun deletePlaylist(id: Int) = mutatePl { l -> l.filter { it.id != id } }
+    suspend fun editPlaylist(id: Int, name: String, description: String?, color: String?) = mutatePl { l -> l.map { if (it.id == id) editedPl(it, name, description, color) else it } }
+    /** A new stored order (entry ids, see [reorderEntries]). */
+    suspend fun reorder(id: Int, order: List<Long>) = mutatePl { l -> l.map { if (it.id == id) it.copy(entries = reorderEntries(it.entries, order)) else it } }
+    /** Sets the cover ([cover] null takes it off) and returns the one it replaced. */
+    suspend fun setCover(id: Int, cover: String?): String? {
+        var found = false; var old: String? = null
+        mutatePl { l -> l.map { if (it.id == id) { found = true; old = it.cover; it.copy(cover = cover) } else it } }
+        if (!found) throw NoSuchElementException("a playlist não existe mais")
+        return old
+    }
+    /** Returns the deleted playlist's cover (so a picture of its own can go too). */
+    suspend fun deletePlaylist(id: Int): String? {
+        var cover: String? = null
+        mutatePl { l -> cover = l.firstOrNull { it.id == id }?.cover; l.filter { it.id != id } }
+        return cover
+    }
 
     @Volatile private var playsCache: List<Play>? = null
     private fun readPlays() = read(playsF).parseEach(::parsePlay)

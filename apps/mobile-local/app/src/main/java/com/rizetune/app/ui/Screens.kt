@@ -564,14 +564,18 @@ fun PlaylistScreen(id: Int) {
     val r by load(id, version) { app.api.playlist(id) }
     // an import keeps improving covers / albums in the background
     LaunchedEffect(id) { app.api.playlistChanged.collect { if (it == id) version++ } }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var rename by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
+    var editing by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val pNow = r?.getOrNull()
+    val accent = plAccent(pNow?.color)
+    if (editing && pNow != null) PlaylistEditDialog(pNow) { deleted -> editing = false; app.refresh(); if (deleted) nav.back() else version++ }
+    LazyColumn(Modifier.fillMaxSize().then(if (accent != null) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to accent.copy(alpha = 0.32f), 0.45f to Color.Transparent)) else Modifier),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
         val p = r?.getOrNull()
         if (p == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         item {
             DetailHeader({
-                Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)) {
+                Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).then(if (accent != null) Modifier.border(2.dp, accent, androidx.compose.ui.graphics.RectangleShape) else Modifier)) {
                     if (p.cover != null) Cover(null, 512, Modifier.fillMaxSize(), art = p.cover)
                     else if (p.covers.size >= 4) Column { for (rr in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[rr * 2 + c], 256, Modifier.weight(1f).fillMaxHeight(), 0.dp) } }
                     else Cover(p.covers.firstOrNull(), 512, Modifier.fillMaxSize(), 20.dp)
@@ -582,22 +586,19 @@ fun PlaylistScreen(id: Int) {
                     GhostButton("Aleatório") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
                     GhostButton("Smart") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.SMART) }
                 }
-                IconBtn(Ico.More, "Renomear", tint = Rize.TextSecondary) { rename = p.name }
-                IconBtn(Ico.Close, "Excluir playlist", tint = Rize.Error) { confirmDelete = true }
+                GhostButton("Editar") { editing = true }
+                if (p.tracks.size > 1) Box {
+                    GhostButton("Ordenar") { sortMenu = true }
+                    DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
+                        for ((by, label) in com.rizetune.app.data.PL_SORTS)
+                            DropdownMenuItem({ Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, {
+                                sortMenu = false
+                                scope.launch { catching { app.api.sortPlaylist(p.id, by) }.onFailure { app.store.toast.tryEmit("Não deu para ordenar: ${it.message}") }; version++ }
+                            })
+                    }
+                }
             }
         }
-        if (confirmDelete) item {
-            AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = Rize.Elevated, title = { Text("Excluir “${p.name}”?", style = Type.h2) },
-                text = { Text("As músicas continuam no celular; só a playlist é apagada.", style = Type.sub) },
-                confirmButton = { TextButton({ confirmDelete = false; scope.launch { catching { app.api.deletePlaylist(p.id) }.onSuccess { app.refresh(); nav.back() }.onFailure { app.store.toast.tryEmit("Não deu para excluir: ${it.message}") } } }) { Text("Excluir", color = Rize.Error) } },
-                dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancelar", color = Rize.TextSecondary) } })
-        }
-        rename?.let { cur -> item {
-            AlertDialog(onDismissRequest = { rename = null }, containerColor = Rize.Elevated, title = { Text("Renomear playlist", style = Type.h2) },
-                text = { OutlinedTextField(cur, { rename = it.take(100) }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-                confirmButton = { TextButton(enabled = cur.isNotBlank(), onClick = { rename = null; scope.launch { catching { app.api.renamePlaylist(p.id, cur.trim()) }.onSuccess { app.refresh(); version++ }.onFailure { app.store.toast.tryEmit("Não deu para renomear: ${it.message}") } } }) { Text("Salvar", color = Rize.Accent) } },
-                dismissButton = { TextButton({ rename = null }) { Text("Cancelar", color = Rize.TextSecondary) } })
-        } }
         if (p.tracks.isEmpty()) item { EmptyState("Playlist vazia. Use ⋯ → “Adicionar à playlist” em qualquer faixa.") }
         itemsIndexed(p.tracks) { i, t ->
             TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(p.tracks, i, "PLAYLIST • ${p.name}".uppercase()) },

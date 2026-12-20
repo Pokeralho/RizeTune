@@ -2,6 +2,7 @@ package com.rizetune.app.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
@@ -151,7 +152,30 @@ fun CustomizeCard() {
                 }
             }
         }
+        AppearanceControls()
     }
+}
+
+/** Ajustes → Aparência, under Tema / Cor de destaque: text size, list density, reduced motion. Applied live. */
+@Composable
+private fun AppearanceControls() {
+    Text("TAMANHO DO TEXTO", style = Type.tech.copy(color = Rize.TextMuted))
+    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Tamanho do texto" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((k, n) in Look.TEXT) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.text == k }) { MChip(n, Look.text == k) { Look.pickText(k) } }
+    }
+    Text("LISTAS DE MÚSICAS", style = Type.tech.copy(color = Rize.TextMuted))
+    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Densidade das listas" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((k, n) in Look.DENSITY) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.density == k }) { MChip(n, Look.density == k) { Look.pickDensity(k) } }
+    }
+    Row(Modifier.fillMaxWidth().clickable { Look.pickReduceMotion(!Look.reduceMotion) }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Reduzir animações", style = Type.title)
+            Text("Transições viram cortes; o player fica sem movimento de fundo.", style = Type.sub)
+        }
+        InkSwitch(Look.reduceMotion, { Look.pickReduceMotion(it) })
+    }
+    if (Look.text.isNotEmpty() || Look.density.isNotEmpty() || Look.reduceMotion)
+        GhostButton("Voltar ao padrão") { Look.reset(); App.instance.store.toast.tryEmit("Aparência padrão") }
 }
 
 // ======================================================================= weather (Open-Meteo, no key)

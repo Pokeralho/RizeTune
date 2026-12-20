@@ -120,9 +120,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     }
     val streamed = t.id < 0   // a song from the internet: not in the library, so no like / playlist / album page
 
-    // GPU-only ambient mesh; paused when not playing (and Compose stops drawing in background)
-    val drift1 by rememberInfiniteTransition(label = "mesh").animateFloat(0f, 1f, infiniteRepeatable(tween(26000), RepeatMode.Reverse), label = "d1")
-    val phase = if (ui.playing) drift1 else 0.5f
+    // GPU-only ambient mesh; paused when not playing or with "Reduzir animações" (and Compose stops drawing in background)
+    val still = !ui.playing || Look.reduceMotion
+    val phase = if (still) 0.5f else rememberInfiniteTransition(label = "mesh").animateFloat(0f, 1f, infiniteRepeatable(tween(26000), RepeatMode.Reverse), label = "d1").value
     val land = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val coverScale by animateFloatAsState(if (ui.playing) 1f else 0.9f, RizeMotion.vinyl(), label = "breath")
 

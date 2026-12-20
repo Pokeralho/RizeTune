@@ -1,6 +1,8 @@
 package com.rizetune.app.ui.theme
 
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -173,12 +175,14 @@ object Type {
 /** Primary buttons: one clipped corner, like a CCG ID tag. */
 val Notch = CutCornerShape(topEnd = 8.dp)
 
-/** Motion tokens: cut-like (docs/DESIGN.md §5) */
+/** Motion tokens: cut-like (docs/DESIGN.md §5). "Reduzir animações" turns every one into a cut. */
 object RizeMotion {
-    fun <T> snappy() = spring<T>(dampingRatio = 1f, stiffness = 900f)
-    fun <T> sheet() = spring<T>(dampingRatio = 0.95f, stiffness = 500f)
-    fun <T> vinyl() = spring<T>(dampingRatio = 0.9f, stiffness = 400f)
-    fun <T> lyric() = spring<T>(dampingRatio = 0.9f, stiffness = 260f)
+    private fun <T> cut(s: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> = if (Look.reduceMotion) snap() else s
+    fun <T> snappy() = cut(spring<T>(dampingRatio = 1f, stiffness = 900f))
+    fun <T> sheet() = cut(spring<T>(dampingRatio = 0.95f, stiffness = 500f))
+    fun <T> vinyl() = cut(spring<T>(dampingRatio = 0.9f, stiffness = 400f))
+    fun <T> lyric() = cut(spring<T>(dampingRatio = 0.9f, stiffness = 260f))
+    fun <T> tween(ms: Int, delay: Int = 0) = cut(androidx.compose.animation.core.tween<T>(ms, delay))
     val NoBounce = Spring.DampingRatioNoBouncy
 }
 
@@ -200,6 +204,11 @@ fun RizeTheme(content: @Composable () -> Unit) {
             androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = human; isAppearanceLightNavigationBars = human }
         }
     }
+    // Ajustes → Tamanho do texto: every sp in the app follows, like the web's zoom
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val z = Look.textScale
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+        if (z == 1f) d else androidx.compose.ui.unit.Density(d.density, d.fontScale * z)) {
     MaterialTheme(
         colorScheme = scheme,
         typography = Typography(bodyLarge = Type.body, bodyMedium = Type.body, labelLarge = Type.title, titleMedium = Type.title),
@@ -208,6 +217,7 @@ fun RizeTheme(content: @Composable () -> Unit) {
             medium = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), large = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)),
         content = content,
     )
+    }
 }
 
 /** The RizeTune mark: a small vertical crimson bar (3 × 12 dp at the default size 8.dp), echoing the logo's centre bar. */

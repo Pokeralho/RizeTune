@@ -271,3 +271,54 @@ fun remapBackup(j: JSONObject, here: Map<Int, String>): JSONObject {
     }
     return out
 }
+
+// ---------------------------------------------------------------- playlists
+private val PL_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
+/** A playlist's colour: one of the web's swatches ("#RRGGBB"); anything else (absent, "", null, junk) is no colour. */
+fun plColor(v: Any?): String? = (v as? String)?.takeIf { PL_COLOR.matches(it) }?.uppercase()
+
+/** A stored playlist (Android or web Local backup). Files from before `color` simply have none. */
+fun parsePl(o: JSONObject): LocalStore.Pl {
+    fun str(k: String) = o.optString(k).takeIf { it.isNotEmpty() && !o.isNull(k) }
+    val e = o.getJSONArray("entries").parseEach { x -> Triple(x.getLong("e"), x.getInt("t"), x.optJSONObject("o")) }
+    return LocalStore.Pl(o.getInt("id"), o.getString("name"), o.optLong("createdAt"), e.map { it.first to it.second },
+        e.mapNotNull { (eid, _, x) -> x?.let { eid to it } }.toMap(), str("description"), str("cover"), plColor(o.opt("color")))
+}
+
+fun plJson(p: LocalStore.Pl): JSONObject = JSONObject().put("id", p.id).put("name", p.name).put("createdAt", p.createdAt)
+    .apply { p.description?.let { put("description", it) }; p.cover?.let { put("cover", it) }; p.color?.let { put("color", it) } }
+    .put("entries", JSONArray().apply { p.entries.forEach { put(JSONObject().put("e", it.first).put("t", it.second).apply { p.online[it.first]?.let { o -> put("o", o) } }) } })
+
+/** "Editar": a blank name keeps the old one, a blank description takes it off, an unknown colour is none. */
+fun editedPl(p: LocalStore.Pl, name: String, description: String?, color: String?): LocalStore.Pl =
+    p.copy(name = name.trim().take(100).ifEmpty { p.name }, description = description?.trim()?.take(500)?.ifEmpty { null }, color = plColor(color))
+
+/** "Ordenar" keys, as on the web Local. */
+val PL_SORTS = listOf("title" to "Por título", "artist" to "Por artista", "album" to "Por álbum", "added" to "Adicionadas recentemente",
+    "duration" to "Por duração", "reverse" to "Inverter ordem", "shuffle" to "Embaralhar de vez")
+
+/**
+ * The entry ids of [ts] (a playlist's songs) in the order [by] asks for, compared like the web Local
+ * (accents and case folded; artist → album → track no.; newest added first). Null for an unknown key.
+ */
+fun sortedEntryIds(ts: List<Track>, by: String, rnd: Random = Random.Default): List<Long>? {
+    val es = ts.filter { it.entryId != null }
+    val album = compareBy<Track> { foldWeb(it.album.title) }.thenBy { it.trackNo ?: 0 }
+    val out = when (by) {
+        "title" -> es.sortedWith(compareBy { foldWeb(it.title) })
+        "artist" -> es.sortedWith(compareBy<Track> { foldWeb(it.artist.name) }.then(album))
+        "album" -> es.sortedWith(album)
+        "added" -> es.sortedByDescending { it.entryId }   // entry ids are time-based
+        "duration" -> es.sortedBy { it.durationMs }
+        "reverse" -> es.asReversed()
+        "shuffle" -> es.shuffled(rnd)
+        else -> return null
+    }
+    return out.map { it.entryId!! }
+}
+
+/** [entries] in [order] (entry ids); entries it doesn't name (added meanwhile, songs that are gone) stay at the end, in their order. */
+fun reorderEntries(entries: List<Pair<Long, Int>>, order: List<Long>): List<Pair<Long, Int>> {
+    val byE = entries.associateBy { it.first }
+    return keepAll(order.mapNotNull { byE[it] }, entries)
+}

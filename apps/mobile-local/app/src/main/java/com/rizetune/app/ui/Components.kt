@@ -178,7 +178,7 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
             if (current || pressed) drawRect(Rize.Kakugan, Offset.Zero, Size(2.dp.toPx(), size.height))
         }
         .pointerInput(t.id) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Tick); onPlay() }, onLongPress = { haptic(Haptic.Light); menu = true }) }
-        .padding(start = 6.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+        .padding(start = 6.dp, end = 0.dp, top = Look.rowPadding.dp, bottom = Look.rowPadding.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LedgerNo(if (showNo) t.trackNo ?: (index + 1) else index + 1, current)
         Cover(t.album.coverHash, 128, Modifier.size(44.dp), art = t.localArt)
@@ -207,7 +207,7 @@ fun NowBars(playing: Boolean, color: Color = Rize.Accent) {
     Canvas(Modifier.size(20.dp, 16.dp)) {
         val w = size.width / 5f
         for (i in 0 until 3) {
-            val h = if (playing) (0.35f + 0.65f * ((kotlin.math.sin(ph + i * 2.1f) + 1f) / 2f)) else 0.3f
+            val h = if (playing && !Look.reduceMotion) (0.35f + 0.65f * ((kotlin.math.sin(ph + i * 2.1f) + 1f) / 2f)) else if (playing) 0.7f else 0.3f
             val bh = size.height * h
             drawRoundRect(color, Offset(i * 2 * w, size.height - bh), Size(w, bh), CornerRadius(w / 2))
         }
@@ -278,10 +278,10 @@ fun PlaylistPicker(tracks: List<Track>, onDone: () -> Unit) {
     var newName by remember { mutableStateOf("") }
     val added = remember { mutableStateListOf<Int>() }
     AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
-        title = { Text(if (tracks.size == 1) "Adicionar “${tracks[0].title}”" else "Adicionar ${plural(tracks.size, "música", "músicas")}", style = Type.h2, maxLines = 2) },
+        title = { Text(when (tracks.size) { 0 -> "Nova playlist"; 1 -> "Adicionar “${tracks[0].title}”"; else -> "Adicionar ${plural(tracks.size, "música", "músicas")}" }, style = Type.h2, maxLines = 2) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Toque nas playlists — dá para escolher várias.", style = Type.sub)
+                Text(if (tracks.isEmpty()) "Dê um nome e toque em Criar." else "Toque nas playlists — dá para escolher várias.", style = Type.sub)
                 pls.filter { it.mine || it.collaborative }.forEach { p ->
                     val done = p.id in added
                     Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).background(if (done) Rize.Accent.copy(alpha = 0.12f) else Color.Transparent).clickable(enabled = !done) {

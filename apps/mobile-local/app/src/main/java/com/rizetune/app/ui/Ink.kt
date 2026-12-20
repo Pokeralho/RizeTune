@@ -206,7 +206,7 @@ fun KakuganIris(playing: Boolean, size: Dp, modifier: Modifier = Modifier, onCli
                 val r0 = r * 0.5f; val r1 = r * (if (i % 2 == 0) 0.94f else 0.82f)
                 drawLine(deep.copy(alpha = 0.55f), Offset(c.x + cos(a) * r0, c.y + sin(a) * r0), Offset(c.x + cos(a) * r1, c.y + sin(a) * r1), strokeWidth = 1.dp.toPx())
             }
-            val pr = r * (0.44f + if (playing) 0.03f * pulse else 0f)
+            val pr = r * (0.44f + if (playing && !Look.reduceMotion) 0.03f * pulse else 0f)
             drawCircle(Color(0xFF0B0A0A), pr, c)                                       // pupil
             drawCircle(Color(0xFF0B0A0A), r, c, style = Stroke(r * 0.07f))             // limbal ring
             drawCircle(Bone.copy(alpha = 0.18f), pr * 0.9f, c, style = Stroke(1.dp.toPx()))
