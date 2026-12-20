@@ -5,11 +5,13 @@ import { pool } from '../db.ts';
 import { scanLibrary, scanState } from '../scanner.ts';
 
 // Naive in-memory brute-force guard (single instance, small user base).
-// Hard lock per IP + account. The account-wide counter (invite passwords are 6 digits, so guesses from many IPs must
-// add up) only refuses IPs that are themselves failing on that account and is capped at 15 min: nobody can lock the
-// owner out, and the right password from a clean IP always works.
+// Hard lock per IP + account, plus an account-wide one (invite passwords are 6 digits, so guesses spread over many
+// IPs must add up): 10 misses from anywhere lock the account for 15 min for every IP except those that signed in to
+// it successfully before. Attackers get ~10 guesses per 15 min in total; the owner's usual devices are never locked out.
 const failures = new Map<string, { n: number; until: number; last: number }>();
 const ACCOUNT_LOCK_MS = 15 * 60_000;
+const KNOWN_MS = 30 * 24 * 3600_000;
+const known = new Map<string, number>(); // `${ip}|${user}` → last successful login
 
 export async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { username: string; password: string } }>('/api/auth/login', {
@@ -26,8 +28,9 @@ export async function authRoutes(app: FastifyInstance) {
     const f = failures.get(key);
     let fu = failures.get(ukey);
     if (fu && now - fu.last > ACCOUNT_LOCK_MS) { failures.delete(ukey); fu = undefined; } // a quiet window resets the account count
-    const ipFailing = !!f && now - f.last < ACCOUNT_LOCK_MS;
-    if ((f && f.until > now) || (fu && fu.until > now && ipFailing)) return reply.code(429).send({ error: 'too many attempts, try later' });
+    const k = known.get(key);
+    const trusted = k !== undefined && now - k < KNOWN_MS;
+    if ((f && f.until > now) || (fu && fu.until > now && !trusted)) return reply.code(429).send({ error: 'too many attempts, try later' });
 
     const { rows } = await pool.query<{ id: number; username: string; password_hash: string; is_admin: boolean; token_version: number }>(
       'SELECT id, username, password_hash, is_admin, token_version FROM users WHERE lower(username) = lower($1)', [req.body.username]);
@@ -41,6 +44,8 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(401).send({ error: 'invalid credentials' });
     }
     failures.delete(key); // the account counter stays: a success from one IP must not wipe an attack running from others
+    known.set(key, now);
+    if (known.size > 10_000) for (const [kk, at] of known) if (now - at > KNOWN_MS) known.delete(kk);
     pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [u.id]).catch(() => {});
     const token = signToken(app, u);
     return { token, user: { id: u.id, username: u.username, isAdmin: u.is_admin } };

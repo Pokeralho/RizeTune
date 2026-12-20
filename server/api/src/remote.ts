@@ -13,6 +13,12 @@ async function upsertArtist(name: string): Promise<number> {
 }
 
 export async function createRemoteTrack(meta: CatalogTrack, sourceUrl: string | undefined, userId: number | null): Promise<number> {
+  if (!meta.deezerId && sourceUrl) {
+    // rows made before entries were keyed by their video (remote/<sha1 of title|artist>): reuse them, don't duplicate
+    const { rows } = await pool.query<{ id: number }>(
+      `UPDATE tracks SET missing = false WHERE id = (SELECT id FROM tracks WHERE remote AND source_url = $1 ORDER BY id LIMIT 1) RETURNING id`, [sourceUrl]);
+    if (rows[0]) return rows[0].id;
+  }
   let coverHash: string | null = null;
   if (meta.coverUrl) {
     const r = await fetch(meta.coverUrl, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);

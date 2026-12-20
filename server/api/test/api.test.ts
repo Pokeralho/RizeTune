@@ -172,13 +172,15 @@ test('ingest: only known fields are queued, and imported item URLs off the allow
   assert.equal(allowedSource('https://www.youtube.com/watch?v=aaaaaaaaaaa'), 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
 });
 
-test('login: failures from other IPs never lock the owner out; failing IPs still are', async () => {
+test('login: guesses from many IPs lock the account, but not for devices that signed in before', async () => {
   const { createUser } = await import('../src/auth.ts');
   await createUser('dave', 'password123');
   const login = (ip: string, password: string) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: ip, payload: { username: 'dave', password } });
+  assert.equal((await login('10.0.0.200', 'password123')).statusCode, 200); // the owner's phone, before the attack
   for (let i = 1; i <= 10; i++) assert.equal((await login(`10.0.0.${i}`, 'wrong')).statusCode, 401);
   assert.equal((await login('10.0.0.1', 'password123')).statusCode, 429);   // an attacking IP: refused even with the right password
-  assert.equal((await login('10.0.0.200', 'password123')).statusCode, 200); // the owner from a clean IP
+  assert.equal((await login('10.0.0.99', 'password123')).statusCode, 429);  // a fresh IP gets no free guess while the account is locked
+  assert.equal((await login('10.0.0.200', 'password123')).statusCode, 200); // the owner's known device still gets in
   for (let i = 0; i < 5; i++) await login('10.0.1.1', 'wrong');
   assert.equal((await login('10.0.1.1', 'password123')).statusCode, 429);   // per-IP lock still applies
 });
