@@ -85,6 +85,7 @@ const tracks = [{ id: 11, artistName: 'Band', title: 'One' }, { id: 12, artistNa
 test('restore: library songs are matched by artist + title, internet songs come back with their data', () => {
   const o = { key: 'dz:9', title: 'Net', artist: 'Web', durationMs: 1000 };
   const r = L.restoreData({
+    app: 'rizetune-local',
     index: { 501: 'band|one', 502: 'gone|song' },
     likes: [{ id: 501, at: 1 }, { id: 502, at: 2 }, { id: -5, at: 3, o }],
     grades: { 501: { g: 5, at: 1 }, '-5': { g: 6, at: 2, o }, 502: { g: 1, at: 3 } },
@@ -97,6 +98,17 @@ test('restore: library songs are matched by artist + title, internet songs come 
   assert.deepEqual(r.playlists[0].entries, [{ e: 1, t: 11, at: 1 }, { e: 2, at: 2, t: oid, o }]);
   assert.deepEqual(r.plays, [{ t: 11, at: 1, ms: 5000 }]);
   assert.equal('profile' in r, false);
+});
+
+test('restore: an Android backup maps only through its index (its MediaStore ids mean nothing here)', () => {
+  const r = L.restoreData({
+    app: 'rizetune-local-android',
+    index: { 7: 'band|two' },
+    likes: [{ id: 7, at: 1 }, { id: 11, at: 2 }],   // 11 is a track id here, but on the phone it was another song
+  }, tracks);
+  assert.deepEqual(r.likes, [{ id: 12, at: 1 }]);
+  // a backup made here keeps its raw ids when it has no index entry for them
+  assert.deepEqual(L.restoreData({ app: 'rizetune-local', likes: [{ id: 11, at: 2 }] }, tracks).likes, [{ id: 11, at: 2 }]);
 });
 
 test('restore: a backup photo that is not a clean image data: URL is dropped', () => {

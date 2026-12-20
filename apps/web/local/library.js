@@ -409,7 +409,9 @@ export async function exportBackup() {
 export function restoreData(b, tracks) {
   const here = new Map(tracks.map((t) => [`${norm(t.artistName)}|${norm(t.title)}`, t.id]));
   const ids = new Set(tracks.map((t) => t.id));
-  const map = (id) => (b.index?.[id] ? here.get(b.index[id]) : ids.has(id) ? id : undefined);
+  // ids only match on the device that made the backup: one from elsewhere (the Android app) maps through its index alone
+  const sameApp = b.app === 'rizetune-local';
+  const map = (id) => (b.index?.[id] ? here.get(b.index[id]) : sameApp && ids.has(id) ? id : undefined);
   // internet songs carry their data (o): their id comes from the song's key, so it is the same on any device
   const withO = (x) => { const o = plainWant(x?.o); return o ? { o, id: onlineId(o.key) } : null; };
   const arr = (v) => (Array.isArray(v) ? v : []);
@@ -438,6 +440,7 @@ export function restoreData(b, tracks) {
 }
 export async function importBackup(text) {
   const b = JSON.parse(text);
-  if (b.app !== 'rizetune-local') throw new Error('arquivo de backup inválido');
+  // 'rizetune-local' (this app) or 'rizetune-local-android' (the phone app: same shape, its own track ids)
+  if (typeof b.app !== 'string' || !b.app.startsWith('rizetune-local')) throw new Error('arquivo de backup inválido');
   for (const [k, v] of Object.entries(restoreData(b, lib.tracks))) await kv.set(k, v);
 }
