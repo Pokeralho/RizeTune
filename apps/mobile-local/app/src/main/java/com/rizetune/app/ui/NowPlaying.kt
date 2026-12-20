@@ -201,6 +201,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Viz, "Visualizer", tint = Rize.TextSecondary) { haptic(Haptic.Light); VisualState.open = true }
                 IconBtn(Ico.Eq, "DSP / EQ", tint = if (dspOn.enabled && dspOn.bands.any { it.levelDb != 0f }) Rize.Ok else Rize.TextSecondary) { showDsp = true }
                 IconBtn(Ico.Plus, "Adicionar à playlist", tint = Rize.TextSecondary) { showAdd = true }
+                GradeButton(t)
             }
             Text(when (ui.shuffle) { Shuffle.OFF -> "EM ORDEM"; Shuffle.REAL -> "ALEATÓRIO"; Shuffle.SMART -> "SMART SHUFFLE" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp),
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
@@ -317,30 +318,38 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
             val span = (if (gap) next - l.t - 400 else (next - l.t).coerceAtMost(maxOf(2500L, l.text.length * 160L))).coerceAtLeast(1)
             val fill = active && l.words == null
             val restColor = when { active && l.words != null -> Color.Unspecified; active -> offC; d == 0 && !lyrics.synced -> onC; else -> if (th.key == "karaoke") Bone else onC }
-            Box(Modifier.fillMaxWidth().padding(start = 2.dp, end = 28.dp) // room for the 1.04× active-line scale
+            Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 28.dp) // room for the 1.04× active-line scale
                 .graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (th.center) 0.5f else 0f, 0.5f) }
                 .then(if (blur > 0.05f) Modifier.blur(blur.dp) else Modifier)
                 .clickable(enabled = lyrics.synced) { haptic(Haptic.Tick); reading = false; pos.longValue = l.t; onSeek(l.t) }) {
-                if (!fill) Text(text, style = style.copy(color = restColor), modifier = Modifier.fillMaxWidth())
-                else {
-                    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-                    Text(text, style = style.copy(color = offC, shadow = null), modifier = Modifier.fillMaxWidth(), onTextLayout = { layout = it })
-                    Text(text, style = style.copy(color = onC), modifier = Modifier.fillMaxWidth().drawWithContent {
-                        val lay = layout ?: return@drawWithContent
-                        // the clock is read here, in the draw phase: each frame redraws this line only
-                        val sweep = ((pos.longValue - l.t).toFloat() / span).coerceIn(0f, 1f)
-                        // walk the visual lines in reading order: earlier lines full, the current one up to the sung width
-                        var rem = (0 until lay.lineCount).sumOf { (lay.getLineRight(it) - lay.getLineLeft(it)).toDouble() }.toFloat() * sweep
-                        val clip = androidx.compose.ui.graphics.Path()
-                        for (li in 0 until lay.lineCount) {
-                            if (rem <= 0f) break
-                            val left = lay.getLineLeft(li); val w = lay.getLineRight(li) - left
-                            val take = minOf(w, rem)
-                            clip.addRect(androidx.compose.ui.geometry.Rect(left - 2f, lay.getLineTop(li) - 6f, left + take, lay.getLineBottom(li) + 6f))
-                            rem -= w
-                        }
-                        clipPath(clip) { this@drawWithContent.drawContent() }
-                    })
+                Box(Modifier.fillMaxWidth()) {
+                    if (!fill) Text(text, style = style.copy(color = restColor), modifier = Modifier.fillMaxWidth())
+                    else {
+                        var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+                        Text(text, style = style.copy(color = offC, shadow = null), modifier = Modifier.fillMaxWidth(), onTextLayout = { layout = it })
+                        Text(text, style = style.copy(color = onC), modifier = Modifier.fillMaxWidth().drawWithContent {
+                            val lay = layout ?: return@drawWithContent
+                            // the clock is read here, in the draw phase: each frame redraws this line only
+                            val sweep = ((pos.longValue - l.t).toFloat() / span).coerceIn(0f, 1f)
+                            // walk the visual lines in reading order: earlier lines full, the current one up to the sung width
+                            var rem = (0 until lay.lineCount).sumOf { (lay.getLineRight(it) - lay.getLineLeft(it)).toDouble() }.toFloat() * sweep
+                            val clip = androidx.compose.ui.graphics.Path()
+                            for (li in 0 until lay.lineCount) {
+                                if (rem <= 0f) break
+                                val left = lay.getLineLeft(li); val w = lay.getLineRight(li) - left
+                                val take = minOf(w, rem)
+                                clip.addRect(androidx.compose.ui.geometry.Rect(left - 2f, lay.getLineTop(li) - 6f, left + take, lay.getLineBottom(li) + 6f))
+                                rem -= w
+                            }
+                            clipPath(clip) { this@drawWithContent.drawContent() }
+                        })
+                    }
+                }
+                // translation (a second line with the same stamp): smaller and dimmer, never filled
+                l.translation?.let { tr ->
+                    Text(tr, style = style.copy(color = (if (th.key == "karaoke") Bone else onC).copy(alpha = 0.6f), shadow = null,
+                        fontSize = (style.fontSize.value * 0.58f).sp, lineHeight = (style.fontSize.value * 0.58f + 6).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                 }
             }
         }

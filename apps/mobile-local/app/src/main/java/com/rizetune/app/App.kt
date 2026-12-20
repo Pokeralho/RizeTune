@@ -72,6 +72,7 @@ class App : Application() {
 
     fun refresh() = scope.launch {
         runCatching { store.likes.value = api.likeIds() }
+        runCatching { store.grades.value = api.grades() }
         runCatching { store.playlists.value = api.playlists() }
     }
 
@@ -84,12 +85,26 @@ class App : Application() {
             .onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
     }
 
+    /** [g] null takes the grade off. Shown at once; put back if saving fails. */
+    fun setGrade(t: Track, g: Int?) = scope.launch {
+        val before = store.grades.value
+        store.grades.update { if (g == null) it - t.id else it + (t.id to g) }
+        runCatching { api.setGrade(t, g) }
+            .onSuccess {
+                runCatching { store.grades.value = api.grades() }
+                if (g != null) store.toast.tryEmit("${t.title}: ${com.rizetune.app.ui.GradeScale.name(g)}")
+            }
+            .onFailure { store.grades.value = before; store.toast.tryEmit(it.message ?: "erro") }
+    }
+
     companion object { lateinit var instance: App; private set }
 }
 
 /** App-wide UI state shared by screens. */
 class Store {
     val likes = MutableStateFlow<Set<Int>>(emptySet())
+    /** Track id (every id the song shows up as) → grade 1..6. */
+    val grades = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val libraryVersion = MutableStateFlow(0)

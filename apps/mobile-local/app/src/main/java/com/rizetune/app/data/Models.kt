@@ -35,7 +35,8 @@ data class Playlist(
 )
 data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>)
 data class Discover(val deezerId: Long, val title: String, val artist: String, val album: String, val durationMs: Long, val cover: String?, val explicit: Boolean, val inLibrary: Int?)
-data class LyricLine(val t: Long, val text: String, val words: List<Pair<Long, String>>?)
+/** [translation]: a second LRC line with the same stamp, shown smaller under this one. */
+data class LyricLine(val t: Long, val text: String, val words: List<Pair<Long, String>>?, val translation: String? = null)
 /** [source]: where the text came from ("arquivo" = the song's own .lrc / tags, "LRCLIB"), shown under the lyrics. */
 data class Lyrics(val synced: Boolean, val lines: List<LyricLine>, val status: String?, val source: String? = null)
 data class User(val id: Int, val username: String, val isAdmin: Boolean = false)
@@ -91,7 +92,8 @@ fun JSONObject.toPlaylist(): Playlist {
 fun JSONObject.toDiscover() = Discover(getLong("deezerId"), getString("title"), getString("artist"), getString("album"), optLong("durationMs"),
     optStr("coverThumb"), optBoolean("explicit"), optIntOrNull("inLibrary"))
 fun JSONObject.toLyrics(): Lyrics = Lyrics(optBoolean("synced"), optJSONArray("lines")?.map { l ->
-    LyricLine(l.optLong("t", -1), l.optString("text"), l.optJSONArray("words")?.map { w -> w.getLong("t") to w.getString("text") })
+    LyricLine(l.optLong("t", -1), l.optString("text"), l.optJSONArray("words")?.map { w -> w.getLong("t") to w.getString("text") },
+        l.optString("sub").takeIf { it.isNotEmpty() && !l.isNull("sub") })
 } ?: emptyList(), optStr("status"))
 fun JSONObject.toRewind(): Rewind {
     val clock = getJSONArray("clock")

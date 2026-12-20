@@ -363,15 +363,16 @@ fun LibraryScreen(initial: String) {
     val app = App.instance
     val nav = LocalNav.current
     val ui by app.hub.ui.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(initial.takeIf { it in setOf("playlists", "albums", "liked", "artists", "tracks") } ?: "albums") }
+    var tab by rememberSaveable { mutableStateOf(initial.takeIf { it in setOf("playlists", "albums", "liked", "grades", "artists", "tracks") } ?: "albums") }
     val pls by app.store.playlists.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
-        ChapterHeader("03", "Biblioteca", "Álbuns, playlists, curtidas e faixas", "蔵")
+        ChapterHeader("03", "Biblioteca", "Álbuns, playlists, curtidas, notas e faixas", "蔵")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 10.dp)) {
             item { MChip("Álbuns", tab == "albums") { tab = "albums" } }
             item { MChip("Playlists", tab == "playlists") { tab = "playlists" } }
             item { MChip("Curtidas", tab == "liked", Rize.Accent2) { tab = "liked" } }
+            item { MChip("Notas", tab == "grades") { tab = "grades" } }
             item { MChip("Faixas", tab == "tracks") { tab = "tracks" } }
             item { MChip("Artistas", tab == "artists") { tab = "artists" } }
         }
@@ -398,6 +399,7 @@ fun LibraryScreen(initial: String) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
                         Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns").uppercase(), style = Type.tech) }
                     } } } } }
+            "grades" -> GradesTab()
             "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {

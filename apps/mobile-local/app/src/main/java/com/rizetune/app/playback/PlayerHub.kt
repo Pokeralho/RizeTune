@@ -134,6 +134,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 finishScrobble(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 startScrobble()
                 applyDsp()
+                loadGain()
                 publish()
                 warmNext()
                 current()?.let { api.prefetchLyrics(it) }
@@ -160,11 +161,22 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             override fun onPlayerError(error: PlaybackException) = recover(error)
             override fun onAudioSessionIdChanged(audioSessionId: Int) { dsp.attach(audioSessionId) }
         })
-        scope.launch { dsp.state.collect { applyDsp() } }
+        scope.launch { dsp.state.collect { applyDsp(); loadGain() } }
         scope.launch { while (isActive) { delay(500); jamTick() } }
     }
 
     /** Songs from the internet take a moment to resolve (match + stream URL): do the next one while this one plays. */
+    /** ReplayGain is read from the file's tags when a song starts (the next one is read ahead, so it starts at its level). */
+    private fun loadGain() {
+        if (!dsp.state.value.replayGain) return
+        val t = current() ?: return
+        val nxt = tracks.getOrNull(exo.currentMediaItemIndex + 1)
+        scope.launch {
+            if (api.knownGain(t) == null) { api.replayGain(t); if (current()?.id == t.id) applyDsp() }
+            nxt?.let { api.replayGain(it) }
+        }
+    }
+
     private fun warmNext() {
         val nxt = tracks.getOrNull(exo.currentMediaItemIndex + 1) ?: return
         nxt.localUri?.takeIf { it.startsWith(Online.SCHEME + ":") }?.let { api.online.prefetch(Uri.parse(it)) }
@@ -259,7 +271,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         exo.playbackParameters = PlaybackParameters(s.speed, s.pitch)
         Spectrum.speed = s.speed
         // ReplayGain (attenuation only) + negative preamp via player volume
-        val rg = if (s.replayGain) current()?.replayGainDb ?: 0.0 else 0.0
+        val rg = if (s.replayGain) current()?.let { api.knownGain(it) }?.takeUnless { it.isNaN() } ?: 0.0 else 0.0
         val pre = if (s.enabled && s.preampDb < 0) s.preampDb.toDouble() else 0.0
         baseVolume = 10.0.pow((rg + pre) / 20).toFloat().coerceIn(0f, 1f)
         pushVolume()

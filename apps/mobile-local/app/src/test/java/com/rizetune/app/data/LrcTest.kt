@@ -95,4 +95,42 @@ class LrcTest {
         val l = parseLrc("[00:09.00]c\n[00:01.00]a\n[00:05.00]b")
         assertEquals(listOf("a", "b", "c"), l.lines.map { it.text })
     }
+
+    // ---------------------------------------------------------------- translations (a second line with the same stamp)
+    @Test fun sameStampSecondLineIsTheTranslation() {
+        val l = parseLrc("[00:01.00]I love you\n[00:01.00]Eu te amo\n[00:03.00]Goodbye\n[00:03.00]Adeus")
+        assertEquals(listOf("I love you", "Goodbye"), l.lines.map { it.text })
+        assertEquals(listOf("Eu te amo", "Adeus"), l.lines.map { it.translation })
+        assertEquals(listOf(1000L, 3000L), l.lines.map { it.t })
+    }
+
+    @Test fun translationsInABlockAfterTheOriginalsStillPair() {
+        // some files list every original first, then every translation: the stable sort pairs them by stamp
+        val l = parseLrc("[00:01.00]One\n[00:02.00]Two\n[00:01.00]Um\n[00:02.00]Dois")
+        assertEquals(listOf("One" to "Um", "Two" to "Dois"), l.lines.map { it.text to it.translation })
+    }
+
+    @Test fun aThirdLineWithTheSameStampIsAVerseOfItsOwn() {
+        val l = parseLrc("[00:01.00]a\n[00:01.00]b\n[00:01.00]c")
+        assertEquals(listOf("a" to "b", "c" to null), l.lines.map { it.text to it.translation })
+    }
+
+    @Test fun blankRepeatOfAStampIsDroppedAndBlankLinesGetNoTranslation() {
+        assertEquals(listOf("a" to null), parseLrc("[00:01.00]a\n[00:01.00]").lines.map { it.text to it.translation })
+        // an instrumental gap followed by a verse with the same stamp: the verse is not hidden under the gap
+        assertEquals(listOf("" to null, "b" to null), parseLrc("[00:05.00]\n[00:05.00]b").lines.map { it.text to it.translation })
+    }
+
+    @Test fun repeatedChorusStampsAreNotTranslations() {
+        val l = parseLrc("[00:10.00][00:40.00]Refrão\n[00:20.00]Verso")
+        assertTrue(l.lines.all { it.translation == null })
+        assertEquals(3, l.lines.size)
+    }
+
+    @Test fun wordTimingsStayWithTheOriginal() {
+        val line = parseLrc("[00:01.00]<00:01.00>Hello <00:01.50>world\n[00:01.00]Olá mundo").lines.single()
+        assertEquals("Hello world", line.text)
+        assertEquals("Olá mundo", line.translation)
+        assertEquals(2, line.words!!.size)
+    }
 }

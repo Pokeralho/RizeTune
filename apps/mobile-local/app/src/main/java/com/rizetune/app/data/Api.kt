@@ -195,6 +195,28 @@ class Api(private val session: Session, private val ctx: Context) {
         store.setLike(t.id, on, w?.let { Online.wantJson(it) }) { l -> l.id in ids || (l.key != null && l.key in keys) }
     }
 
+    // ---------------------------------------------------------------- grades (1..6; C … SSS, or the CCG ranks)
+    /** Every id a graded song can show up as (stream id, downloaded copy) → its grade. */
+    suspend fun grades(): Map<Int, Int> {
+        val done = online.done.value
+        val out = HashMap<Int, Int>()
+        for ((id, gr) in store.grades()) for (a in songAliases(id, gr.key, done).first) out[a] = gr.g
+        return out
+    }
+    /** [grade] null takes the grade off. A song from the internet keeps itself with the grade (`o`), like a like. */
+    suspend fun setGrade(t: Track, grade: Int?) {
+        val w = if (t.id < 0) online.wantOf(t) else null
+        val (ids, keys) = songAliases(t.id, w?.key, online.done.value)
+        store.setGrade(t.id, grade, w?.let { Online.wantJson(it) }) { id, g -> id in ids || (g.key != null && g.key in keys) }
+    }
+    /** Graded songs with their grade: highest first, the latest graded first within a grade. */
+    suspend fun gradeTracks(): List<Pair<Track, Int>> {
+        val byId = all().associateBy { it.id }
+        return store.grades().entries.sortedWith(compareByDescending<Map.Entry<Int, Grade>> { it.value.g }.thenByDescending { it.value.at })
+            .mapNotNull { (id, gr) -> (gr.online?.let { catching { trackOf(it, byId) }.getOrNull() } ?: byId[id])?.let { it to gr.g } }
+            .distinctBy { it.first.id }
+    }
+
     /** An entry that came from the internet: the downloaded copy once it is on the phone, else a stream. */
     private fun trackOf(o: JSONObject, byId: Map<Int, Track>): Track {
         val w = Online.wantOf(o)
@@ -363,6 +385,23 @@ class Api(private val session: Session, private val ctx: Context) {
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
+    // ---------------------------------------------------------------- ReplayGain: read from the file's own tags, once per song
+    private val gains = java.util.concurrent.ConcurrentHashMap<String, Double>()
+    private fun gainKey(t: Track) = t.localUri ?: "id:${t.id}"
+    /** The song's REPLAYGAIN_TRACK_GAIN if already read ([Double.NaN]: read, the file has none; null: not read yet). */
+    fun knownGain(t: Track): Double? = t.replayGainDb ?: gains[gainKey(t)]
+    /** Reads the gain from the file (ID3 TXXX, FLAC Vorbis comment, MP4 freeform atom); songs from the internet have none. */
+    suspend fun replayGain(t: Track): Double? {
+        t.replayGainDb?.let { return it }
+        gains[gainKey(t)]?.let { return it.takeUnless { g -> g.isNaN() } }
+        val uri = t.localUri?.takeIf { it.startsWith("content:") || it.startsWith("file:") }
+        val g = if (uri == null) null else withContext(Dispatchers.IO) {
+            runCatching { ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { EmbeddedLyrics.replayGain(it) } }.getOrNull()
+        }
+        if (uri != null) gains[gainKey(t)] = g ?: Double.NaN
+        return g
+    }
+
     private class LrcResult(val text: String?, val failed: Boolean)
     private fun fetchLrclib(t: Track): LrcResult {
         var failed = false
@@ -435,10 +474,19 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun wsTicket(): String = error(OFFLINE_ONLY)
 
     // ---------------------------------------------------------------- backup / wipe
-    /** Likes, playlists, history and the downloads index (clean tags of downloaded songs, songs linked to files). */
-    fun exportBackup(): String = store.export(online.exportIndex())
+    /** Likes, grades, playlists, history and the downloads index (clean tags of downloaded songs, songs linked to files). */
+    suspend fun exportBackup(): String {
+        val index = JSONObject().apply { for (t in all()) if (t.id > 0) put(t.id.toString(), songKey(t.artist.name, t.title)) }
+        return withContext(Dispatchers.IO) { store.export(online.exportIndex(), index) }
+    }
+    /** Songs are matched to this phone's library by artist + title when the backup names them (see [remapBackup]). */
     suspend fun importBackup(json: String) {
-        val downloads = store.import(json)
+        val j = JSONObject(json)
+        validateBackup(j)
+        val lib = all()
+        if (lib.isEmpty() && j.has("index") && !j.isNull("index")) throw IllegalStateException("libere o acesso às músicas antes de restaurar")
+        val here = LinkedHashMap<Int, String>().apply { for (t in lib) if (t.id > 0) put(t.id, songKey(t.artist.name, t.title)) }
+        val downloads = store.import(withContext(Dispatchers.Default) { remapBackup(j, here) })
         // backups from before the downloads index was included simply leave it as it is
         downloads?.let { d -> withContext(Dispatchers.IO) { online.mergeIndex(restorableDownloads(d)) } }
         invalidate()
@@ -485,6 +533,8 @@ private val LRC_ANGLE = Regex("<[^>]*>")
  * LRC / Enhanced LRC → the app's Lyrics model (plain text becomes unsynced lines).
  * Handles several stamps per line, `[mm:ss]` without fraction, `[offset:±ms]` (positive = earlier), CRLF and a BOM.
  * Only the leading time stamps are removed: brackets inside the verse ("[Refrão]") stay.
+ * A second line with the same stamp is a translation (as on the web): it goes under the first one instead of
+ * becoming a verse of its own; a blank repeat of a stamp is dropped.
  */
 fun parseLrc(text: String?, source: String? = null): Lyrics {
     val clean = text?.removePrefix("\uFEFF")
@@ -509,7 +559,18 @@ fun parseLrc(text: String?, source: String? = null): Lyrics {
         }
         for (s in stamps) out += LyricLine(shift(ms(s.groupValues[1], s.groupValues[2])), body, words?.takeIf { it.isNotEmpty() })
     }
-    return Lyrics(true, out.sortedBy { it.t }, null, source)
+    // stable sort: lines with the same stamp keep the file's order (original first, then its translation)
+    val merged = mutableListOf<LyricLine>()
+    for (l in out.sortedBy { it.t }) {
+        val prev = merged.lastOrNull()
+        when {
+            prev == null || prev.t != l.t -> merged += l
+            l.text.isNotEmpty() && prev.text.isNotEmpty() && prev.translation == null -> merged[merged.size - 1] = prev.copy(translation = l.text)
+            l.text.isEmpty() -> {}
+            else -> merged += l
+        }
+    }
+    return Lyrics(true, merged, null, source)
 }
 
 /**
@@ -531,6 +592,17 @@ fun validateBackup(j: JSONObject) {
         if (j.has("downloads")) j.getJSONObject("downloads").let { d ->
             for (k in d.keys()) { if (k.toIntOrNull() == null) throw org.json.JSONException("id $k"); d.getJSONObject(k) }
         }
+        // grades: { id: { g, at, o? } } (also in web backups); null = the backup has none
+        if (j.has("grades") && !j.isNull("grades")) j.getJSONObject("grades").let { d ->
+            for (k in d.keys()) {
+                if (k.toIntOrNull() == null) throw org.json.JSONException("id $k")
+                d.getJSONObject(k).let { if (it.getInt("g") !in 1..MAX_GRADE) throw org.json.JSONException("nota ${it.opt("g")}"); it.getLong("at"); song(it) }
+            }
+        }
+        // id → "artist|title" (how another device finds the same song)
+        if (j.has("index") && !j.isNull("index")) j.getJSONObject("index").let { d ->
+            for (k in d.keys()) { if (k.toIntOrNull() == null) throw org.json.JSONException("id $k"); d.getString(k) }
+        }
     } catch (e: org.json.JSONException) { throw IllegalArgumentException("arquivo de backup corrompido", e) }
 }
 
@@ -548,6 +620,7 @@ class LocalStore(ctx: Context) {
     val prefs = ctx.getSharedPreferences("local", Context.MODE_PRIVATE)
     private val dir = File(ctx.filesDir, "local").apply { mkdirs() }
     private val likesF = File(dir, "likes.json"); private val plF = File(dir, "playlists.json"); private val playsF = File(dir, "plays.json")
+    private val gradesF = File(dir, "grades.json")
     private val lock = Any()
     // a read error throws (nothing is overwritten); a corrupt file is copied aside before the next write replaces it
     private fun read(f: File) = readArrayFile(f)
@@ -563,6 +636,13 @@ class LocalStore(ctx: Context) {
         // re-liking the downloaded copy keeps the song itself, so the like streams again if the file goes away
         if (on) l.add(0, Like(id, System.currentTimeMillis(), online ?: old.firstNotNullOfOrNull { it.online }))
         write(likesF, JSONArray().apply { l.forEach { put(it.toJson()) } })
+    }
+
+    private fun readGrades() = parseGrades(readObjectFile(gradesF))
+    suspend fun grades(): Map<Int, Grade> = io { readGrades() }
+    /** Removes every grade [same] matches (one song can have several ids), then grades [id] with [g] (null = none). */
+    suspend fun setGrade(id: Int, g: Int?, online: JSONObject? = null, same: (Int, Grade) -> Boolean = { k, _ -> k == id }) = io {
+        writeAtomic(gradesF, gradesJson(withGrade(readGrades(), id, g, online, System.currentTimeMillis(), same)).toString())
     }
 
     private fun readPl() = read(plF).parseEach { it.toPl() }
@@ -625,19 +705,25 @@ class LocalStore(ctx: Context) {
         write(playsF, trimmed); playsCache = null
     }
 
-    fun export(downloads: JSONObject): String = synchronized(lock) {
-        JSONObject().put("app", "rizetune-local-android").put("version", 2).put("exportedAt", Instant.now().toString())
-            .put("likes", read(likesF)).put("playlists", read(plF)).put("plays", read(playsF)).put("downloads", downloads).toString()
+    /** The web Local's shape where it can be (likes, grades, playlists, plays, index), plus this app's downloads index. */
+    fun export(downloads: JSONObject, index: JSONObject): String = synchronized(lock) {
+        val now = Instant.now().toString()
+        JSONObject().put("app", "rizetune-local-android").put("version", 2).put("at", now).put("exportedAt", now)
+            .put("likes", read(likesF)).put("grades", gradesJson(readGrades())).put("playlists", read(plF)).put("plays", read(playsF))
+            .put("index", index).put("downloads", downloads).toString()
     }
-    /** Writes likes / playlists / history from a backup; returns its downloads index (null in backups made before it was included). */
-    suspend fun import(json: String): JSONObject? = io {
-        val j = JSONObject(json)
+    /**
+     * Writes what a (validated, remapped) backup has: likes / playlists / history are replaced, also when empty; grades
+     * only when the backup has them (older backups leave the current ones). Returns its downloads index (null in backups made before it).
+     */
+    suspend fun import(j: JSONObject): JSONObject? = io {
         validateBackup(j)
         write(likesF, j.optJSONArray("likes") ?: JSONArray()); write(plF, j.optJSONArray("playlists") ?: JSONArray()); write(playsF, j.optJSONArray("plays") ?: JSONArray())
+        j.optJSONObject("grades")?.let { writeAtomic(gradesF, gradesJson(parseGrades(it)).toString()) }
         playsCache = null
         j.optJSONObject("downloads")
     }
-    fun wipe() = synchronized(lock) { likesF.delete(); plF.delete(); playsF.delete(); playsCache = null }
+    fun wipe() = synchronized(lock) { likesF.delete(); plF.delete(); playsF.delete(); gradesF.delete(); playsCache = null }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { synchronized(lock) { block() } }
 }

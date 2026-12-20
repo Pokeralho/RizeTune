@@ -201,7 +201,7 @@ fun SettingsScreen() {
                     }
                     InkSwitch(lyricsOn, { lyricsOn = it; app.api.onlineLyrics = it })
                 }
-                Text("Curtidas, playlists e histórico ficam só neste celular. Faça backup para levar a outro aparelho.", style = Type.sub)
+                Text("Curtidas, notas, playlists e histórico ficam só neste celular. Faça backup para levar a outro aparelho.", style = Type.sub)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Exportar backup") { exportTo.launch("rizetune-backup.json") }
                     GhostButton("Restaurar") { importFrom.launch(arrayOf("application/json", "*/*")) }
@@ -221,7 +221,7 @@ fun SettingsScreen() {
     }
     if (confirmWipe) AlertDialog(onDismissRequest = { confirmWipe = false }, containerColor = Rize.Elevated,
         title = { Text("Apagar tudo?", style = Type.h2) },
-        text = { Text("Curtidas, playlists e histórico deste app serão apagados. Seus arquivos de música NÃO são apagados. Não dá para desfazer.", style = Type.sub) },
+        text = { Text("Curtidas, notas, playlists e histórico deste app serão apagados. Seus arquivos de música NÃO são apagados. Não dá para desfazer.", style = Type.sub) },
         confirmButton = { TextButton({ confirmWipe = false; app.api.wipe(); app.rescan(); app.store.toast.tryEmit("Dados apagados") }) { Text("Apagar", color = Rize.Error) } },
         dismissButton = { TextButton({ confirmWipe = false }) { Text("Cancelar", color = Rize.TextSecondary) } })
 }

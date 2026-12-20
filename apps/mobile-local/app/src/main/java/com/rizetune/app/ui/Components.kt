@@ -165,7 +165,9 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
     val app = App.instance
     val likes by app.store.likes.collectAsState()
     val liked = t.id in likes
+    val grade = app.store.grades.collectAsState().value[t.id]
     var menu by remember { mutableStateOf(false) }
+    var grading by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
     var pressed by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth()
@@ -187,12 +189,14 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
                 Text(listOfNotNull(t.artist.name, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (grade != null) Box(Modifier.heightIn(min = 34.dp).clickable { haptic(Haptic.Light); grading = true }, contentAlignment = Alignment.Center) { GradeBadge(grade) }
         IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
         Box {
             IconBtn(Ico.More, "Mais", size = 34.dp, iconSize = 18.dp) { menu = true }
             TrackMenu(t, menu, { menu = false }, onRemove)
         }
     }
+    if (grading) GradePicker(t) { grading = false }
 }
 
 /** Little equalizer on the cover of the song that is playing now (frozen while paused). */
@@ -216,6 +220,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
     val nav = LocalNav.current
     val likes by app.store.likes.collectAsState()
     var pickPlaylist by remember { mutableStateOf(false) }
+    var pickGrade by remember { mutableStateOf(false) }
     var override by remember { mutableStateOf(false) }
     DropdownMenu(open, onDismiss, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
         @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, onClick = { onDismiss(); onClick() })
@@ -223,6 +228,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         item("Adicionar à fila") { app.hub.addToQueue(listOf(t), false); app.store.toast.tryEmit("Adicionada à fila") }
         item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
         item("Adicionar à playlist…") { pickPlaylist = true }
+        item("Dar nota…") { pickGrade = true }
         onRemove?.let { item("Remover desta playlist") { it() } }
         if (t.id < 0) {
             // a song from the internet: no album / artist page until it is on the phone
@@ -234,6 +240,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         }
     }
     if (pickPlaylist) PlaylistPicker(listOf(t)) { pickPlaylist = false }
+    if (pickGrade) GradePicker(t) { pickGrade = false }
     if (override) OverrideDialog(t) { override = false }
 }
 

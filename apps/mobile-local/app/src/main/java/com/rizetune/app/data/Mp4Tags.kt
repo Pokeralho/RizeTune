@@ -109,6 +109,55 @@ object Mp4Tags {
         return true
     }
 
+    // ---------------------------------------------------------------- reading: lyrics and ReplayGain from moov/udta/meta/ilst
+    private const val MAX_MOOV = 16 * 1024 * 1024
+
+    /**
+     * Tags of an MP4 stream positioned just after the first box's header ([firstSize]: that box's size; it is "ftyp").
+     * Walks the top-level boxes, skipping media data, until `moov`; null when there is none or it is not readable.
+     */
+    fun read(inp: java.io.DataInputStream, firstSize: Long): FileTags? {
+        fun skip(n: Long): Boolean { var left = n; while (left > 0) { val k = inp.skip(left); if (k <= 0) return false; left -= k }; return true }
+        if (firstSize < 8 || !skip(firstSize - 8)) return null
+        val h = ByteArray(8)
+        while (true) {
+            if (runCatching { inp.readFully(h) }.isFailure) return null
+            var size = u32(h, 0); var header = 8L
+            val type = String(h, 4, 4, Charsets.ISO_8859_1)
+            if (size == 1L) { val x = ByteArray(8); if (runCatching { inp.readFully(x) }.isFailure) return null; size = u64(x, 0); header = 16 }
+            if (type == "moov") {
+                if (size == 0L || size - header > MAX_MOOV) return null
+                val b = ByteArray((size - header).toInt())
+                if (runCatching { inp.readFully(b) }.isFailure) return null
+                return moovTags(b)
+            }
+            if (size == 0L || size < header || !skip(size - header)) return null
+        }
+    }
+
+    /** moov's body → udta → meta → ilst: `©lyr` and the iTunes freeform `replaygain_track_gain`. */
+    fun moovTags(moov: ByteArray): FileTags? {
+        fun kids(b: ByteArray, from: Int, to: Int) = boxes(b, from, to) ?: emptyList()
+        val udta = kids(moov, 0, moov.size).firstOrNull { it.type == "udta" } ?: return null
+        val meta = kids(moov, udta.body, udta.end).firstOrNull { it.type == "meta" } ?: return null
+        // meta is a full box (version + flags) in iTunes files, a plain container in some QuickTime ones
+        val metaBody = if (meta.body + 4 <= meta.end && u32(moov, meta.body) == 0L) meta.body + 4 else meta.body
+        val ilst = kids(moov, metaBody, meta.end).firstOrNull { it.type == "ilst" } ?: return null
+        var lyrics: String? = null; var gain: Double? = null
+        for (item in kids(moov, ilst.body, ilst.end)) {
+            val parts = kids(moov, item.body, item.end)
+            fun text(t: String) = parts.firstOrNull { it.type == t }?.let { x ->
+                val skipHead = if (t == "data") 8 else 4   // data: type + locale; mean / name: version + flags
+                if (x.body + skipHead > x.end) null else String(moov, x.body + skipHead, x.end - x.body - skipHead, Charsets.UTF_8)
+            }
+            when (item.type) {
+                "\u00A9lyr" -> lyrics = text("data")?.replace("\r\n", "\n")?.replace('\r', '\n')?.trim()?.takeIf { it.isNotEmpty() }
+                "----" -> if (text("name")?.equals("replaygain_track_gain", ignoreCase = true) == true) gain = EmbeddedLyrics.parseGain(text("data"))
+            }
+        }
+        return FileTags(lyrics, gain)
+    }
+
     /** The tagged file, or null when the layout is not one we can safely rewrite. */
     fun inject(b: ByteArray, title: String, artist: String, album: String?, cover: ByteArray?): ByteArray? {
         val top = boxes(b, 0, b.size) ?: return null

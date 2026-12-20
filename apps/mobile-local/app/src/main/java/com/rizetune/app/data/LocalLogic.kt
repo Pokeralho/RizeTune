@@ -154,3 +154,101 @@ fun linkKey(j: JSONObject, id: Int, key: String, artist: String, title: String):
     if ((0 until keys.length()).none { keys.optString(it) == key }) keys.put(key)
     return j
 }
+
+// ---------------------------------------------------------------- grades (1..6 per song; the theme names them)
+const val MAX_GRADE = 6
+
+/** [online]: a graded song from the internet (its want), so the grade follows it once downloaded — like a like. */
+data class Grade(val g: Int, val at: Long, val online: JSONObject? = null) {
+    val key: String? get() = online?.optString("key")?.ifEmpty { null }
+}
+
+/** grades.json: `{ "<id>": { g, at, o? } }` (the web's shape). A broken entry or an out-of-range grade is skipped. */
+fun parseGrades(j: JSONObject): Map<Int, Grade> {
+    val out = LinkedHashMap<Int, Grade>()
+    for (k in j.keys()) {
+        val id = k.toIntOrNull() ?: continue
+        val o = j.optJSONObject(k) ?: continue
+        val g = o.optInt("g", 0).takeIf { it in 1..MAX_GRADE } ?: continue
+        out[id] = Grade(g, o.optLong("at"), o.optJSONObject("o")?.takeIf { it.optString("key").isNotEmpty() })
+    }
+    return out
+}
+
+fun gradesJson(m: Map<Int, Grade>): JSONObject = JSONObject().apply {
+    for ((id, gr) in m) put(id.toString(), JSONObject().put("g", gr.g).put("at", gr.at).apply { gr.online?.let { put("o", it) } })
+}
+
+/**
+ * Grade [id] with [g] (null = take the grade off). Every entry [same] matches (the same song under another id) is
+ * replaced; re-grading the downloaded copy keeps the song from the internet, as likes do.
+ */
+fun withGrade(m: Map<Int, Grade>, id: Int, g: Int?, online: JSONObject?, now: Long, same: (Int, Grade) -> Boolean = { k, _ -> k == id }): Map<Int, Grade> {
+    require(g == null || g in 1..MAX_GRADE) { "nota inválida" }
+    val (old, rest) = m.entries.partition { (k, v) -> k == id || same(k, v) }
+    val out = LinkedHashMap<Int, Grade>()
+    rest.forEach { out[it.key] = it.value }
+    if (g != null) out[id] = Grade(g, now, online ?: old.firstNotNullOfOrNull { it.value.online })
+    return out
+}
+
+// ---------------------------------------------------------------- backups across devices
+private val ALL_MARKS = Regex("\\p{M}+")
+/** Folded like the web's `norm` (NFD, marks dropped, lower case, trimmed). */
+fun foldWeb(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(ALL_MARKS, "").lowercase().trim()
+/** How a backup names a song on any device ("artist|title"): ids are MediaStore's here and path hashes on the web. */
+fun songKey(artist: String, title: String) = "${foldWeb(artist)}|${foldWeb(title)}"
+
+private fun androidBackup(j: JSONObject) = j.optString("app").let { it.startsWith("rizetune-local-android") || it.startsWith("radio-morioh-local-android") }
+
+/**
+ * A (validated) backup's ids mapped onto this phone's library ([here]: track id → [songKey], in library order).
+ * With an `index` (web backups, and Android ones since grades) a song keeps its id when the same song still has it,
+ * else it takes the id of a song here with the same artist + title. An entry that maps nowhere stays when it carries
+ * the song from the internet (`o`), under that song's stream id, and is dropped otherwise. A backup of this app
+ * without an index is from before it: its ids are this phone's and pass as they are. Never changes [j].
+ */
+fun remapBackup(j: JSONObject, here: Map<Int, String>): JSONObject {
+    val android = androidBackup(j)
+    val index = j.optJSONObject("index")
+    if (index == null && android) return j
+    val out = JSONObject(j.toString())
+    val byKey = HashMap<String, Int>()
+    for ((id, k) in here) byKey.putIfAbsent(k, id)
+    fun local(id: Int): Int? {
+        if (id < 0 && android) return id   // songs from the internet: their ids come from the song itself
+        if (index == null) return id.takeIf { it in here }
+        val k = index.optString(id.toString()).takeIf { it.isNotEmpty() } ?: return null
+        return if (here[id] == k) id else byKey[k]
+    }
+    /** The id here, or the stream id of the song from the internet; [x]'s `o` is dropped when a web entry became a file. */
+    fun song(x: JSONObject, id: Int): Int? {
+        local(id)?.let { if (!android) x.remove("o"); return it }
+        return x.optJSONObject("o")?.optString("key")?.takeIf { it.isNotEmpty() }?.let { streamTrackId(it) }
+    }
+    out.optJSONArray("likes")?.let { a ->
+        val seen = HashSet<Int>()
+        out.put("likes", JSONArray().apply {
+            for (i in 0 until a.length()) { val l = a.getJSONObject(i); val id = song(l, l.getInt("id")) ?: continue; if (seen.add(id)) put(l.put("id", id)) }
+        })
+    }
+    out.optJSONObject("grades")?.let { gs ->
+        val m = JSONObject()
+        for (k in gs.keys()) {
+            val v = gs.getJSONObject(k); val id = song(v, k.toInt()) ?: continue
+            val prev = m.optJSONObject(id.toString())
+            if (prev == null || v.optLong("at") > prev.optLong("at")) m.put(id.toString(), v)
+        }
+        out.put("grades", m)
+    }
+    out.optJSONArray("playlists")?.let { a ->
+        for (i in 0 until a.length()) {
+            val p = a.getJSONObject(i); val e = p.getJSONArray("entries")
+            p.put("entries", JSONArray().apply { for (k in 0 until e.length()) { val x = e.getJSONObject(k); song(x, x.getInt("t"))?.let { put(x.put("t", it)) } } })
+        }
+    }
+    out.optJSONArray("plays")?.let { a ->
+        out.put("plays", JSONArray().apply { for (i in 0 until a.length()) { val p = a.getJSONObject(i); local(p.getInt("t"))?.let { put(p.put("t", it)) } } })
+    }
+    return out
+}
