@@ -123,7 +123,9 @@ class Api(private val session: Session) {
     suspend fun album(id: Int) = obj("/api/albums/$id").toAlbum()
     suspend fun artists() = arr("/api/artists?limit=500").map { it.toArtist() }
     suspend fun artist(id: Int) = obj("/api/artists/$id").toArtist()
-    suspend fun recent() = arr("/api/me/recent?limit=8").map { it.toTrack() }
+    suspend fun recent(limit: Int = 8) = arr("/api/me/recent?limit=$limit").map { it.toTrack() }
+    /** Listening history for Início (oldest first, with done / skip). */
+    suspend fun history(limit: Int = 5000) = withContext(Dispatchers.Default) { parseHistory(call("GET", "/api/me/history?limit=$limit")) }
     suspend fun search(s: String): SearchResult {
         val o = obj("/api/search?q=${q(s)}")
         return SearchResult(o.getJSONArray("tracks").map { it.toTrack() }, o.getJSONArray("albums").map { it.toAlbum() },

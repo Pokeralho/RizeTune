@@ -77,7 +77,7 @@ class App : Application() {
     /** Runs on sign-out and on an expired session: the next account must not inherit chats, likes, devices or prefs. */
     private fun resetUserState() {
         live.stop()
-        store.likes.value = emptySet(); store.grades.value = emptyMap(); store.playlists.value = emptyList()
+        store.likes.value = emptySet(); store.grades.value = emptyMap(); store.playlists.value = emptyList(); store.home.value = null
         com.rizetune.app.data.Chat.reset()
         com.rizetune.app.ui.ProfileStore.reset(this)
         com.rizetune.app.data.Gestures.reset()
@@ -118,6 +118,8 @@ class Store {
     val playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val libraryVersion = MutableStateFlow(0)
+    /** The last Início shelves: shown at once while fresh ones are ranked. Belongs to the signed-in account. */
+    val home = MutableStateFlow<com.rizetune.app.data.HomeFeed?>(null)
     /** Playlist link shared into the app (Spotify / YouTube "Share → RizeTune"). */
     val sharedLink = MutableStateFlow<String?>(null)
     /** Single YouTube video shared/pasted → play it (and save it on the server). */

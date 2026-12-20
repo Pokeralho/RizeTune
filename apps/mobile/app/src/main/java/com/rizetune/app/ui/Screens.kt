@@ -47,12 +47,18 @@ import com.rizetune.app.App
 import com.rizetune.app.R
 import com.rizetune.app.data.Album
 import com.rizetune.app.data.Discover
+import com.rizetune.app.data.Grades
+import com.rizetune.app.data.Mix
+import com.rizetune.app.data.Play
+import com.rizetune.app.data.homeFeed
 import com.rizetune.app.data.Playlist
 import com.rizetune.app.data.Session
 import com.rizetune.app.data.Track
 import com.rizetune.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.LocalTime
 
@@ -136,24 +142,55 @@ fun HomeScreen() {
     val nav = LocalNav.current
     val ui by app.hub.ui.collectAsState()
     val pls by app.store.playlists.collectAsState()
-    val data by load { Triple(app.api.recent(), app.api.albums(), app.api.tracks()) }
+    val likes by app.store.likes.collectAsState()
+    val grades by app.store.grades.collectAsState()
+    val lib by app.store.libraryVersion.collectAsState()
+    val sent by app.scrobbler.sent.collectAsState()
+    // like the web: the whole library (the server caps a page at 5000) and the history; an older server without
+    // /api/me/history gets its "recent" list as "Continue de onde parou"
+    val data by load { app.api.albums() to app.api.tracks(5000) }
+    val hist by produceState<Pair<List<Play>?, List<Track>>?>(null, lib, sent) {
+        runCatching { app.api.history() to emptyList<Track>() }.recoverCatching { null to app.api.recent(12) }.getOrNull()?.let { value = it }
+    }
+    val all = data?.getOrNull()?.second
+    val feed by app.store.home.collectAsState()
+    // ranked off the main thread, again whenever the library, the history, likes or grades change
+    LaunchedEffect(all, hist, likes, grades) {
+        val tracks = all ?: return@LaunchedEffect
+        val (plays, recent) = hist ?: return@LaunchedEffect
+        app.store.home.value = withContext(Dispatchers.Default) { homeFeed(tracks, plays, recent, likes, grades, System.currentTimeMillis()) }
+    }
     val prof by ProfileStore.profile
     val user = prof?.displayName ?: app.session.user?.username ?: "RizeTune"
     val hour = LocalTime.now().hour
     val greet = when { hour < 5 -> "Boa madrugada"; hour < 12 -> "Bom dia"; hour < 18 -> "Boa tarde"; else -> "Boa noite" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ChapterHeader("01", "Início", listOfNotNull(greet, user).joinToString(", ") + " · " + (data?.getOrNull()?.third?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas"), "区") {
+            ChapterHeader("01", "Início", listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas"), "区") {
                 Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
             WeatherCard()
             // two clear actions: shuffle the whole collection, or a Smart Radio seeded by what is playing
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AccentButton("Aleatório") {
-                    data?.getOrNull()?.third?.let { all -> app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(all, -1, "BIBLIOTECA • ALEATÓRIO") }
+                    all?.let { app.hub.setShuffle(com.rizetune.app.playback.Shuffle.REAL); app.hub.playContext(it, -1, "BIBLIOTECA • ALEATÓRIO") }
                 }
-                GhostButton("Smart Radio") { (ui.track ?: data?.getOrNull()?.third?.randomOrNull())?.let { app.hub.startRadio(it) } }
+                GhostButton("Smart Radio") { (ui.track ?: all?.randomOrNull())?.let { app.hub.startRadio(it) } }
                 if (com.rizetune.app.data.ServerFeatures.ingest) GhostButton("Importar") { app.store.sharedLink.value = "" }
+            }
+        }
+        val f = feed
+        if (f != null && f.firstRun && !all.isNullOrEmpty()) item { FirstRunCard(all) }
+        f?.shelves?.forEach { s ->
+            val sub = if (s.key == "grades") "Suas notas ${Grades.info(4, Rize.side)?.short ?: ""} para cima" else s.sub
+            item(key = "sh-${s.key}") {
+                ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.title.uppercase()) }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (s.mixes.isNotEmpty()) items(s.mixes, key = { it.key }) { m -> MixCard(m) { playMix(m) } }
+                    else itemsIndexed(s.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                        ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.title.uppercase()) }
+                    }
+                }
             }
         }
         if (pls.isNotEmpty()) {
@@ -162,14 +199,75 @@ fun HomeScreen() {
         }
         val r = data
         if (r == null || r.isFailure) item { Loading(r) }
-        r?.getOrNull()?.let { (recent, albums, _) ->
-            if (recent.isNotEmpty()) {
-                item { SectionHeader("Continuar ouvindo") }
-                itemsIndexed(recent) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(recent, i, "CONTINUAR OUVINDO") }) }
-            }
+        r?.getOrNull()?.let { (albums, _) ->
             item { SectionHeader("No acervo", "Ver tudo") { nav.go(Route.Library("albums")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums.take(20)) { a -> AlbumCard(a, Modifier.width(140.dp)) { nav.go(Route.Album(a.id)) } } } }
             if (albums.isEmpty()) item { EmptyState("Biblioteca vazia. Use Buscar para trazer músicas para a rádio.") }
+        }
+    }
+}
+
+private fun playMix(m: Mix) = App.instance.hub.playContext(m.tracks, -1, "MIX • ${m.title.removePrefix("Mix de ")}".uppercase())
+
+/** No history yet: what Início will do, and two ways to start. */
+@Composable
+private fun FirstRunCard(all: List<Track>) {
+    val app = App.instance
+    val nav = LocalNav.current
+    Column(Modifier.padding(top = 24.dp).fillMaxWidth().inkPanel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Kicker("Feito para você")
+        Text("Esta página aprende com você", style = Type.h2)
+        Text("Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.", style = Type.sub)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AccentButton("Começar com Smart Shuffle") {
+                app.hub.setShuffle(com.rizetune.app.playback.Shuffle.SMART); app.hub.playContext(all, -1, "BIBLIOTECA • SMART SHUFFLE")
+            }
+            GhostButton("Buscar uma música") { nav.tab(Route.Search) }
+        }
+    }
+}
+
+@Composable
+private fun ShelfHead(title: String, sub: String?, onPlay: () -> Unit) = Column {
+    SectionHeader(title, "Tocar", onPlay)
+    sub?.let { Text(it, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(y = (-6).dp).padding(bottom = 4.dp)) }
+}
+
+/** A song on a shelf: tap plays the shelf from it, long press opens its menu. */
+@Composable
+private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -> Unit) {
+    val haptic = rememberHaptic()
+    val play by rememberUpdatedState(onPlay)
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.width(132.dp).pointerInput(t.id) { detectTapGestures(onTap = { haptic(Haptic.Tick); play() }, onLongPress = { haptic(Haptic.Light); menu = true }) },
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            Cover(t.album.coverHash, 256, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel(selected = current))
+            grade?.let { Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { GradeBadge(it) } }
+            TrackMenu(t, menu, { menu = false })
+        }
+        Column {
+            Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.artist.name, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A mix: a mosaic of its covers, tagged MIX (or AGORA for the time-of-day mix); tap plays it as a context. */
+@Composable
+private fun MixCard(m: Mix, onPlay: () -> Unit) {
+    val haptic = rememberHaptic()
+    val covers = remember(m) { m.tracks.mapNotNull { it.album.coverHash }.distinct().take(4) }
+    Column(Modifier.width(152.dp).clip(androidx.compose.ui.graphics.RectangleShape).clickable { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            if (covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight()) } }
+            else Cover(covers.firstOrNull(), 512, Modifier.fillMaxSize())
+            Text(if (m.daypart != null) "AGORA" else "MIX", style = Type.tech.copy(color = Rize.OnAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                modifier = Modifier.align(Alignment.TopStart).clip(Notch).background(Rize.KakuganBtn).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+        Column {
+            Text(m.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${m.sub} · ${plural(m.tracks.size, "faixa", "faixas")}", style = Type.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

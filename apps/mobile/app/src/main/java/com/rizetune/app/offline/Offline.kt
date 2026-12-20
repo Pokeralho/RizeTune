@@ -163,6 +163,8 @@ class Scrobbler(ctx: Context, private val api: Api, private val session: Session
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Overlapping flushes posted the same events twice and then trimmed by count, dropping events never sent. */
     private val sending = Mutex()
+    /** Bumped after each batch the server took: Início re-reads the history then. */
+    val sent = MutableStateFlow(0)
 
     private fun read(): List<JSONObject> = runCatching { JSONArray(p.getString("q", "[]")) }.getOrNull()
         ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
@@ -190,7 +192,7 @@ class Scrobbler(ctx: Context, private val api: Api, private val session: Session
             val res = runCatching { api.postEvents(JSONArray(batch), client) }
             val code = (res.exceptionOrNull() as? ApiException)?.code
             if (res.isFailure && !isPermanentRejection(code)) return@withLock
-            if (res.isFailure) android.util.Log.w("RT-Scrobble", "dropped ${batch.size} events: HTTP $code")
+            if (res.isFailure) android.util.Log.w("RT-Scrobble", "dropped ${batch.size} events: HTTP $code") else sent.value++
             val sent = batch.map { it.optString("clientEventId") }.toSet()
             synchronized(this) { write(dropSent(read(), sent) { it.optString("clientEventId") }) }
             if (batch.size < BATCH) return@withLock
