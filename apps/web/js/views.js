@@ -753,7 +753,7 @@ function setupSettings() {
       const r = await post('/api/me/password', { current: f.get('current'), next: f.get('next') });
       // the change signs out every older session, this one included: keep going with the fresh token (older servers send none)
       if (typeof r?.token === 'string' && r.token) { S.token = r.token; localStorage.setItem('rm_token', r.token); }
-      e.target.reset(); toast('Senha alterada');
+      e.target.reset(); toast('Senha alterada · seus outros aparelhos precisam entrar de novo');
     } catch (err) { toast(err.message, 'error'); }
   });
   $('#userForm')?.addEventListener('submit', async (e) => {

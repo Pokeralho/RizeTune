@@ -310,7 +310,7 @@ fun SettingsScreen() {
                 AccentButton("Salvar") {
                     scope.launch {
                         runCatching { app.api.changePassword(cur, nxt) }
-                            .onSuccess { cur = ""; nxt = ""; app.store.toast.tryEmit("Senha alterada") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") }
+                            .onSuccess { cur = ""; nxt = ""; app.store.toast.tryEmit("Senha alterada · seus outros aparelhos precisam entrar de novo") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") }
                     }
                 }
             }
