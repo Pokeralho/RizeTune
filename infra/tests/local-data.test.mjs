@@ -161,3 +161,17 @@ test('reshuffling keeps songs removed from the queue out', () => {
   assert.deepEqual(stillQueued(3, []), [0, 1, 2]);
   assert.deepEqual(stillQueued(2, [1, 1, 7]), [1]);
 });
+
+test('restore coverage: counts the backup songs found here, internet songs aside', () => {
+  const o = { key: 'dz:9', title: 'Net', artist: 'Web', durationMs: 1000 };
+  const b = {
+    app: 'rizetune-local-android',
+    index: { 7: 'band|two', 8: 'gone|song', 9: 'also|gone' },
+    likes: [{ id: 7, at: 1 }, { id: -5, at: 2, o }],
+    grades: { 8: { g: 3, at: 1 } },
+    playlists: [{ id: 1, name: 'P', entries: [{ e: 1, t: 9, at: 1 }, { e: 2, t: 7, at: 2 }] }],
+  };
+  assert.deepEqual(L.restoreCoverage(b, tracks), { found: 1, total: 3 });
+  assert.deepEqual(L.restoreCoverage(b, []), { found: 0, total: 3 });
+  assert.deepEqual(L.restoreCoverage({ app: 'rizetune-local', likes: [{ id: -5, o }] }, []), { found: 0, total: 0 });
+});

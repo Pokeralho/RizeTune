@@ -1147,7 +1147,15 @@ $('#view').addEventListener('change', async (e) => {
   const t = e.target;
   try {
     if (t.matches('[data-local-files]') && t.files.length) { const r = await LIB().importFiles(t.files); t.value = ''; await afterLibraryChange(`${r.total} ${r.total === 1 ? 'faixa' : 'faixas'} no acervo`); }
-    if (t.matches('[data-local-restore]') && t.files[0]) { await LIB().importBackup(await t.files[0].text()); await afterLibraryChange('Backup restaurado'); }
+    if (t.matches('[data-local-restore]') && t.files[0]) {
+      const text = await t.files[0].text(); t.value = '';
+      try { await LIB().importBackup(text); }
+      catch (err) {
+        if (!err.partial || !confirm(`${err.message}\n\nRestaurar mesmo assim? Curtidas, notas e playlists das músicas que faltam serão perdidas.`)) throw err;
+        await LIB().importBackup(text, { force: true });
+      }
+      await afterLibraryChange('Backup restaurado');
+    }
     if (t.matches('[data-local-lyrics]')) await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify({ prefs: { lyricsOff: !t.checked } }) });
   } catch (err) { toast(err.message, 'error'); }
 });

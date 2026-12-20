@@ -438,9 +438,26 @@ export function restoreData(b, tracks) {
   if (b.profile) out.profile = cleanProfile(b.profile);
   return out;
 }
-export async function importBackup(text) {
+/** How many of a backup's library songs (not internet ones) are found in `tracks`: a restore replaces what is stored,
+ *  so one made before the library has loaded (or on another computer) would quietly throw the rest away. */
+export function restoreCoverage(b, tracks) {
+  const ids = new Set();
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  for (const l of arr(b.likes)) if (!l?.o) ids.add(+l.id);
+  for (const [id, v] of Object.entries(b.grades ?? {})) if (!v?.o) ids.add(+id);
+  for (const p of arr(b.playlists)) for (const e of arr(p?.entries)) if (!e?.o) ids.add(+e.t);
+  const r = restoreData({ app: b.app, index: b.index, likes: [...ids].map((id) => ({ id, at: 0 })) }, tracks);
+  return { found: r.likes.length, total: ids.size };
+}
+export async function importBackup(text, { force = false } = {}) {
   const b = JSON.parse(text);
   // 'rizetune-local' (this app) or 'rizetune-local-android' (the phone app: same shape, its own track ids)
   if (typeof b.app !== 'string' || !b.app.startsWith('rizetune-local')) throw new Error('arquivo de backup inválido');
+  const { found, total } = restoreCoverage(b, lib.tracks);
+  if (!force && total > 0 && found * 2 < total) {
+    const e = new Error(`Só ${found} de ${total} músicas do backup estão no acervo agora — confira se as pastas terminaram de carregar.`);
+    e.partial = { found, total };
+    throw e;
+  }
   for (const [k, v] of Object.entries(restoreData(b, lib.tracks))) await kv.set(k, v);
 }
