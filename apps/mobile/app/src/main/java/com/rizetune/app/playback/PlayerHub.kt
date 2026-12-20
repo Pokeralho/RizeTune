@@ -3,6 +3,7 @@ package com.rizetune.app.playback
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -93,6 +94,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         applyDsp()
         exo.addListener(object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && abMissedEnd()) return
+                abForTrack()
                 finishScrobble(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 startScrobble()
                 applyDsp()
@@ -108,12 +111,16 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 publish()
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && !sleep.value.endOfTrack && abMissedEnd()) return
                 if (state == Player.STATE_ENDED) {
                     finishScrobble(true)
                     if (sleep.value.endOfTrack) sleepEndOfTrack()
                     else if (ui.value.shuffle == Shuffle.SMART && !inJam()) current()?.let { startRadio(it) } // in a Jam the server picks what's next
                 }
                 publish()
+            }
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) abSync()
             }
             override fun onPlayerError(error: PlaybackException) { ui.update { it.copy(error = error.message) }; publish() }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { dsp.attach(audioSessionId) }
@@ -200,18 +207,136 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         }
     }
     /** Wait until the new position is audible, then fade back in. */
-    private fun fadeInWhenReady(ms: Long = 160) {
+    private fun fadeInWhenReady(ms: Long = 160, settle: Long = 40) {
         fadeJob?.cancel()
         fadeJob = scope.launch {
             var waited = 0
-            while ((exo.playbackState == Player.STATE_BUFFERING || !exo.isPlaying) && waited < 3000) { delay(16); waited += 16 }
-            delay(40) // the audio output needs a moment to actually start
+            while ((exo.playbackState == Player.STATE_BUFFERING || !exo.isPlaying) && waited < 3000) { delay(8); waited += 8 }
+            delay(settle) // the audio output needs a moment to actually start
             fadeTo(1f, ms)
         }
     }
     private fun dipAround(action: () -> Unit) {
         if (!exo.isPlaying || pausing) { action(); return }
         fadeTo(0f, 70) { action(); fadeLevel = 0f; pushVolume(); fadeInWhenReady() }
+    }
+
+    // ---------------------------------------------------------------- A-B loop (the web's player.js A-B part): repeat a stretch of the current song
+    /** The marks of song [trackId], in ms (null = not marked). Both marks = the loop is on. */
+    data class Ab(val trackId: Int? = null, val a: Long? = null, val b: Long? = null) {
+        val range get() = if (a != null && b != null) AbLoop.Range(a, b) else null
+    }
+    val ab = MutableStateFlow(Ab())
+    private val abPrefs = ctx.getSharedPreferences("ab_loops", 0)
+    /** Remembered loops per song (least recently used first, capped): a loop comes back whenever its song plays again. */
+    private var abSaved = AbLoop.read(runCatching { abPrefs.getString("list", null) }.getOrNull())
+    private var abMsg: androidx.media3.exoplayer.PlayerMessage? = null
+    private var abIndex = -1
+    /** The loop of the song playing now, or null (none, another song's marks, or a Jam). */
+    private fun looping(): AbLoop.Range? = ab.value.takeIf { !inJam() && it.trackId != null && it.trackId == current()?.id }?.range
+    private fun abStore(id: Int, loop: AbLoop.Range?) {
+        abSaved = AbLoop.with(abSaved, id.toString(), loop)
+        abPersist()
+    }
+    private fun abPersist() = abPrefs.edit { putString("list", AbLoop.write(abSaved)) }
+
+    /** A new song: its remembered loop comes back (starting at A), otherwise the marks are cleared. */
+    private fun abForTrack() {
+        val t = current()
+        if (t == null || ab.value.trackId == t.id) { abSync(); return } // the same song again: keep everything
+        val s = if (inJam()) null else AbLoop.find(abSaved, t.id.toString())
+        ab.value = Ab(t.id, s?.a, s?.b)
+        if (s == null) { armLoop(); return }
+        abSaved = AbLoop.touch(abSaved, t.id.toString()); abPersist()
+        toasts.tryEmit("Loop A-B lembrado: ${AbLoop.clock(s.a)} a ${AbLoop.clock(s.b)}")
+        if (exo.currentPosition < 1000) loopBack(s.a) else abSync() // from the start: right at A; a handoff mid-song keeps its second
+    }
+
+    /** One player message at B (minus the fade), re-armed after every seek: no polling. */
+    private fun armLoop() {
+        abMsg?.cancel(); abMsg = null
+        val loop = looping() ?: return
+        val i = exo.currentMediaItemIndex.takeIf { it >= 0 } ?: return
+        abIndex = i
+        abMsg = exo.createMessage { _, _ -> abMsg = null; looping()?.let { if (exo.currentMediaItemIndex == abIndex) loopBack(it.a) } }
+            .setLooper(exo.applicationLooper).setPosition(i, AbLoop.armAt(loop)).send()
+    }
+
+    /** After a seek or a change of marks: past B goes straight back to A (like the web), otherwise wait for B. */
+    private fun abSync() {
+        val loop = looping() ?: run { armLoop(); return }
+        if (AbLoop.jump(exo.currentPosition, loop) >= 0) loopBack(loop.a) else armLoop()
+    }
+
+    /** The jump to A: a very short dip hides the seek (the seek itself re-arms the message). */
+    private fun loopBack(a: Long) {
+        abMsg?.cancel(); abMsg = null
+        if (!exo.isPlaying || pausing) { exo.seekTo(a); return }
+        fadeTo(0f, AbLoop.LEAD_MS) { exo.seekTo(a); fadeLevel = 0f; pushVolume(); fadeInWhenReady(48, settle = 8) }
+    }
+
+    /** B sat on the very end and the song ran out before the message: back to A instead of the next song / the end. */
+    private fun abMissedEnd(): Boolean {
+        val s = ab.value; val loop = s.range ?: return false
+        if (inJam() || s.trackId == null || tracks.getOrNull(abIndex)?.id != s.trackId) return false
+        if (exo.playbackState != Player.STATE_ENDED && abIndex == exo.currentMediaItemIndex) return false
+        exo.seekTo(abIndex, loop.a); exo.play()
+        return true
+    }
+
+    private fun abAllowed(): Boolean {
+        if (!inJam()) return true
+        toasts.tryEmit("O loop A-B fica desligado durante um Jam"); return false
+    }
+
+    /** Marca A or B at the playhead. With both marks the loop starts; a B at or past the playhead goes back to A. */
+    fun abMark(which: Char) {
+        val t = current() ?: return
+        if (!abAllowed()) return
+        val dur = durationMs()
+        val at = exo.currentPosition.let { if (dur > 0) it.coerceIn(0, dur) else it.coerceAtLeast(0) }
+        val s = ab.value.takeIf { it.trackId == t.id } ?: Ab(t.id)
+        if (which == 'a') {
+            val c = s.b?.let { AbLoop.check(at, it, dur) }
+            if (c is AbLoop.Check.Ok) { abApply(t.id, c.range); return }
+            ab.value = Ab(t.id, at, null); armLoop()   // a B that no longer fits after the new A is dropped
+            toasts.tryEmit("Início marcado em ${AbLoop.clock(at)} · agora marque o fim (B)")
+        } else {
+            val a = s.a ?: run { ab.value = Ab(t.id, null, at); armLoop(); toasts.tryEmit("Fim marcado em ${AbLoop.clock(at)} · agora marque o início (A)"); return }
+            when (val c = AbLoop.check(a, at, dur)) {
+                is AbLoop.Check.Ok -> abApply(t.id, c.range)
+                is AbLoop.Check.Bad -> toasts.tryEmit(c.message)
+            }
+        }
+    }
+
+    /** Typed times. Ok: the loop is on and, when the playhead is outside it, playback goes to A right away. */
+    fun abSet(a: Long?, b: Long?): AbLoop.Check {
+        val t = current() ?: return AbLoop.Check.Bad('a', "Nada tocando")
+        if (!abAllowed()) return AbLoop.Check.Bad('a', "O loop A-B fica desligado durante um Jam")
+        val c = AbLoop.check(a, b, durationMs())
+        if (c is AbLoop.Check.Ok) {
+            if (exo.currentPosition < c.range.a) { ab.value = Ab(t.id, c.range.a, c.range.b); abStore(t.id, c.range); loopBack(c.range.a); abToast(c.range) }
+            else abApply(t.id, c.range)
+        }
+        return c
+    }
+
+    private fun abApply(id: Int, loop: AbLoop.Range) {
+        ab.value = Ab(id, loop.a, loop.b)
+        abStore(id, loop)
+        abSync()
+        abToast(loop)
+    }
+    private fun abToast(loop: AbLoop.Range) = toasts.tryEmit("Repetindo ${AbLoop.clock(loop.a)} a ${AbLoop.clock(loop.b)}")
+
+    /** Tirar loop: forget this song's marks (and its remembered loop). */
+    fun abClear() {
+        val s = ab.value
+        if (s.trackId != null) abStore(s.trackId, null)
+        ab.value = Ab(current()?.id)
+        armLoop()
+        toasts.tryEmit("Loop desfeito")
     }
 
     // ---------------------------------------------------------------- sleep timer (mirrors web setSleep): lives here, so it survives the UI closing
@@ -465,6 +590,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     fun applyJam(state: JamState?, resolve: suspend (Int) -> Track) {
         val joining = jam.value == null && state != null
         jam.value = state
+        armLoop() // a Jam keeps everyone at the same second: no A-B loop while it lasts
         if (state == null) { jamLoad?.cancel(); jamLoad = null; loadingJamTrack = null; jamHold = false; applyDsp(); return }
         if (joining) { jamHold = false; applyDsp() }
         val tid = state.trackId ?: return

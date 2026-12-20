@@ -265,6 +265,8 @@ object Ico {
     val Radio = Station
     val Lyrics = icon("lyrics", "M4 6h16M4 11h10M4 16h13M4 21h7")
     val Viz = icon("viz", "M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5")
+    /** Loop A-B (the web's loop button). */
+    val AbLoop = icon("abloop", "M4 6v12M20 6v12", "M8 10h8l-2.5-2.5M16 14H8l2.5 2.5")
     val Devices = icon("devices", "M3 6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7H3z", "M1 17h18", "M19 9h2a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z")
     // navigation (same paths as the web tab bar)
     val NavHome = icon("nhome", "M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z")

@@ -59,6 +59,7 @@ import coil3.toBitmap
 import com.rizetune.app.App
 import com.rizetune.app.data.Lyrics
 import com.rizetune.app.data.Track
+import com.rizetune.app.playback.AbLoop
 import com.rizetune.app.playback.Dsp
 import com.rizetune.app.playback.SLEEP_END_OF_TRACK
 import com.rizetune.app.playback.Shuffle
@@ -108,6 +109,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showAb by remember { mutableStateOf(false) }
+    val ab by app.hub.ab.collectAsState()
+    val abMine = ab.trackId == t.id && jam == null   // a Jam keeps everyone at the same second: no loop
     var dragY by remember { mutableFloatStateOf(0f) }
     val (m1, m2) = rememberMood(t.album.coverHash)
     val c1 by animateColorAsState(m1, tween(700), label = "m1")
@@ -185,7 +189,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
             Waveseek(peaks, { (app.hub.positionMs().toFloat() / app.hub.durationMs().coerceAtLeast(1)).coerceIn(0f, 1f) }, app.hub.durationMs(), { app.hub.seekTo(it) },
-                Modifier.padding(top = 14.dp))
+                Modifier.padding(top = 14.dp), abA = ab.a.takeIf { abMine }, abB = ab.b.takeIf { abMine })
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 val shuffleTint = when (ui.shuffle) { Shuffle.OFF -> Rize.TextSecondary; Shuffle.REAL -> Rize.Accent; Shuffle.SMART -> Rize.Accent2 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -205,6 +209,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Lyrics, "Letra", tint = if (mode == "lyrics") Rize.Accent else Rize.TextSecondary) { mode = if (mode == "lyrics") "cinema" else "lyrics" }
                 IconBtn(Ico.Viz, "Visualizer", tint = Rize.TextSecondary) { haptic(Haptic.Light); VisualState.open = true }
                 IconBtn(Ico.Eq, "DSP / EQ", tint = if (dspOn.enabled && dspOn.bands.any { it.levelDb != 0f }) Rize.Ok else Rize.TextSecondary) { showDsp = true }
+                val abRange = ab.range.takeIf { abMine }
+                IconBtn(Ico.AbLoop, abRange?.let { "Loop A-B ligado, ${AbLoop.clock(it.a)} a ${AbLoop.clock(it.b)}" } ?: "Loop A-B",
+                    tint = when { abRange != null -> Rize.Kakugan; abMine && (ab.a != null || ab.b != null) -> Rize.Text; else -> Rize.TextSecondary }) { haptic(Haptic.Light); showAb = true }
                 IconBtn(Ico.Plus, "Adicionar à playlist", tint = Rize.TextSecondary) { showAdd = true }
                 if (t.id > 0) GradeCell(t, showEmpty = true, Modifier.height(40.dp))
                 IconBtn(Ico.Devices, "Ouvir junto / outros aparelhos", tint = if (jam != null) Rize.Accent2 else Rize.TextSecondary) { onClose(); nav.tab(Route.Station) }
@@ -224,6 +231,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     if (showDsp) DspSheet { showDsp = false }
     if (showQueue) QueueSheet { showQueue = false }
     if (showAdd) PlaylistPicker(listOf(t)) { showAdd = false }
+    if (showAb) AbSheet(t) { showAb = false }
 }
 
 /** A lyric look: colours of the sung / unsung text, glow, alignment, depth blur. */
@@ -407,6 +415,70 @@ private fun DspSheet(onDismiss: () -> Unit) {
         }
     }
 }
+
+/** Loop A-B (the web's loop menu + typed-times dialog in one sheet): mark A / B at the playhead, type the times, take it off. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AbSheet(t: Track, onDismiss: () -> Unit) {
+    val app = App.instance
+    val ab by app.hub.ab.collectAsState()
+    val jam by app.hub.jam.collectAsState()
+    val mine = ab.trackId == t.id
+    val dur = app.hub.durationMs()
+    var now by remember { mutableLongStateOf(app.hub.positionMs()) }
+    LaunchedEffect(Unit) { while (true) { now = app.hub.positionMs(); delay(250) } }
+    var fa by remember { mutableStateOf("") }
+    var fb by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<Pair<Char, String>?>(null) }
+    // the fields follow the marks (tapping "Marcar A" fills A)
+    LaunchedEffect(mine, ab.a) { fa = ab.a?.takeIf { mine }?.let { AbLoop.clock(it, true) } ?: fa; err = null }
+    LaunchedEffect(mine, ab.b) { fb = ab.b?.takeIf { mine }?.let { AbLoop.clock(it, true) } ?: fb; err = null }
+    val range = ab.range.takeIf { mine }
+    ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { InkStroke(Modifier.padding(vertical = 12.dp), width = 40.dp, height = 4.dp, color = Rize.TextMuted) }) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text("LOOP A-B", style = Type.display.copy(fontSize = 30.sp))
+                Text(when {
+                    jam != null -> "DESLIGADO DURANTE O JAM"
+                    range != null -> "REPETINDO ${AbLoop.clock(range.a)} A ${AbLoop.clock(range.b)}"
+                    mine && ab.a != null -> "INÍCIO EM ${AbLoop.clock(ab.a!!)} · FALTA O FIM (B)"
+                    mine && ab.b != null -> "FIM EM ${AbLoop.clock(ab.b!!)} · FALTA O INÍCIO (A)"
+                    else -> "REPETIR UM TRECHO"
+                }, style = Type.tech.copy(color = if (range != null && jam == null) Rize.Kakugan else Rize.TextMuted))
+            }
+            Text("${t.title} · ${AbLoop.clock(dur)}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton("Marcar A · ${AbLoop.clock(now)}", Modifier.weight(1f), color = Rize.Text) { app.hub.abMark('a') }
+                GhostButton("Marcar B · ${AbLoop.clock(now)}", Modifier.weight(1f), color = Rize.Text) { app.hub.abMark('b') }
+            }
+            Text("OU DIGITE OS TEMPOS (M:SS)", style = Type.tech.copy(color = Rize.TextMuted))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AbField("INÍCIO (A)", fa, "1:20", err?.first == 'a', Modifier.weight(1f)) { fa = it; err = null }
+                AbField("FIM (B)", fb, "1:40", err?.first == 'b', Modifier.weight(1f)) { fb = it; err = null }
+            }
+            err?.let { Text(it.second, style = Type.sub.copy(color = Rize.Error)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (mine && (ab.a != null || ab.b != null)) GhostButton("Tirar loop") { app.hub.abClear(); onDismiss() }
+                Spacer(Modifier.weight(1f))
+                AccentButton("Repetir trecho") {
+                    when (val c = app.hub.abSet(AbLoop.parseClock(fa), AbLoop.parseClock(fb))) {
+                        is AbLoop.Check.Ok -> onDismiss()
+                        is AbLoop.Check.Bad -> err = c.field to c.message
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AbField(label: String, value: String, hint: String, bad: Boolean, modifier: Modifier, onChange: (String) -> Unit) =
+    OutlinedTextField(value, { v -> onChange(v.filter { it.isDigit() || it == ':' || it == '.' || it == ',' }.take(10)) }, modifier = modifier,
+        label = { Text(label, style = Type.tech) }, placeholder = { Text(hint, style = Type.tech.copy(color = Rize.TextMuted)) },
+        singleLine = true, isError = bad, shape = androidx.compose.ui.graphics.RectangleShape, textStyle = Type.title.copy(fontFeatureSettings = "tnum"),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface,
+            errorBorderColor = Rize.Error, errorContainerColor = Rize.Surface))
 
 private val SLEEP_OPTIONS = listOf("Off" to 0, "15 min" to 15, "30 min" to 30, "45 min" to 45, "1 h" to 60, "1h30" to 90, "Fim da faixa" to SLEEP_END_OF_TRACK)
 

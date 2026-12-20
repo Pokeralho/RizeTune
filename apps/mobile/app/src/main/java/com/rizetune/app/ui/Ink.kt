@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -216,11 +217,15 @@ fun KakuganIris(playing: Boolean, size: Dp, modifier: Modifier = Modifier, onCli
 }
 
 /** Kaneki's mask zipper as a seek bar: teeth every 6 dp, played teeth crimson, zipper-pull head. With [peaks] the
- *  waveform is drawn in tooth-like vertical bars. Tap/drag to seek. */
+ *  waveform is drawn in tooth-like vertical bars. Tap/drag to seek. [abA] / [abB]: the A-B loop marks (ms), drawn as
+ *  bone ticks with their letter, the stretch between them washed in crimson. */
 @Composable
 fun ZipperSeek(progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier, peaks: FloatArray? = null,
-               height: Dp = 28.dp, showTimes: Boolean = true, palette: Palette = Rize, interactive: Boolean = true) {
+               height: Dp = 28.dp, showTimes: Boolean = true, palette: Palette = Rize, interactive: Boolean = true,
+               abA: Long? = null, abB: Long? = null) {
     val haptic = rememberHaptic()
+    val letters = androidx.compose.ui.text.rememberTextMeasurer()
+    val letterStyle = Type.tech.copy(color = palette.Void, fontSize = 9.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
     var drag by remember { mutableStateOf<Float?>(null) }
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { androidx.compose.runtime.withFrameMillis { tick = it } } }
@@ -238,6 +243,9 @@ fun ZipperSeek(progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, 
             val n = (w / pitch).toInt().coerceAtLeast(1)
             val x = w * p
             val cy = if (peaks == null) h * 0.32f else h / 2
+            val xa = abA?.let { w * com.rizetune.app.playback.AbLoop.frac(it, durationMs) }
+            val xb = abB?.let { w * com.rizetune.app.playback.AbLoop.frac(it, durationMs) }
+            if (xa != null && xb != null && xb > xa) drawRect(palette.Kakugan.copy(alpha = 0.14f), Offset(xa, 0f), Size(xb - xa, h))
             for (i in 0 until n) {
                 val tx = i * pitch + (pitch - tooth) / 2
                 val played = tx + tooth / 2 <= x
@@ -253,6 +261,15 @@ fun ZipperSeek(progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, 
                     drawRect(col, Offset(tx, (h - bh) / 2), Size(tooth, bh))
                 }
             }
+            // A-B marks: a bone tick with a small tag (A to the right of its tick, B to the left: both face the stretch)
+            for ((mx, l) in listOf(xa to "A", xb to "B")) {
+                if (mx == null || durationMs <= 0) continue
+                drawLine(palette.Text.copy(alpha = 0.85f), Offset(mx, 0f), Offset(mx, h), 1.5.dp.toPx())
+                val lay = letters.measure(l, letterStyle)
+                val tw = lay.size.width + 4.dp.toPx(); val tx = if (l == "A") mx else mx - tw
+                drawRect(palette.Text, Offset(tx.coerceIn(0f, (w - tw).coerceAtLeast(0f)), 0f), Size(tw, lay.size.height.toFloat()))
+                drawText(lay, topLeft = Offset(tx.coerceIn(0f, (w - tw).coerceAtLeast(0f)) + 2.dp.toPx(), 0f))
+            }
             // zipper pull: slider block on the track + a hanging tab with a hole
             val sw = 10.dp.toPx(); val sh = 6.dp.toPx(); val tw = 8.dp.toPx(); val th = 16.dp.toPx()
             val sy = (cy - sh / 2).coerceAtLeast(0f)
@@ -265,6 +282,12 @@ fun ZipperSeek(progress: () -> Float, durationMs: Long, onSeek: (Long) -> Unit, 
         }
         if (showTimes) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(fmt((p * durationMs).toLong()), style = Type.tech.copy(color = if (drag != null) palette.Kakugan else palette.TextSecondary))
+            val clock = com.rizetune.app.playback.AbLoop::clock
+            when {
+                abA != null && abB != null -> Text("A-B ${clock(abA, false)}–${clock(abB, false)}", style = Type.tech.copy(color = palette.Kakugan))
+                abA != null -> Text("A ${clock(abA, false)}", style = Type.tech.copy(color = palette.TextMuted))
+                abB != null -> Text("B ${clock(abB, false)}", style = Type.tech.copy(color = palette.TextMuted))
+            }
             Text(fmt(durationMs), style = Type.tech.copy(color = palette.TextSecondary))
         }
     }
