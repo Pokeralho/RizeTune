@@ -77,17 +77,22 @@ async function proxyRemote(id: number, req: FastifyRequest, reply: FastifyReply)
   if (s.error || (s.done && size() === 0)) return reply.code(502).send({ error: `fonte indisponível: ${s.error ?? 'vazio'}` });
   reply.header('Accept-Ranges', 'bytes').header('Content-Type', s.type).header('Cache-Control', 'private, no-store');
 
-  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? '').trim());
-  let start = m && m[1] ? Number(m[1]) : 0;
+  const header = req.headers.range;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? '').trim());
+  // "last N bytes" needs the final size: wait for the download like a far seek would. While the size is unknown a
+  // suffix or reversed range can't be honoured, so the growing body is served whole (RFC 7233 allows ignoring Range).
+  const suffix = !!m && m[1] === '' && m[2] !== '';
+  const reversed = !!m && m[1] !== '' && m[2] !== '' && Number(m[2]) < Number(m[1]);
+  const start = m && m[1] && !reversed ? Number(m[1]) : 0;
   // a seek past what has arrived waits for the download to catch up (or finish)
-  while (!s.done && size() <= start && Date.now() - t0 < 120_000) await sleep(200);
+  while (!s.done && (suffix || size() <= start) && Date.now() - t0 < 120_000) await sleep(200);
   if (s.done) {
     const total = size();
-    if (start >= total) return reply.code(416).header('Content-Range', `bytes */${total}`).send();
-    const end = m && m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
-    reply.code(m ? 206 : 200).header('Content-Length', end - start + 1);
-    if (m) reply.header('Content-Range', `bytes ${start}-${end}/${total}`);
-    return reply.send(createReadStream(s.path, { start, end }));
+    const range = parseRange(header, total);
+    if (range === 'unsatisfiable') return reply.code(416).header('Content-Range', `bytes */${total}`).send();
+    if (!range) return reply.code(200).header('Content-Length', total).send(createReadStream(s.path));
+    return reply.code(206).header('Content-Length', range.end - range.start + 1).header('Content-Range', `bytes ${range.start}-${range.end}/${total}`)
+      .send(createReadStream(s.path, { start: range.start, end: range.end }));
   }
   // still downloading: stream the growing file until yt-dlp finishes (length unknown → no Content-Length)
   reply.code(start ? 206 : 200);
@@ -138,10 +143,14 @@ async function streamTrack(req: FastifyRequest<{ Params: { id: number }; Queryst
   if (!rows.length) return reply.code(404).send({ error: 'not found' });
   if (rows[0]!.remote) return proxyRemote(id, req, reply);
 
-  let abs = libraryPath(rows[0]!.path);
+  let abs: string;
+  try { abs = libraryPath(rows[0]!.path); await stat(abs); } catch { return reply.code(404).send({ error: 'file missing on disk' }); }
   const profile = req.query.profile;
   if (profile === 'opus160' || profile === 'opus256') {
-    try { abs = await transcoded(id, abs, profile); } catch (e) { return reply.code(500).send({ error: `transcode failed: ${(e as Error).message}` }); }
+    try { abs = await transcoded(id, abs, profile); } catch (e) {
+      req.log.error(e, 'transcode failed');
+      return reply.code(500).send({ error: 'transcode failed' }); // ffmpeg's message carries file paths
+    }
   } else if (rows[0]!.sha256) {
     reply.header('X-Content-SHA256', rows[0]!.sha256);
   }

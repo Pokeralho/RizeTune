@@ -1,11 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { requireAdmin, requireUser, verifyPassword } from '../auth.ts';
+import { requireAdmin, requireUser, signToken, verifyPassword } from '../auth.ts';
 import { config } from '../config.ts';
 import { pool } from '../db.ts';
 import { scanLibrary, scanState } from '../scanner.ts';
 
 // Naive in-memory brute-force guard (single instance, small user base).
-const failures = new Map<string, { n: number; until: number }>();
+// Hard lock per IP + account. The account-wide counter (invite passwords are 6 digits, so guesses from many IPs must
+// add up) only refuses IPs that are themselves failing on that account and is capped at 15 min: nobody can lock the
+// owner out, and the right password from a clean IP always works.
+const failures = new Map<string, { n: number; until: number; last: number }>();
+const ACCOUNT_LOCK_MS = 15 * 60_000;
 
 export async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { username: string; password: string } }>('/api/auth/login', {
@@ -16,24 +20,29 @@ export async function authRoutes(app: FastifyInstance) {
       },
     },
   }, async (req, reply) => {
+    const now = Date.now();
     const key = `${req.ip}|${req.body.username.toLowerCase()}`;
-    const ukey = `*|${req.body.username.toLowerCase()}`;   // per account, whatever the IP: invite passwords are short (6 digits)
-    const f = failures.get(key), fu = failures.get(ukey);
-    if ((f && f.until > Date.now()) || (fu && fu.until > Date.now())) return reply.code(429).send({ error: 'too many attempts, try later' });
+    const ukey = `*|${req.body.username.toLowerCase()}`;
+    const f = failures.get(key);
+    let fu = failures.get(ukey);
+    if (fu && now - fu.last > ACCOUNT_LOCK_MS) { failures.delete(ukey); fu = undefined; } // a quiet window resets the account count
+    const ipFailing = !!f && now - f.last < ACCOUNT_LOCK_MS;
+    if ((f && f.until > now) || (fu && fu.until > now && ipFailing)) return reply.code(429).send({ error: 'too many attempts, try later' });
 
-    const { rows } = await pool.query<{ id: number; username: string; password_hash: string; is_admin: boolean }>(
-      'SELECT id, username, password_hash, is_admin FROM users WHERE lower(username) = lower($1)', [req.body.username]);
+    const { rows } = await pool.query<{ id: number; username: string; password_hash: string; is_admin: boolean; token_version: number }>(
+      'SELECT id, username, password_hash, is_admin, token_version FROM users WHERE lower(username) = lower($1)', [req.body.username]);
     const u = rows[0];
     if (!u || !(await verifyPassword(req.body.password, u.password_hash))) {
-      const n = (f?.n ?? 0) + 1;
-      failures.set(key, { n, until: n >= 5 ? Date.now() + 60_000 * Math.min(2 ** (n - 5), 60) : 0 });
-      const nu = (fu?.n ?? 0) + 1;   // 10 misses on one account from anywhere → 15 min, doubling up to a day
-      failures.set(ukey, { n: nu, until: nu >= 10 ? Date.now() + 15 * 60_000 * Math.min(2 ** (nu - 10), 96) : 0 });
+      const n = (f?.n ?? 0) + 1;   // this IP: 5 misses → 1 min, doubling up to an hour
+      failures.set(key, { n, last: now, until: n >= 5 ? now + 60_000 * Math.min(2 ** (n - 5), 60) : 0 });
+      const nu = (fu?.n ?? 0) + 1; // this account from anywhere: 10 misses → 15 min for the failing IPs, never longer
+      failures.set(ukey, { n: nu, last: now, until: nu >= 10 ? now + ACCOUNT_LOCK_MS : 0 });
+      if (failures.size > 10_000) for (const [k, v] of failures) if (v.until < now && now - v.last > ACCOUNT_LOCK_MS) failures.delete(k);
       return reply.code(401).send({ error: 'invalid credentials' });
     }
-    failures.delete(key); failures.delete(ukey);
+    failures.delete(key); // the account counter stays: a success from one IP must not wipe an attack running from others
     pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [u.id]).catch(() => {});
-    const token = app.jwt.sign({ sub: u.id, username: u.username, admin: u.is_admin }, { expiresIn: config.tokenTtl });
+    const token = signToken(app, u);
     return { token, user: { id: u.id, username: u.username, isAdmin: u.is_admin } };
   });
 

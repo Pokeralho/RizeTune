@@ -63,19 +63,19 @@ export async function catalogRoutes(app: FastifyInstance) {
        FROM artists ar
        JOIN tracks t ON t.artist_id = ar.id AND NOT t.missing
        LEFT JOIN albums al ON al.id = t.album_id
-       GROUP BY ar.id ORDER BY lower(ar.name) LIMIT $1 OFFSET $2`, [req.query.limit, req.query.offset]);
+       GROUP BY ar.id ORDER BY lower(ar.name), ar.id LIMIT $1 OFFSET $2`, [req.query.limit, req.query.offset]);
     return rows.map((r) => ({ id: r.id, name: r.name, albumCount: r.album_count, trackCount: r.track_count }));
   });
 
   app.get<{ Params: { id: number } }>('/api/artists/:id', { schema: { params: idParam } }, async (req, reply) => {
     const a = await pool.query('SELECT id, name FROM artists WHERE id = $1', [req.params.id]);
     if (!a.rowCount) return reply.code(404).send({ error: 'not found' });
-    const albums = await pool.query(`${ALBUM_SELECT} WHERE al.artist_id = $1 GROUP BY al.id, ar.id ORDER BY al.year NULLS LAST, lower(al.title)`, [req.params.id]);
+    const albums = await pool.query(`${ALBUM_SELECT} WHERE al.artist_id = $1 GROUP BY al.id, ar.id ORDER BY al.year NULLS LAST, lower(al.title), al.id`, [req.params.id]);
     return { ...a.rows[0], albums: albums.rows.map(albumDto) };
   });
 
   app.get<{ Querystring: { limit: number; offset: number } }>('/api/albums', { schema: { querystring: page } }, async (req) => {
-    const { rows } = await pool.query(`${ALBUM_SELECT} GROUP BY al.id, ar.id ORDER BY lower(ar.name), al.year NULLS LAST LIMIT $1 OFFSET $2`,
+    const { rows } = await pool.query(`${ALBUM_SELECT} GROUP BY al.id, ar.id ORDER BY lower(ar.name), al.year NULLS LAST, al.id LIMIT $1 OFFSET $2`,
       [req.query.limit, req.query.offset]);
     return rows.map(albumDto);
   });
@@ -83,12 +83,12 @@ export async function catalogRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: number } }>('/api/albums/:id', { schema: { params: idParam } }, async (req, reply) => {
     const a = await pool.query(`${ALBUM_SELECT} WHERE al.id = $1 GROUP BY al.id, ar.id`, [req.params.id]);
     if (!a.rowCount) return reply.code(404).send({ error: 'not found' });
-    const t = await pool.query(`${TRACK_SELECT} WHERE t.album_id = $1 AND NOT t.missing ORDER BY t.disc_no NULLS FIRST, t.track_no NULLS LAST, t.title`, [req.params.id]);
+    const t = await pool.query(`${TRACK_SELECT} WHERE t.album_id = $1 AND NOT t.missing ORDER BY t.disc_no NULLS FIRST, t.track_no NULLS LAST, t.title, t.id`, [req.params.id]);
     return { ...albumDto(a.rows[0]), tracks: t.rows.map(trackDto) };
   });
 
   app.get<{ Querystring: { limit: number; offset: number } }>('/api/tracks', { schema: { querystring: page } }, async (req) => {
-    const { rows } = await pool.query(`${TRACK_SELECT} WHERE NOT t.missing ORDER BY lower(ar.name), lower(al.title), t.disc_no NULLS FIRST, t.track_no NULLS LAST LIMIT $1 OFFSET $2`,
+    const { rows } = await pool.query(`${TRACK_SELECT} WHERE NOT t.missing ORDER BY lower(ar.name), lower(al.title), t.disc_no NULLS FIRST, t.track_no NULLS LAST, t.id LIMIT $1 OFFSET $2`,
       [req.query.limit, req.query.offset]);
     return rows.map(trackDto);
   });

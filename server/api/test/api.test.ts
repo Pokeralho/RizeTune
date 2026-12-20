@@ -136,3 +136,180 @@ test('a missing yt-dlp binary fails the fetch instead of crashing the process', 
     process.env.PATH = path; if (Path !== undefined) process.env.Path = Path;
   }
 });
+
+async function localTrack(path: string): Promise<number> {
+  const ar = await pool.query<{ id: number }>(`INSERT INTO artists(name) VALUES ('Local') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`);
+  const al = await pool.query<{ id: number }>(`INSERT INTO albums(artist_id, title) VALUES ($1, 'Local') ON CONFLICT (artist_id, title) DO UPDATE SET title = EXCLUDED.title RETURNING id`, [ar.rows[0]!.id]);
+  const t = await pool.query<{ id: number }>(`INSERT INTO tracks(album_id, artist_id, title, path, size_bytes, mtime_ms, search_text) VALUES ($1, $2, $3, $3, 1, 1, $3) RETURNING id`,
+    [al.rows[0]!.id, ar.rows[0]!.id, path]);
+  return t.rows[0]!.id;
+}
+
+test('ingest gate: a percent-encoded path cannot slip past INGEST_ENABLED=false', async () => {
+  const { config } = await import('../src/config.ts');
+  config.ingestEnabled = false;
+  try {
+    for (const [method, url] of [['POST', '/api/%69ngest'], ['POST', '/api/re%6dote'], ['GET', '/api/discover/youtub%65?q=x'],
+      ['GET', '/api/youtube/p%6caylist?list=PLxxxxxxxxxx'], ['POST', '/api/radio/simil%61r'], ['POST', '/api/tracks/1/m%61terialize']] as const) {
+      const r = await app.inject({ method, url, headers: auth('alice'), payload: method === 'POST' ? { query: 'x', trackId: 1 } : undefined });
+      assert.equal(r.statusCode, 403, url);
+      assert.equal(r.json().code, 'INGEST_DISABLED');
+    }
+  } finally { config.ingestEnabled = true; }
+});
+
+test('ingest: only known fields are queued, and imported item URLs off the allowlist are dropped', async () => {
+  const r = await app.inject({ method: 'POST', url: '/api/ingest', headers: auth('alice'),
+    payload: { query: 'some song', trackId: 1, item: { title: 'x', artist: 'y', url: 'http://169.254.169.254/latest/meta-data' } } });
+  assert.equal(r.statusCode, 202);
+  const { rows } = await pool.query('SELECT payload FROM ingest_jobs WHERE id = $1', [r.json().jobId]);
+  assert.deepEqual(rows[0].payload, { query: 'some song' });
+  const bad = await app.inject({ method: 'POST', url: '/api/ingest', headers: auth('alice'), payload: { url: 'https://evil.example/youtube.com/' } });
+  assert.equal(bad.statusCode, 400);
+  const { allowedSource } = await import('../src/worker/ingest.ts');
+  assert.equal(allowedSource('http://169.254.169.254/'), undefined);
+  assert.equal(allowedSource('https://youtube.com.evil.example/'), undefined);
+  assert.equal(allowedSource('https://www.youtube.com/watch?v=aaaaaaaaaaa'), 'https://www.youtube.com/watch?v=aaaaaaaaaaa');
+});
+
+test('login: failures from other IPs never lock the owner out; failing IPs still are', async () => {
+  const { createUser } = await import('../src/auth.ts');
+  await createUser('dave', 'password123');
+  const login = (ip: string, password: string) => app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: ip, payload: { username: 'dave', password } });
+  for (let i = 1; i <= 10; i++) assert.equal((await login(`10.0.0.${i}`, 'wrong')).statusCode, 401);
+  assert.equal((await login('10.0.0.1', 'password123')).statusCode, 429);   // an attacking IP: refused even with the right password
+  assert.equal((await login('10.0.0.200', 'password123')).statusCode, 200); // the owner from a clean IP
+  for (let i = 0; i < 5; i++) await login('10.0.1.1', 'wrong');
+  assert.equal((await login('10.0.1.1', 'password123')).statusCode, 429);   // per-IP lock still applies
+});
+
+test('password change and invite reset revoke older tokens; inviters cannot reset after the first login', async () => {
+  const { createUser } = await import('../src/auth.ts');
+  await createUser('frank', 'password123');
+  const login = async (username: string, password: string) =>
+    (await app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '10.9.9.9', payload: { username, password } })).json().token as string;
+  const me = (t: string) => app.inject({ url: '/api/me', headers: { authorization: `Bearer ${t}` } });
+  const t1 = await login('frank', 'password123');
+  assert.equal((await me(t1)).statusCode, 200);
+  const ch = await app.inject({ method: 'POST', url: '/api/me/password', headers: { authorization: `Bearer ${t1}` }, payload: { current: 'password123', next: 'password456' } });
+  assert.equal(ch.statusCode, 200);
+  assert.equal((await me(t1)).statusCode, 401);
+  assert.equal((await me(ch.json().token)).statusCode, 200);
+
+  const inv = (await app.inject({ method: 'POST', url: '/api/invites', headers: auth('alice'), payload: { name: 'Gina' } })).json();
+  assert.equal((await app.inject({ method: 'POST', url: `/api/invites/${inv.id}/reset`, headers: auth('alice') })).statusCode, 200);
+  const reset = (await app.inject({ method: 'POST', url: `/api/invites/${inv.id}/reset`, headers: auth('alice') })).json();
+  const tg = await login(inv.username, reset.password);
+  assert.equal((await me(tg)).statusCode, 200);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/invites/${inv.id}/reset`, headers: auth('alice') })).statusCode, 403);
+  const adminId = await createUser('root', 'password123', true);
+  const admin = { authorization: `Bearer ${app.jwt.sign({ sub: adminId, username: 'root', admin: true })}` };
+  assert.equal((await app.inject({ method: 'POST', url: `/api/invites/${inv.id}/reset`, headers: admin })).statusCode, 200);
+  assert.equal((await me(tg)).statusCode, 401);
+});
+
+test('scan: rows added while the walk runs are not flagged missing', async () => {
+  const { scanLibrary } = await import('../src/scanner.ts');
+  const gone = await localTrack('gone/old.flac');
+  let fresh = 0;
+  const orig = pool.query.bind(pool) as (...a: unknown[]) => Promise<unknown>;
+  (pool as any).query = async (...a: unknown[]) => {
+    const r = await orig(...a);
+    if (!fresh && typeof a[0] === 'string' && a[0].startsWith('SELECT id, path, size_bytes, mtime_ms FROM tracks')) {
+      (pool as any).query = orig;
+      fresh = await localTrack('fresh/uploaded-mid-scan.flac'); // e.g. an upload landing right after the snapshot
+    }
+    return r;
+  };
+  try { await scanLibrary(() => {}); } finally { (pool as any).query = orig; }
+  assert.ok(fresh);
+  const { rows } = await pool.query<{ id: number; missing: boolean }>('SELECT id, missing FROM tracks WHERE id = ANY($1::int[])', [[gone, fresh]]);
+  const missing = new Map(rows.map((r) => [r.id, r.missing]));
+  assert.equal(missing.get(gone), true);
+  assert.equal(missing.get(fresh), false);
+});
+
+test('streamed track: suffix and reversed ranges on a finished download', async () => {
+  const { createRemoteTrack, STREAM_DIR } = await import('../src/remote.ts');
+  const id = await createRemoteTrack({ deezerId: 0, title: 'Ranged', artist: 'R', albumArtist: 'R', album: 'YouTube', durationMs: 1000, isrc: null, trackNo: null,
+    discNo: null, year: null, genre: null, coverUrl: null, coverThumb: null, explicit: false }, 'https://www.youtube.com/watch?v=rangeTest01', ids.alice!);
+  const body = '0123456789abcdefghij';
+  writeFileSync(join(STREAM_DIR, 'v-rangeTest01.m4a'), body);
+  writeFileSync(join(STREAM_DIR, 'v-rangeTest01.m4a.done'), '');
+  const get = (range?: string) => app.inject({ url: `/api/tracks/${id}/stream`, headers: { ...auth('alice'), ...(range ? { range } : {}) } });
+  const suffix = await get('bytes=-5');
+  assert.equal(suffix.statusCode, 206);
+  assert.equal(suffix.body, 'fghij');
+  assert.equal(suffix.headers['content-range'], `bytes 15-19/${body.length}`);
+  assert.equal((await get('bytes=9-2')).statusCode, 416);
+  const all = await get();
+  assert.equal(all.statusCode, 200);
+  assert.equal(all.body, body);
+});
+
+test('a track whose file is gone is 404 for plain and transcoded streams', async () => {
+  for (const path of ['nope/missing.flac', '../../outside.flac']) {
+    const id = await localTrack(path);
+    for (const q of ['', '?profile=opus160']) assert.equal((await app.inject({ url: `/api/tracks/${id}/stream${q}`, headers: auth('alice') })).statusCode, 404, path + q);
+  }
+});
+
+test('owner-only playlist actions on a playlist that does not exist are 404', async () => {
+  const h = auth('alice');
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/playlists/987654', headers: h, payload: { name: 'x' } })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/playlists/987654', headers: h })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/playlists/987654/sort', headers: h, payload: { by: 'title' } })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/playlists/987654/shift', headers: h, payload: { entryId: 1, delta: 1 } })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/playlists/987654/move', headers: h, payload: { entryId: 1 } })).statusCode, 404);
+});
+
+test('a tag-less upload is not swapped for another user\'s track with the same file name', async () => {
+  const { createRemoteTrack } = await import('../src/remote.ts');
+  const theirs = await createRemoteTrack({ deezerId: 0, title: 'Tagless Song', artist: 'Desconhecido', albumArtist: 'Desconhecido', album: 'X', durationMs: 1000,
+    isrc: null, trackNo: null, discNo: null, year: null, genre: null, coverUrl: null, coverThumb: null, explicit: false }, undefined, ids.bob!);
+  // minimal PCM WAV, no tags: 8 kHz mono 16-bit, 800 samples
+  const pcm = Buffer.alloc(1600);
+  const wav = Buffer.alloc(44);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + pcm.length, 4); wav.write('WAVE', 8); wav.write('fmt ', 12); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(pcm.length, 40);
+  const boundary = 'rtboundary';
+  const payload = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="Tagless Song.wav"\r\nContent-Type: audio/wav\r\n\r\n`),
+    wav, pcm, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  const r = await app.inject({ method: 'POST', url: '/api/upload', headers: { ...auth('alice'), 'content-type': `multipart/form-data; boundary=${boundary}` }, payload });
+  assert.equal(r.statusCode, 200);
+  const res = r.json().results[0];
+  assert.equal(res.error, undefined);
+  assert.ok(res.trackId && res.trackId !== theirs);
+  assert.equal(res.existing, undefined);
+});
+
+test('streaming tracks without a catalog id are keyed by their source video', async () => {
+  const { createRemoteTrack } = await import('../src/remote.ts');
+  const meta = { deezerId: 0, title: 'Intro', artist: 'Channel', albumArtist: 'Channel', album: 'YouTube', durationMs: 1000, isrc: null, trackNo: null,
+    discNo: null, year: null, genre: null, coverUrl: null, coverThumb: null, explicit: false };
+  const a = await createRemoteTrack(meta, 'https://www.youtube.com/watch?v=introVideoA', ids.alice!);
+  const b = await createRemoteTrack(meta, 'https://www.youtube.com/watch?v=introVideoB', ids.alice!);
+  const a2 = await createRemoteTrack(meta, 'https://youtu.be/introVideoA', ids.alice!);
+  assert.notEqual(a, b);
+  assert.equal(a, a2);
+});
+
+test('jam: concurrent actions are serialised, track ids validated, join attempts throttled', async () => {
+  const { jamHandle } = await import('../src/ws.ts');
+  const { kvGet } = await import('../src/bus.ts');
+  const sent: any[] = [];
+  const client = (userId: number, username: string): any => ({ ws: { readyState: 1, send: (s: string) => sent.push(JSON.parse(s)) }, userId, username,
+    deviceId: username, name: username, kind: 'web', state: null, jam: null });
+  const host = client(ids.alice!, 'alice');
+  await jamHandle(host, { type: 'jam.create' });
+  const [t1, t2] = [await newTrack('J1'), await newTrack('J2')];
+  await Promise.all([jamHandle(host, { type: 'jam.enqueue', trackId: t1 }), jamHandle(host, { type: 'jam.enqueue', trackId: t2 })]);
+  assert.equal((await kvGet<any>(`rm:jam:${host.jam}`))!.queue.length, 2);
+  for (const bad of [0, -1, 1.5, 'x', 99999999]) await jamHandle(host, { type: 'jam.enqueue', trackId: bad });
+  assert.equal((await kvGet<any>(`rm:jam:${host.jam}`))!.queue.length, 2);
+  assert.equal(sent.filter((m) => m.type === 'jam.error' && m.error === 'faixa inválida').length, 5);
+  const guesser = client(ids.carol!, 'carol');
+  for (let i = 0; i < 11; i++) await jamHandle(guesser, { type: 'jam.join', code: String(100000 + i) });
+  assert.equal(sent.at(-1).error, 'muitas tentativas, espere um minuto');
+});

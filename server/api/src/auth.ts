@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { config } from './config.ts';
 import { pool } from './db.ts';
 
@@ -29,10 +29,36 @@ export async function createUser(username: string, password: string, isAdmin = f
   return rows[0]!.id;
 }
 
-export interface JwtUser { sub: number; username: string; admin: boolean }
+/** `tv` = users.token_version when the token was issued; tokens from before the 011 migration carry none (= 0). */
+export interface JwtUser { sub: number; username: string; admin: boolean; tv?: number }
 
 declare module '@fastify/jwt' {
   interface FastifyJWT { payload: JwtUser; user: JwtUser }
+}
+
+export function signToken(app: FastifyInstance, u: { id: number; username: string; is_admin: boolean; token_version: number }): string {
+  return app.jwt.sign({ sub: u.id, username: u.username, admin: u.is_admin, tv: u.token_version }, { expiresIn: config.tokenTtl });
+}
+
+// token_version per user, cached briefly so every request doesn't pay a query; setPassword clears it at once
+// (single API instance), the TTL bounds staleness for a change made by another process (CLI).
+const versions = new Map<number, { v: number | null; at: number }>();
+async function tokenVersion(userId: number): Promise<number | null> {
+  const c = versions.get(userId);
+  if (c && Date.now() - c.at < 30_000) return c.v;
+  const { rows } = await pool.query<{ token_version: number }>('SELECT token_version FROM users WHERE id = $1', [userId]);
+  const v = rows[0]?.token_version ?? null;   // null: account deleted
+  if (versions.size > 5000) versions.clear();
+  versions.set(userId, { v, at: Date.now() });
+  return v;
+}
+
+/** Password changed or reset: every token issued before this stops working. Returns the new version. */
+export async function setPassword(userId: number, password: string): Promise<number> {
+  const { rows } = await pool.query<{ token_version: number }>(
+    'UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version', [userId, await hashPassword(password)]);
+  versions.delete(userId);
+  return rows[0]!.token_version;
 }
 
 export async function requireUser(req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -41,6 +67,8 @@ export async function requireUser(req: FastifyRequest, reply: FastifyReply): Pro
   } catch {
     return reply.code(401).send({ error: 'unauthorized' });
   }
+  const v = await tokenVersion(req.user.sub);
+  if (v === null || (req.user.tv ?? 0) !== v) return reply.code(401).send({ error: 'unauthorized' });
 }
 
 export async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<void> {

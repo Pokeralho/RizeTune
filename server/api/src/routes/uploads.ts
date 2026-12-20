@@ -39,7 +39,9 @@ export async function uploadRoutes(app: FastifyInstance) {
         const title = (c.title || (m ? m[2]! : base)).trim();
         const artist = (c.albumartist || c.artist || (m ? m[1]! : 'Desconhecido')).trim();
         const album = (c.album || 'Uploads').trim();
-        const existing = await findExisting({ isrc: c.isrc?.[0] ?? null, title, artist: (c.artist || artist).trim() });
+        // dedupe only on real tags: a tag-less "Intro.mp3" would match some other user's "Intro" by "Desconhecido"
+        const tagged = !!c.title?.trim() && !!(c.artist || c.albumartist)?.trim();
+        const existing = tagged ? await findExisting({ isrc: c.isrc?.[0] ?? null, title, artist: (c.artist || artist).trim() }) : null;
         if (existing) { results.push({ file: name, trackId: existing, existing: true }); continue; }
         const dir = join(config.libraryDir, safeName(artist), safeName(album));
         await mkdir(dir, { recursive: true });

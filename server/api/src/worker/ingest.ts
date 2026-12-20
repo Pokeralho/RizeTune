@@ -28,13 +28,17 @@ export interface Job {
 }
 export interface IngestPayload { deezerId?: number; query?: string; url?: string; trackId?: number; item?: ImportItem }
 
+/** Sites yt-dlp may be pointed at. Every URL a job downloads from passes this, wherever it came from (body, import, DB). */
+export const SOURCE_URL = /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|soundcloud\.com|bandcamp\.com)\//;
+export const allowedSource = (url: unknown): string | undefined => typeof url === 'string' && url.length <= 2000 && SOURCE_URL.test(url) ? url : undefined;
+
 /** Imported item → clean catalog metadata when possible; otherwise keep what the source gave us. */
 async function resolveItem(it: ImportItem): Promise<{ meta: CatalogTrack; sourceUrl?: string }> {
   const id = (it.isrc ? await findByIsrc(it.isrc) : null) ?? await matchCatalog(it.title, it.artist, it.durationMs);
   if (id) return { meta: await getCatalogTrack(id) }; // studio version via deterministic source match
   const meta: CatalogTrack = { deezerId: 0, title: it.title, artist: it.artist.split(/,| & /)[0]!.trim() || 'Unknown Artist', albumArtist: it.artist.split(/,| & /)[0]!.trim() || 'Unknown Artist',
     album: it.album || 'Singles', durationMs: it.durationMs ?? 0, isrc: it.isrc ?? null, trackNo: null, discNo: null, year: null, genre: null, coverUrl: null, coverThumb: null, explicit: false };
-  return { meta, sourceUrl: it.url }; // no catalog match: use the exact video the user imported (or search)
+  return { meta, sourceUrl: allowedSource(it.url) }; // no catalog match: use the exact video the user imported (or search)
 }
 
 const stagingDir = () => config.stagingDir ?? join(config.assetsDir, '..', 'staging');
@@ -160,6 +164,7 @@ export async function processJob(job: Job): Promise<number> {
     } else if (job.payload.deezerId) {
       meta = await getCatalogTrack(job.payload.deezerId);
     } else if (job.payload.url) {
+      if (!allowedSource(job.payload.url)) throw new Error('fonte não permitida');
       meta = await catalogFromUrl(job.payload.url);
     } else if (job.payload.query) {
       const hits = await searchCatalog(job.payload.query, 1);
@@ -184,6 +189,7 @@ export async function processJob(job: Job): Promise<number> {
 
     await progress(job, 'procurando fonte', 0.08);
     const direct = job.payload.url ?? itemSource;
+    if (direct && !allowedSource(direct)) throw new Error('fonte não permitida');
     const src = direct ? { url: direct, title: '' } : await findSource(meta);
 
     await progress(job, 'baixando', 0.15);

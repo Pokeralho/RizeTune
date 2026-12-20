@@ -10,8 +10,8 @@ const INGEST_ROUTES = [
   /^\/api\/youtube\/[a-z-]+(?:[/?]|$)/,                      // play a YouTube playlist
   /^\/api\/radio\/similar(?:[/?]|$)/,                        // web-based similar-songs radio
   /^\/api\/playlists\/import(?:[/?]|$)/,                     // import a Spotify / YouTube playlist
-  /^\/api\/imports\/\d+\/(?:sync|retry)(?:[/?]|$)/,          // (read-only import lists stay open)
-  /^\/api\/tracks\/\d+\/(?:materialize|override)(?:[/?]|$)/,  // save a streamed track / replace its source
+  /^\/api\/imports\/(?:\d+|:id)\/(?:sync|retry)(?:[/?]|$)/,          // (read-only import lists stay open)
+  /^\/api\/tracks\/(?:\d+|:id)\/(?:materialize|override)(?:[/?]|$)/,  // save a streamed track / replace its source
 ];
 
 export const INGEST_DISABLED = { error: 'Caçar (ingestão da web) está desativado neste servidor', code: 'INGEST_DISABLED' } as const;
@@ -20,7 +20,13 @@ export function isIngestRoute(url: string): boolean {
   return INGEST_ROUTES.some((r) => r.test(url));
 }
 
-/** Global onRequest hook: refuse ingestion routes while the feature is disabled. */
+/**
+ * Global onRequest hook: refuse ingestion routes while the feature is disabled.
+ * Checks the route Fastify matched, not just the raw URL: the router decodes the path, so "/api/%69ngest" reaches
+ * /api/ingest while the raw string matches none of the patterns above.
+ */
 export async function ingestGate(req: FastifyRequest, reply: FastifyReply) {
-  if (!config.ingestEnabled && isIngestRoute(req.url)) return reply.code(403).send(INGEST_DISABLED);
+  if (config.ingestEnabled) return;
+  const route = req.routeOptions.url;
+  if ((route && isIngestRoute(route)) || isIngestRoute(req.url)) return reply.code(403).send(INGEST_DISABLED);
 }

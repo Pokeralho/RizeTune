@@ -1,6 +1,6 @@
 // Likes, playlists (collaborative), discovery + ingestion, users.
-import type { FastifyInstance } from 'fastify';
-import { createUser, hashPassword, requireAdmin, requireUser, verifyPassword } from '../auth.ts';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { createUser, requireAdmin, requireUser, setPassword, signToken, verifyPassword } from '../auth.ts';
 import { pool, tx } from '../db.ts';
 import { publish } from '../bus.ts';
 import { getCatalogTrack, searchCatalog } from '../worker/metadata.ts';
@@ -64,7 +64,7 @@ async function tracksInOrder(ids: number[]) {
   return ids.map((i) => by.get(i)).filter(Boolean).map(trackDto);
 }
 const ytSeedCache = new Map<string, string>();
-import { enqueueMaterialize, findSource } from '../worker/ingest.ts';
+import { enqueueMaterialize, findSource, SOURCE_URL } from '../worker/ingest.ts';
 import { findExisting } from '../worker/ingest.ts';
 import { TRACK_SELECT, trackDto } from './catalog.ts';
 import multipart from '@fastify/multipart';
@@ -79,6 +79,11 @@ async function playlistAccess(id: number, userId: number, write: boolean) {
   if (p.owner_id === userId) return 'owner';
   if (write) return p.collaborative ? 'collab' : 'forbidden';
   return 'reader'; // private server among friends: everyone can view every playlist
+}
+/** Owner-only actions: 404 when the playlist doesn't exist, 403 when it isn't yours. */
+async function denyUnlessOwner(id: number, userId: number, reply: FastifyReply, error = 'forbidden') {
+  const a = await playlistAccess(id, userId, true);
+  return a === 'owner' ? null : reply.code(a === 'missing' ? 404 : 403).send({ error: a === 'missing' ? 'not found' : error });
 }
 
 export async function featureRoutes(app: FastifyInstance) {
@@ -173,7 +178,8 @@ export async function featureRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: number }; Body: { name?: string; description?: string; collaborative?: boolean; color?: string } }>('/api/playlists/:id', {
     schema: { params: idParam, body: { type: 'object', properties: { name: { type: 'string', minLength: 1, maxLength: 100 }, description: { type: 'string', maxLength: 500 }, collaborative: { type: 'boolean' }, color: { type: 'string', pattern: '^(#[0-9a-fA-F]{6})?$' } } } },
   }, async (req, reply) => {
-    if (await playlistAccess(req.params.id, req.user.sub, true) !== 'owner') return reply.code(403).send({ error: 'only the owner can edit details' });
+    const denied = await denyUnlessOwner(req.params.id, req.user.sub, reply, 'only the owner can edit details');
+    if (denied) return denied;
     await pool.query(`UPDATE playlists SET name = COALESCE($2, name), description = COALESCE($3, description),
       collaborative = COALESCE($4, collaborative), color = CASE WHEN $5::text IS NULL THEN color ELSE nullif($5, '') END, updated_at = now() WHERE id = $1`,
       [req.params.id, req.body.name ?? null, req.body.description ?? null, req.body.collaborative ?? null, req.body.color ?? null]);
@@ -182,7 +188,8 @@ export async function featureRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: number } }>('/api/playlists/:id', { schema: { params: idParam } }, async (req, reply) => {
-    if (await playlistAccess(req.params.id, req.user.sub, true) !== 'owner') return reply.code(403).send({ error: 'forbidden' });
+    const denied = await denyUnlessOwner(req.params.id, req.user.sub, reply);
+    if (denied) return denied;
     await pool.query('DELETE FROM playlists WHERE id = $1', [req.params.id]);
     return { ok: true };
   });
@@ -217,7 +224,8 @@ export async function featureRoutes(app: FastifyInstance) {
   await app.register(async (r) => {
     await r.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
     r.post<{ Params: { id: number } }>('/api/playlists/:id/cover', { schema: { params: idParam } }, async (req, reply) => {
-      if (await playlistAccess(req.params.id, req.user.sub, true) !== 'owner') return reply.code(403).send({ error: 'só quem criou pode trocar a capa' });
+      const denied = await denyUnlessOwner(req.params.id, req.user.sub, reply, 'só quem criou pode trocar a capa');
+      if (denied) return denied;
       const f = await req.file();
       if (!f) return reply.code(400).send({ error: 'envie uma imagem' });
       const hash = await storeCover(await f.toBuffer());
@@ -228,7 +236,8 @@ export async function featureRoutes(app: FastifyInstance) {
     });
   });
   app.delete<{ Params: { id: number } }>('/api/playlists/:id/cover', { schema: { params: idParam } }, async (req, reply) => {
-    if (await playlistAccess(req.params.id, req.user.sub, true) !== 'owner') return reply.code(403).send({ error: 'forbidden' });
+    const denied = await denyUnlessOwner(req.params.id, req.user.sub, reply);
+    if (denied) return denied;
     await pool.query('UPDATE playlists SET cover_hash = NULL, updated_at = now() WHERE id = $1', [req.params.id]);
     await publish({ type: 'playlist.updated', userId: null, playlistId: req.params.id });
     return { ok: true };
@@ -243,7 +252,7 @@ export async function featureRoutes(app: FastifyInstance) {
     schema: { params: idParam, body: { type: 'object', required: ['by'], properties: { by: { type: 'string', enum: Object.keys(SORTS) } } } },
   }, async (req, reply) => {
     const a = await playlistAccess(req.params.id, req.user.sub, true);
-    if (a === 'missing' || a === 'forbidden') return reply.code(403).send({ error: a });
+    if (a === 'missing' || a === 'forbidden') return reply.code(a === 'missing' ? 404 : 403).send({ error: a });
     await tx(async (c) => {
       // two steps because (playlist_id, position) is the primary key
       await c.query(`WITH o AS (SELECT pt.id, row_number() OVER (ORDER BY ${SORTS[req.body.by]}) AS rn
@@ -261,7 +270,7 @@ export async function featureRoutes(app: FastifyInstance) {
     schema: { params: idParam, body: { type: 'object', required: ['entryId', 'delta'], properties: { entryId: { type: 'integer' }, delta: { type: 'integer', enum: [-1, 1] } } } },
   }, async (req, reply) => {
     const a = await playlistAccess(req.params.id, req.user.sub, true);
-    if (a === 'missing' || a === 'forbidden') return reply.code(403).send({ error: a });
+    if (a === 'missing' || a === 'forbidden') return reply.code(a === 'missing' ? 404 : 403).send({ error: a });
     const pid = req.params.id;
     await tx(async (c) => {
       const me = (await c.query<{ position: number }>('SELECT position FROM playlist_tracks WHERE playlist_id = $1 AND id = $2', [pid, req.body.entryId])).rows[0];
@@ -282,7 +291,7 @@ export async function featureRoutes(app: FastifyInstance) {
     schema: { params: idParam, body: { type: 'object', required: ['entryId'], properties: { entryId: { type: 'integer' }, beforeEntryId: { type: ['integer', 'null'] } } } },
   }, async (req, reply) => {
     const a = await playlistAccess(req.params.id, req.user.sub, true);
-    if (a === 'missing' || a === 'forbidden') return reply.code(403).send({ error: a });
+    if (a === 'missing' || a === 'forbidden') return reply.code(a === 'missing' ? 404 : 403).send({ error: a });
     const pid = req.params.id, before = req.body.beforeEntryId;
     await pool.query(
       before == null
@@ -308,11 +317,12 @@ export async function featureRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Body: { deezerId?: number; query?: string; url?: string } }>('/api/ingest', {
-    schema: { body: { type: 'object', properties: {
+    schema: { body: { type: 'object', additionalProperties: false, properties: {
       deezerId: { type: 'integer' }, query: { type: 'string', minLength: 1, maxLength: 200 },
-      url: { type: 'string', pattern: '^https://([a-z0-9-]+\\.)*(youtube\\.com|youtu\\.be|soundcloud\\.com|bandcamp\\.com)/' } } } },
+      url: { type: 'string', maxLength: 2000, pattern: SOURCE_URL.source } } } },
   }, async (req, reply) => {
-    const b = req.body;
+    // only these fields reach the worker: an `item`/`trackId` smuggled in the body would steer what yt-dlp fetches
+    const b = { deezerId: req.body.deezerId || undefined, query: req.body.query, url: req.body.url };
     if (!b.deezerId && !b.query && !b.url) return reply.code(400).send({ error: 'deezerId, query or url required' });
     const dup = b.deezerId ? await pool.query<{ id: number; track_id: number | null; status: string }>(
       `SELECT id, track_id, status FROM ingest_jobs WHERE payload->>'deezerId' = $1 AND status IN ('queued','running','done') ORDER BY id DESC LIMIT 1`, [String(b.deezerId)]) : null;
@@ -462,7 +472,7 @@ export async function featureRoutes(app: FastifyInstance) {
 
   // Manual Match Override (Meld): replace the audio source of an existing track for everyone
   app.post<{ Params: { id: number }; Body: { url: string } }>('/api/tracks/:id/override', {
-    schema: { params: idParam, body: { type: 'object', required: ['url'], properties: { url: { type: 'string', pattern: '^https://([a-z0-9-]+\\.)*(youtube\\.com|youtu\\.be|soundcloud\\.com|bandcamp\\.com)/' } } } },
+    schema: { params: idParam, body: { type: 'object', required: ['url'], properties: { url: { type: 'string', maxLength: 2000, pattern: SOURCE_URL.source } } } },
   }, async (req, reply) => {
     const t = await pool.query('SELECT 1 FROM tracks WHERE id = $1', [req.params.id]);
     if (!t.rowCount) return reply.code(404).send({ error: 'not found' });
@@ -487,8 +497,10 @@ export async function featureRoutes(app: FastifyInstance) {
   }, async (req, reply) => {
     const { rows } = await pool.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [req.user.sub]);
     if (!rows[0] || !(await verifyPassword(req.body.current, rows[0].password_hash))) return reply.code(403).send({ error: 'senha atual incorreta' });
-    await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [req.user.sub, await hashPassword(req.body.next)]);
-    return { ok: true };
+    // signs out every other session; this one carries on with the fresh token (clients that ignore it log in again)
+    const tv = await setPassword(req.user.sub, req.body.next);
+    const token = signToken(app, { id: req.user.sub, username: req.user.username, is_admin: req.user.admin, token_version: tv });
+    return { ok: true, token };
   });
 
   app.post<{ Body: { username: string; password: string; isAdmin?: boolean } }>('/api/admin/users', {

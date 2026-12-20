@@ -153,6 +153,8 @@ export async function scanLibrary(log: (m: string) => void = console.log): Promi
   });
   artistIds.clear(); albumIds.clear(); resetFolderArtCache();
   try {
+    // rows uploaded/ingested while the walk runs are not in the snapshot and must not be flagged missing at the end
+    const t0 = (await pool.query<{ t0: string }>('SELECT now()::text AS t0')).rows[0]!.t0;
     const known = new Map<string, { id: number; size: number; mtime: number }>();
     for (const r of (await pool.query<{ id: number; path: string; size_bytes: number; mtime_ms: number }>(
       'SELECT id, path, size_bytes, mtime_ms FROM tracks WHERE NOT remote')).rows) {
@@ -176,9 +178,13 @@ export async function scanLibrary(log: (m: string) => void = console.log): Promi
       }
       if (scanState.seen % 500 === 0) log(`scan: ${scanState.seen} files…`);
     }
+    // restore anything seen; flag missing only rows from the snapshot that nobody touched since (an ingest override
+    // may have moved a row to a path the walk had already passed)
     const res = await pool.query(
       `UPDATE tracks SET missing = NOT (path = ANY($1::text[])), updated_at = now()
-       WHERE NOT remote AND missing IS DISTINCT FROM NOT (path = ANY($1::text[]))`, [seenPaths]);
+       WHERE NOT remote AND missing IS DISTINCT FROM NOT (path = ANY($1::text[]))
+         AND (path = ANY($1::text[]) OR (id = ANY($2::int[]) AND updated_at < $3::timestamptz))`,
+      [seenPaths, [...known.values()].map((k) => k.id), t0]);
     const { rows } = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM tracks WHERE missing');
     scanState.missing = rows[0]!.n;
     log(`scan done: seen=${scanState.seen} added=${scanState.added} updated=${scanState.updated} ` +

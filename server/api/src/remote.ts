@@ -24,7 +24,11 @@ export async function createRemoteTrack(meta: CatalogTrack, sourceUrl: string | 
     `INSERT INTO albums(artist_id, title, year, cover_hash) VALUES ($1, $2, $3, $4)
      ON CONFLICT (artist_id, title) DO UPDATE SET year = COALESCE(EXCLUDED.year, albums.year), cover_hash = COALESCE(albums.cover_hash, EXCLUDED.cover_hash)
      RETURNING id`, [albumArtist, meta.album || 'Singles', meta.year, coverHash]);
-  const key = meta.deezerId ? `dz${meta.deezerId}` : createHash('sha1').update(`${meta.title}|${meta.artist}`.toLowerCase()).digest('hex').slice(0, 16);
+  // without a catalog id, the source video tells entries apart: two uploads both cleaned to "Intro" by one channel are
+  // different songs, and keying on title|artist alone would merge them into the first one's row
+  const key = meta.deezerId ? `dz${meta.deezerId}`
+    : sourceUrl ? `v${videoKey(sourceUrl)}`
+    : createHash('sha1').update(`${meta.title}|${meta.artist}`.toLowerCase()).digest('hex').slice(0, 16);
   const { rows } = await pool.query<{ id: number }>(
     `INSERT INTO tracks (album_id, artist_id, title, track_no, disc_no, duration_ms, isrc, path, size_bytes, mtime_ms, container, codec, lossless,
        search_text, genre, source_url, added_by, remote, analyzed_at)

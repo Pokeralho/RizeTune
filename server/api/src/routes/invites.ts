@@ -2,7 +2,7 @@
 // and a direct conversation between the two is opened right away.
 import { randomInt } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { createUser, hashPassword, requireUser } from '../auth.ts';
+import { createUser, requireUser, setPassword } from '../auth.ts';
 import { pool } from '../db.ts';
 import { directWith } from './chat.ts';
 
@@ -56,16 +56,19 @@ export async function inviteRoutes(app: FastifyInstance) {
       return reply.code(201).send({ id, username, displayName: display, password, conversationId });
     });
 
-    // a new password for someone I invited (lost the message, typo…) — only before or after, inviter or admin
+    // a new password for someone I invited who hasn't logged in yet (lost the message, typo…); afterwards only an admin
+    // can, or the inviter would hold a permanent key to the friend's account
     r.post<{ Params: { id: number } }>('/api/invites/:id/reset', {
       schema: { params: { type: 'object', properties: { id: { type: 'integer' } } } },
     }, async (req, reply) => {
-      const u = (await pool.query<{ username: string; display: string; invited_by: number | null; is_admin: boolean }>(
-        'SELECT username, COALESCE(display_name, username) AS display, invited_by, is_admin FROM users WHERE id = $1', [req.params.id])).rows[0];
+      const u = (await pool.query<{ username: string; display: string; invited_by: number | null; is_admin: boolean; joined: boolean }>(
+        `SELECT username, COALESCE(display_name, username) AS display, invited_by, is_admin, last_login_at IS NOT NULL AS joined
+         FROM users WHERE id = $1`, [req.params.id])).rows[0];
       if (!u) return reply.code(404).send({ error: 'usuário não encontrado' });
       if (u.is_admin || (u.invited_by !== req.user.sub && !req.user.admin)) return reply.code(403).send({ error: 'só quem convidou pode gerar outra senha' });
+      if (u.joined && !req.user.admin) return reply.code(403).send({ error: 'essa pessoa já entrou; ela troca a senha no perfil' });
       const password = friendlyPassword();
-      await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [req.params.id, await hashPassword(password)]);
+      await setPassword(req.params.id, password);
       return { id: req.params.id, username: u.username, displayName: u.display, password };
     });
   });
