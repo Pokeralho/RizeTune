@@ -35,7 +35,7 @@ wavicle = { version = "0.2", default-features = false, features = ["decode", "en
 oxideav-ape = { version = "0.0.5", default-features = false }
 
 [target.'cfg(windows)'.dependencies.zip]
-version = "2"
+version = "9.8"
 default-features = false
 features = ["deflate"]
 
