@@ -75,6 +75,9 @@ fun Root() {
     BackHandler(enabled = nav.nowPlaying || nav.stack.size > 1) { nav.back() }
     val imeVisible = WindowInsets.isImeVisible
     UpdateDialog()
+    // once, before the first look at the library: which folders hold music (WhatsApp audio, recordings… start unticked)
+    var pickFolders by remember { mutableStateOf(app.api.folderRules == null) }
+    if (pickFolders) FolderPicker(first = true) { pickFolders = false }
 
     CompositionLocalProvider(LocalNav provides nav) {
       LGestureLayer {

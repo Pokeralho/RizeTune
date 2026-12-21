@@ -90,7 +90,7 @@ fun JSONObject.toPlaylist(): Playlist {
     val tracks = optJSONArray("tracks")?.map { it.toTrack() } ?: emptyList()
     return Playlist(getInt("id"), getString("name"), optStr("description"), optBoolean("collaborative"), owner?.optString("username") ?: "",
         optBoolean("mine"), optBoolean("canEdit", optBoolean("mine")), if (has("trackCount")) optInt("trackCount") else tracks.size,
-        covers.ifEmpty { tracks.mapNotNull { it.album.coverHash }.distinct() }, tracks, customCover = optBoolean("customCover"), color = plColor(opt("color")))
+        covers.ifEmpty { mosaicCovers(tracks) }, tracks, customCover = optBoolean("customCover"), color = plColor(opt("color")))
 }
 fun JSONObject.toDiscover() = Discover(getLong("deezerId"), getString("title"), getString("artist"), getString("album"), optLong("durationMs"),
     optStr("coverThumb"), optBoolean("explicit"), optIntOrNull("inLibrary"))

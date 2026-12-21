@@ -78,6 +78,14 @@ class Api(private val session: Session, private val ctx: Context) {
         get() = store.prefs.getBoolean("hideWhatsApp", true)
         set(v) { store.prefs.edit().putBoolean("hideWhatsApp", v).apply(); invalidate() }
 
+    /** The folders the user picked (null until they do: then [suggestedFolders] stands in). */
+    var folderRules: FolderRules?
+        get() = FolderRules.parse(store.prefs.getString("folders", null))
+        set(v) { store.prefs.edit().apply { if (v == null) remove("folders") else putString("folders", v.toJson()) }.apply(); invalidate() }
+    /** Songs per folder found by the last scan, before the folder choice: what the folder picker lists. */
+    @Volatile private var folderCounts: Map<String, Int> = emptyMap()
+    suspend fun folders(): Pair<Map<String, Int>, FolderRules> { all(); val c = folderCounts; return c to (folderRules ?: suggestedFolders(c.keys)) }
+
     // ---------------------------------------------------------------- catalog (MediaStore)
     private val mutex = Mutex()
     @Volatile private var cache: List<Track>? = null
@@ -102,19 +110,23 @@ class Api(private val session: Session, private val ctx: Context) {
         var where = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
         // WhatsApp (and WhatsApp Business) keep voice notes / received audio under …/WhatsApp/Media/… — not music
         if (hideWhatsApp) where += " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/WhatsApp%' AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%com.whatsapp%'"
+        val dirCounts = HashMap<String, Int>()
         val scanned = ctx.contentResolver.query(col, cols.toTypedArray(), where, arrayOf(minMs.toString()), null)?.use { c ->
             fun idx(n: String) = c.getColumnIndex(n)
             val iGenre = idx("genre"); val iBitrate = idx("bitrate"); val iAlbumArtist = idx("album_artist")
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val name = c.getString(10) ?: ""
+                if (hideWhatsApp && whatsAppName(name)) continue
+                val path = c.getString(14) ?: ""
+                dirCounts.merge(dirOf(path), 1, Int::plus)
                 val mime = c.getString(8) ?: ""
                 val artist = c.getString(2)?.takeUnless { it.isBlank() || it == "<unknown>" } ?: "Artista desconhecido"
                 val albumArtist = if (iAlbumArtist >= 0) c.getString(iAlbumArtist)?.takeUnless { it.isBlank() } else null
                 val albumId = c.getLong(5)
                 val ext = name.substringAfterLast('.', "").uppercase()
                 val lossless = ext in setOf("FLAC", "WAV", "ALAC", "AIFF", "AIF", "APE", "WV") || "flac" in mime || "wav" in mime
-                val raw = JSONObject().put("addedAt", c.getLong(12)).put("albumArtist", albumArtist ?: artist).put("year", c.getInt(11)).put("path", c.getString(14) ?: "")
+                val raw = JSONObject().put("addedAt", c.getLong(12)).put("albumArtist", albumArtist ?: artist).put("year", c.getInt(11)).put("path", path)
                 out += Track(
                     id = id.toInt(), title = c.getString(1)?.takeUnless { it.isBlank() } ?: name.substringBeforeLast('.'),
                     trackNo = c.getInt(7).takeIf { it > 0 }?.rem(1000), durationMs = c.getLong(6),
@@ -129,7 +141,10 @@ class Api(private val session: Session, private val ctx: Context) {
         }
         // downloads whose files are gone (deleted elsewhere) leave the index; checked without the filters above
         if (scanned != null) runCatching { pruneDownloads(overrides.keys - out.map { it.id }.toSet()) }
-        out.sortedWith(compareBy<Track>({ norm(it.artist.name) }, { norm(it.album.title) }, { it.trackNo ?: 999 }, { norm(it.title) }))
+        folderCounts = dirCounts
+        // only the folders the user picked; songs downloaded by the app always show
+        val rules = folderRules ?: suggestedFolders(dirCounts.keys)
+        groupAlbums(out.filter { it.raw.optBoolean("downloaded") || folderIncluded(dirOf(it.raw.optString("path")), rules) }).sortedWith(compareBy<Track>({ norm(it.artist.name) }, { norm(it.album.title) }, { it.trackNo ?: 999 }, { norm(it.title) }))
     }
 
     private fun pruneDownloads(candidates: Set<Int>) {
@@ -163,7 +178,7 @@ class Api(private val session: Session, private val ctx: Context) {
 
     suspend fun tracks(limit: Int = 100_000) = all().take(limit)
     suspend fun track(id: Int) = all().first { it.id == id }
-    suspend fun albums() = toAlbums(all()).sortedWith(compareBy({ norm(it.artist.name) }, { it.year ?: 0 }, { norm(it.title) }))
+    suspend fun albums() = toAlbums(all()).sortedWith(compareBy({ it.title == "Sem álbum" }, { norm(it.artist.name) }, { it.year ?: 0 }, { norm(it.title) }))
     suspend fun recentlyAdded() = toAlbums(all()).sortedByDescending { a -> a.tracks.maxOf { it.raw.optLong("addedAt") } }
     suspend fun album(id: Int) = toAlbums(all().filter { it.album.id == id }).first()
     suspend fun artists() = all().groupBy { it.artist.id }.map { (id, ts) -> Artist(id, ts.first().artist.name, ts.map { it.album.id }.distinct().size) }.sortedBy { norm(it.name) }
@@ -325,7 +340,7 @@ class Api(private val session: Session, private val ctx: Context) {
             cover.startsWith("/") -> cover.takeIf { own && File(it).exists() }?.let { "file://$it" }
             else -> cover
         }
-        return Playlist(id, name, description, false, "você", true, true, ts.size, ts.mapNotNull { it.album.coverHash }.distinct().take(4), if (withTracks) ts else emptyList(),
+        return Playlist(id, name, description, false, "você", true, true, ts.size, mosaicCovers(ts), if (withTracks) ts else emptyList(),
             shown, customCover = own && shown != null, color = color)
     }
 
@@ -524,7 +539,14 @@ class Api(private val session: Session, private val ctx: Context) {
 
     // ---------------------------------------------------------------- media URIs
     fun streamUrl(id: Int, profile: String? = null) = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toLong()).toString()
-    fun coverUrl(hash: String?, size: Int = 512) = hash?.let { if (it.startsWith("/")) "file://$it" else "content://media/external/audio/albumart/$it" }
+    fun coverUrl(hash: String?, size: Int = 512): String? = hash?.let {
+        when {
+            it.startsWith("t:") -> coverIds(it)?.let { ids -> "rtart://art/" + ids.joinToString(".") } // the songs' own pictures ([TrackArtFetcher])
+            it.startsWith("/") -> "file://$it"
+            "://" in it -> it
+            else -> "content://media/external/audio/albumart/$it" // saved by an older version
+        }
+    }
 
     // ---------------------------------------------------------------- server-only features (not part of the local edition)
     suspend fun login(server: String, username: String, password: String): User = session.user!!

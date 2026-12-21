@@ -50,6 +50,7 @@ class App : Application() {
         com.rizetune.app.ui.ProfileStore.load()
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx).components {
+                add(com.rizetune.app.data.TrackArtFetcher.Factory(this@App))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }.build()
         }

@@ -247,7 +247,7 @@ private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -
 @Composable
 private fun MixCard(m: Mix, onPlay: () -> Unit) {
     val haptic = rememberHaptic()
-    val covers = remember(m) { m.tracks.mapNotNull { it.album.coverHash }.distinct().take(4) }
+    val covers = remember(m) { com.rizetune.app.data.mosaicCovers(m.tracks) }
     Column(Modifier.width(152.dp).clip(androidx.compose.ui.graphics.RectangleShape).clickable { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight()) } }

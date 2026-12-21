@@ -158,6 +158,8 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     var lyricsOn by remember { mutableStateOf(app.api.onlineLyrics) }
     var hideWa by remember { mutableStateOf(app.api.hideWhatsApp) }
+    var pickFolders by remember { mutableStateOf(false) }
+    if (pickFolders) FolderPicker(first = false) { pickFolders = false }
     var confirmWipe by remember { mutableStateOf(false) }
     /** A backup most of whose songs were not found here: kept until the user decides. */
     var mismatch by remember { mutableStateOf<Pair<String, com.rizetune.app.data.RestoreMismatch>?>(null) }
@@ -188,11 +190,18 @@ fun SettingsScreen() {
             Card {
                 Kicker("Acervo do celular")
                 stats?.getOrNull()?.let { (n, al, h) -> Text(listOf(plural(n, "faixa", "faixas"), plural(al, "álbum", "álbuns"), plural(h.toInt(), "hora", "horas")).joinToString(" · ").uppercase(), style = Type.tech.copy(color = Rize.Ok)) }
-                Text("As músicas vêm da memória do aparelho (MediaStore). Arquivos novos aparecem sozinhos; se algo não apareceu, reescaneie.", style = Type.sub)
+                Text("As músicas vêm das pastas que você escolheu. Arquivos novos aparecem sozinhos; se algo não apareceu, reescaneie.", style = Type.sub)
+                Row(Modifier.fillMaxWidth().clickable { pickFolders = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Pastas da biblioteca", style = Type.title)
+                        Text("Escolha quais pastas do celular entram no acervo.", style = Type.sub)
+                    }
+                    Text("ESCOLHER", style = Type.tech.copy(color = Rize.Accent))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Ocultar áudios do WhatsApp", style = Type.title)
-                        Text("Mensagens de voz e áudios recebidos não aparecem no acervo.", style = Type.sub)
+                        Text("Mensagens de voz e áudios recebidos não aparecem, mesmo fora da pasta do WhatsApp.", style = Type.sub)
                     }
                     InkSwitch(hideWa, { hideWa = it; app.api.hideWhatsApp = it; app.rescan() })
                 }
