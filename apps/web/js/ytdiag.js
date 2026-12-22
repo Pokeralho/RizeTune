@@ -76,6 +76,8 @@ function paint(card, d) {
   login.hidden = false;
   login.innerHTML = d.loggedIn
     ? `<p class="small">As músicas da internet tocam com a sua conta do YouTube. Sua senha nunca passa pelo RizeTune.</p>
+       <label class="check"><input type="checkbox" data-ytdiag-taste${localStorage.getItem('rt_yt_taste') === '0' ? '' : ' checked'}> Usar o que ouço e curto no YouTube nas sugestões do Início</label>
+       <p class="dim small">A lista fica só neste PC. Os nomes dos artistas são consultados no catálogo do Deezer para achar parecidos.</p>
        <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-logout>Sair da conta do YouTube</button></div>`
     : `<p class="small"><b>Necessário para ouvir músicas da internet.</b> Sem uma conta do Google, o YouTube costuma recusar as músicas. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.</p>
        <p class="dim small">Se preferir, use uma conta secundária: o YouTube pode pedir confirmações na conta se ela for muito usada.</p>
@@ -99,8 +101,14 @@ export function bindYtDiag() {
       try { await call('yt_login_open'); toast('Entre na janela do Google que abriu'); } catch (err) { toast(String(err), 'error'); }
     } else if (e.target.closest('[data-ytdiag-logout]')) {
       if (!confirm('Sair da conta do YouTube no RizeTune? Os bloqueios do YouTube podem voltar.')) return;
-      try { await call('yt_logout'); toast('Você saiu da conta do YouTube'); refresh(); } catch (err) { toast(String(err), 'error'); }
+      try { await call('yt_logout'); (await import('/local/online.js')).forgetYtTaste(); toast('Você saiu da conta do YouTube'); refresh(); } catch (err) { toast(String(err), 'error'); }
     }
+  });
+  card.addEventListener('change', async (e) => {
+    if (!e.target.matches('[data-ytdiag-taste]')) return;
+    localStorage.setItem('rt_yt_taste', e.target.checked ? '1' : '0');
+    if (!e.target.checked) (await import('/local/online.js')).forgetYtTaste();
+    toast(e.target.checked ? 'Sugestões também a partir do seu YouTube' : 'Seu YouTube não entra mais nas sugestões');
   });
   window.__TAURI__.event?.listen('yt-login', (ev) => {
     if (!card.isConnected) return;

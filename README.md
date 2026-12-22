@@ -26,6 +26,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 - **Anteiku.** The social hub: Jam, Connect and Recap, plus profiles, friends, invites and chat.
 - **Rize Recap.** Your listening recap (week, month, year or all time) as cards you can export as PNG.
 - **Blends, Smart Radio and Smart Shuffle.** A playlist that mixes two people's taste, endless radio from a seed song, and a taste-weighted shuffle, all computed from your own library.
+- **Discovery (Desktop Local).** Endless songs you don't have yet, from artists close to what you play in the app and on your YouTube account, or from a style you pick. The list read from YouTube stays on the PC and can be turned off in Settings.
 - **Synced lyrics** (LRC and word-by-word Enhanced LRC, tap a line to jump) from [LRCLIB](https://lrclib.net), with romaji for Japanese lyrics.
 - **Waveseek.** A seek bar drawn from the track's real waveform.
 - **Visualizers.** MilkDrop (butterchurn) and **Kagune** on web and desktop; Kagune, spectrum, vinyl and warp on Android.

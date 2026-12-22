@@ -1,8 +1,8 @@
 // Início (home) shelves and the Smart Shuffle strategy for the player. The ranking lives in recs.js / smartshuffle.js
 // (pure, tested); this file fetches the signals, renders the shelves and wires clicks, keys and the online extras.
 import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, esc, menu, on, toast } from './core.js';
-import { P, addToQueue, playContext, setOrderStrategy, setShuffle } from './player.js';
-import { buildHome, buildTaste, shuffleWeight, suggestionsFor } from './recs.js';
+import { P, addToQueue, playContext, playEndless, setOrderStrategy, setShuffle } from './player.js';
+import { buildHome, buildTaste, shuffleWeight, suggestionsFor, topArtists } from './recs.js';
 import { smartOrder, withSuggestions } from './smartshuffle.js';
 import { gradeBadge, gradeInfo, gradeOf } from './grades.js';
 import { createPlaylistModal, trackMenu } from './views.js';
@@ -82,13 +82,18 @@ let lastHome = null;
 const shelves = new Map(); // key → { kind, items, source }
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" class="fill"/></svg>';
 
+// PC app: Início also has discovery (songs from the internet the user doesn't have yet)
+const NET = LOCAL && !!window.__TAURI__?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
+
 export async function homeData() {
   const s = await signals(true);
+  const net = NET ? await api('/api/local/net-history').catch(() => null) : null;
   const [albums, recent] = await Promise.all([
     api('/api/albums?limit=18').catch(() => []),
     s.hasHistory ? [] : api('/api/me/recent?limit=12').catch(() => []),
   ]);
-  const home = buildHome({ tracks: s.tracks, events: s.events, likes: S.likes, grades: S.grades });
+  // songs played from the internet count as listening too (they only join the taste, not the library)
+  const home = buildHome({ tracks: net ? [...s.tracks, ...net.tracks] : s.tracks, events: net ? [...s.events, ...net.events] : s.events, likes: S.likes, grades: S.grades });
   if (!s.hasHistory && recent.length) home.shelves.unshift({ key: 'continue', title: 'Continue de onde parou', kind: 'tracks', items: recent });
   return (lastHome = { tracks: s.tracks, albums, home });
 }
@@ -155,10 +160,10 @@ export function homeShelves(d, { playlistCard, albumCard, playlists = [] }) {
   const libRows = `
     ${pls.length ? shelfHtml('playlists', 'Suas playlists', '', pls.map((p) => `<div class="shelf-item" role="listitem">${playlistCard(p)}</div>`).join(''), false, '<a href="#/library/playlists" class="rt-tech shelf-all">Ver tudo</a>') : ''}
     ${albums.length ? shelfHtml('albums', 'Adicionados recentemente', '', albums.map((a) => `<div class="shelf-item" role="listitem">${albumCard(a)}</div>`).join(''), false, '<a href="#/library/albums" class="rt-tech shelf-all">Ver tudo</a>') : ''}`;
-  if (!d.tracks.length) {
+  if (!d.tracks.length && !NET) {
     return `<div class="empty-state rt-tone"><p>Biblioteca vazia. Use <a href="#/search">Buscar</a> para trazer músicas para a rádio.</p></div>`;
   }
-  const start = home.firstRun ? `<section class="panel-card home-start">
+  const start = home.firstRun && d.tracks.length ? `<section class="panel-card home-start">
       <h3>Esta página aprende com você</h3>
       <p class="dim">Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.</p>
       <div class="actions"><button class="btn-primary" data-play-all="all" data-mode="smart">Começar com Smart Shuffle</button><a class="btn-ghost rt-tech" href="#/search">Buscar uma música</a></div>
@@ -168,7 +173,82 @@ export function homeShelves(d, { playlistCard, albumCard, playlists = [] }) {
   const simAt = home.shelves.findIndex((s) => s.key === 'similar');
   if (simAt < 0 && home.similarSeed) parts.splice(Math.min(parts.length, 3), 0, '<div data-online-slot="similar"></div>');
   parts.push('<div data-online-slot="releases"></div>');
-  return `${start}${parts.join('')}${libRows}`;
+  return `${NET ? discoverPanel() : ''}${start}${NET ? '<div data-online-slot="yt"></div>' : ''}${parts.join('')}${libRows}`;
+}
+
+// ---------------------------------------------------------------- discovery: play songs you don't have
+let disc = null; // { items, ctx: { seeds, genre, known, avoid } }
+const skeleton = (n) => Array.from({ length: n }, () => '<div class="shelf-item dsc-wait" aria-hidden="true"><span class="card"><span class="cover cover-md"></span><span class="cap"><span class="t1">&nbsp;</span><span class="t2">&nbsp;</span></span></span></div>').join('');
+function discoverPanel() {
+  return `<section class="shelf dsc" data-shelf="discover" aria-labelledby="sh-discover">
+    <div class="dsc-head">
+      <div class="shelf-title"><h2 id="sh-discover">Conheça músicas novas</h2><p class="shelf-sub" data-dsc-why aria-live="polite">Procurando o que você ainda não ouviu</p></div>
+      <div class="actions"><button type="button" class="btn-primary" data-dsc-play disabled>Tocar novidades</button><button type="button" class="btn-ghost rt-tech" data-dsc-more disabled>Trocar sugestões</button></div>
+    </div>
+    <div class="shelf-row" role="list" data-dsc-row>${skeleton(6)}</div>
+    <div class="dsc-by"><p class="shelf-sub" id="dsc-by">Ou escolha um estilo para tocar</p>
+      <div class="chips dsc-genres" role="group" aria-labelledby="dsc-by" data-dsc-genres></div></div>
+  </section>`;
+}
+const listNames = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+async function discoverContext(home, net) {
+  const [known, yt] = await Promise.all([api('/api/local/known').catch(() => ({ keys: [] })), net.ytTaste()]);
+  const T = home.taste;
+  const { seedArtists } = await import('/local/taste.js');
+  return {
+    yt, known: new Set(known.keys), seeds: seedArtists(topArtists(T, 12).map((a) => a.name), yt?.artists ?? []),
+    avoid: new Set([...T.artists.values()].filter((a) => a.plays >= 2 && a.skips / a.plays > 0.6).map((a) => net.artistKey(a.name))), // skipped every time: not again
+  };
+}
+async function fillDiscover(root, net, ctx) {
+  const box = $('[data-shelf="discover"]', root), row = box && $('[data-dsc-row]', box);
+  if (!box) return;
+  const [play, more, why] = ['[data-dsc-play]', '[data-dsc-more]', '[data-dsc-why]'].map((q) => $(q, box));
+  more.disabled = true;
+  try {
+    const items = await net.discover({ ...ctx, n: 12 });
+    if (!box.isConnected) return;
+    if (!items.length) throw new Error('nada novo por aqui agora');
+    disc = { items, ctx };
+    shelves.set('discover', { kind: 'tracks', items, source: 'NOVIDADES' });
+    row.innerHTML = items.map((t, i) => trackCard('discover', t, i)).join('');
+    row.scrollLeft = 0;
+    const via = [...new Set(items.map((t) => t.via).filter(Boolean))].slice(0, 3);
+    why.textContent = via.length ? `Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : 'O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara';
+    play.disabled = more.disabled = false;
+    bindDiscoverRow(box);
+    net.warm(net.wantOf(items[0].id));
+  } catch (e) {
+    if (!box.isConnected) return;
+    if (!disc || !row.querySelector('[data-dcard]')) row.innerHTML = '';
+    console.warn('novidades', e);
+    why.textContent = 'Não consegui buscar novidades agora. Confira a internet e tente de novo'; // the last ones stay on screen
+    more.disabled = false; more.textContent = 'Tentar de novo';
+    return;
+  }
+  more.textContent = 'Trocar sugestões';
+}
+const bindDiscoverRow = (box) => { const r = $('.shelf-row', box); if (r) r.tabIndex = -1; };
+/** From song i on, then more of the same kind for as long as the user listens. */
+function playDiscover(i = 0, d = disc) {
+  if (!d) return;
+  const heardNow = new Set();
+  return playEndless(d.items.slice(i), d.genre ? `NOVIDADES • ${d.genre}`.toUpperCase() : 'NOVIDADES', async (sofar) => {
+    const net = await onlineMod();
+    sofar.forEach((t) => heardNow.add(net.songKey(t.artist.name, t.title)));
+    return net.discover({ ...d.ctx, known: new Set([...d.ctx.known, ...heardNow]), n: 8 });
+  });
+}
+async function playGenre(btn) {
+  if (btn.getAttribute('aria-busy') === 'true' || !disc?.ctx) return;
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    const net = await onlineMod(), ctx = { ...disc.ctx, seeds: [], style: btn.dataset.dscGenre,
+      avoid: new Set([...disc.ctx.avoid, ...disc.ctx.seeds.map((s) => net.artistKey(s.name))]) }; // a style's big names are often the user's own
+    const items = await net.discover({ ...ctx, n: 12 });
+    if (!items.length) throw new Error('nada novo nesse estilo agora');
+    await playDiscover(0, { items, ctx, genre: btn.dataset.dscGenre });
+  } catch (e) { console.warn('novidades', e); toast(`Não consegui buscar ${btn.dataset.dscGenre} agora. Confira a internet e tente de novo`, 'error'); } finally { btn.removeAttribute('aria-busy'); }
 }
 
 // ---------------------------------------------------------------- interactions
@@ -182,6 +262,7 @@ async function playShelf(key, i = -1) {
     catch (e) { toast(e.message, 'error'); }
     return;
   }
+  if (key === 'discover') return playDiscover(Math.max(0, i));
   return playContext(s.items, i, s.source);
 }
 function moreMenu(btn) {
@@ -200,6 +281,10 @@ document.addEventListener('click', (e) => {
   if (!(t instanceof Element) || !t.closest('#view')) return;
   const card = t.closest('[data-dcard]');
   if (card) return void playShelf(card.dataset.dcard, +card.dataset.i);
+  if (t.closest('[data-dsc-play]')) return void playDiscover(0);
+  const genre = t.closest('[data-dsc-genre]');
+  if (genre) return void playGenre(genre);
+  if (t.closest('[data-dsc-more]')) return void onlineMod().then((net) => (disc?.ctx ? fillDiscover($('#view'), net, disc.ctx) : mountOnline($('#view'), lastHome.home)));
   const play = t.closest('[data-dplay]');
   if (play) return void playShelf(play.dataset.dplay, -1);
   const more = t.closest('[data-dmore]');
@@ -248,10 +333,23 @@ const memo = new Map(); // per session: the catalog is asked once
 const once = (k, fn) => { if (!memo.has(k)) memo.set(k, fn().catch(() => { memo.delete(k); return []; })); return memo.get(k); };
 
 async function mountOnline(root, home) {
-  if (!LOCAL || !window.__TAURI__?.core || !navigator.onLine) return;
+  if (!NET) return;
   const net = await onlineMod().catch(() => null);
   if (!net?.ONLINE) return;
   const alive = () => root.isConnected;
+  const genres = $('[data-dsc-genres]', root);
+  if (genres) genres.innerHTML = Object.keys(net.STYLES).map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(name)}</button>`).join('');
+  const ctx = await discoverContext(home, net);
+  if (!alive()) return;
+  disc = { items: [], ctx };
+  await fillDiscover(root, net, ctx);
+  const slotYt = $('[data-online-slot="yt"]', root);
+  if (slotYt && ctx.yt?.songs.length >= 4) {
+    const items = ctx.yt.songs.slice(0, 24).map((w) => net.dto(w));
+    shelves.set('yt', { kind: 'tracks', items, source: 'DO SEU YOUTUBE' });
+    slotYt.outerHTML = shelfHtml('yt', 'Do seu YouTube', 'As músicas que você mais ouve e curte por lá', items.map((t, i) => trackCard('yt', t, i)).join(''), true);
+    bindRow($('[data-shelf="yt"]', root));
+  }
   const seed = home.similarSeed;
   if (seed) {
     const items = await once(`rel:${seed.name}`, () => net.relatedTop(seed.name));
@@ -272,7 +370,7 @@ async function mountOnline(root, home) {
       }
     }
   }
-  const favs = home.favourites.slice(0, 5);
+  const favs = (home.favourites.length ? home.favourites : ctx.seeds.map((s) => s.name)).slice(0, 5);
   if (!favs.length || !alive()) return;
   const rel = await once(`new:${favs.join('|')}`, () => net.newReleases(favs));
   const slot = $('[data-online-slot="releases"]', root);
@@ -285,5 +383,5 @@ async function mountOnline(root, home) {
 /** After Início is on screen: scroll buttons, then the online shelves in the background. */
 export function mountHome(root, d = lastHome) {
   $$('.shelf', root).forEach(bindRow);
-  if (d?.home && d.tracks.length) mountOnline(root, d.home).catch((e) => console.warn('início online', e));
+  if (d?.home) mountOnline(root, d.home).catch((e) => console.warn('início online', e));
 }

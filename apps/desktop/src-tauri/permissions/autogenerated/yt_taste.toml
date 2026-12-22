@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yt-taste"
+description = "Enables the yt_taste command without any pre-configured scope."
+commands.allow = ["yt_taste"]
+
+[[permission]]
+identifier = "deny-yt-taste"
+description = "Denies the yt_taste command without any pre-configured scope."
+commands.deny = ["yt_taste"]

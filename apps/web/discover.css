@@ -86,3 +86,18 @@
 .panel-h #queueMeta + .sugg-toggle { margin-left: 8px; }
 .panel-h #queueMeta { white-space: nowrap; }
 .row.compact:has(> [data-qkeep]) { grid-template-columns: 22px 40px minmax(0, 1fr) auto auto; gap: 6px; }
+
+/* ============================================================ discovery (PC app): songs you don't have yet */
+.dsc { margin-top: 24px; }
+.dsc-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.dsc-head h2 { font-size: clamp(24px, 3vw, 34px); line-height: 1; }
+.dsc-head .actions { margin: 0; }
+.dsc-head + .shelf-row { margin-top: 12px; }
+.dsc-genres { margin: 8px 0 0; }
+.dsc-genres .chip[aria-busy="true"] { opacity: 0.55; pointer-events: none; }
+.dsc-wait .cover { background: var(--sheet-2); }
+.dsc-wait .cap > * { background: var(--sheet-2); color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .dsc-wait { animation: dsc-wait 1.1s ease-in-out infinite alternate; }
+}
+@keyframes dsc-wait { to { opacity: 0.45; } }

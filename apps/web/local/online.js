@@ -3,6 +3,7 @@
 //  • ▶ listen now (streamed through the app's local proxy)  • ⇩ download into Music/RizeTune (shows up in the library as "Baixadas")
 import { keyedId, kv, lib, norm, onlineId, plainWant } from './library.js';
 import { rank, friendly } from './match.js';
+import { artistKey, artistsFrom, freshFrom, mix, pickWeighted, songKey, songsFrom } from './taste.js';
 
 const T = window.__TAURI__;
 export const ONLINE = !!T?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
@@ -137,7 +138,7 @@ function warmNext() {
   }
 }
 /** The user just signed in: what failed because of YouTube's block is worth trying again. */
-export const unblock = () => { botUntil = 0; failed.clear(); };
+export const unblock = () => { botUntil = 0; tasteFail = 0; failed.clear(); };
 /** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
 export function warm(w, hot = false) {
   if (!ONLINE || !w || rt.get(w.key)?.s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
@@ -288,6 +289,84 @@ export async function relatedTop(name, { artists = 5, per = 2 } = {}) {
   for (const a of rel) out.push(...((await dzApi(`artist/${a.id}/top?limit=${per}`))?.data ?? []).slice(0, per).map((t) => dto(dzTrack(t))));
   return out;
 }
+// ---------------------------------------------------------------- discovery: songs the user doesn't have, from their own taste
+export const useYtTaste = () => localStorage.getItem('rt_yt_taste') !== '0';
+/** Forget what was read from the account (signed out, or switched off). */
+export const forgetYtTaste = () => kv.set('ytTaste', null);
+const TASTE_TTL = 12 * 3600e3;
+let tasteRun = null, tasteFail = 0;
+/**
+ * The user's music on YouTube: { at, artists: [{ name, w }], songs: want[] }, read from the signed-in account at most
+ * twice a day and kept on this PC only. null = not signed in, switched off, or nothing read yet.
+ */
+export async function ytTaste() {
+  if (!ONLINE || !useYtTaste()) return null;
+  const kept = await kv.get('ytTaste', null);
+  if (kept && Date.now() - kept.at < TASTE_TTL) return kept;
+  if (Date.now() < botUntil || Date.now() - tasteFail < 30 * 60e3) return kept;
+  tasteRun ??= (async () => {
+    try {
+      if (!(await inv('yt_login_status')).loggedIn) return null;
+      const r = await inv('yt_taste');
+      const songs = songsFrom(r.history ?? [], r.liked ?? []);
+      const t = { at: Date.now(), artists: artistsFrom(songs).slice(0, 60), songs: songs.sort((a, b) => b.w - a.w).slice(0, 80).map((s) => plainWant(wantFromYt(s.y))) };
+      if (!useYtTaste()) return null; // switched off meanwhile
+      await kv.set('ytTaste', t);
+      return t;
+    } catch (e) { tasteFail = Date.now(); console.warn('gosto do YouTube', e); return kept; }
+    finally { tasteRun = null; }
+  })();
+  return tasteRun;
+}
+/** Styles to start from without any history. Deezer answers every genre with the same artist list, so each style is a
+ *  few artists that define it: discovery plays them and the ones the catalog relates to them. */
+export const STYLES = {
+  Pop: ['Dua Lipa', 'Harry Styles', 'Olivia Rodrigo', 'Bruno Mars', 'Lady Gaga', 'The Weeknd', 'Sabrina Carpenter'],
+  Rock: ['Foo Fighters', 'Arctic Monkeys', 'Red Hot Chili Peppers', 'Queen', 'Nirvana', 'Royal Blood', 'The Strokes'],
+  Rap: ['Kendrick Lamar', 'Tyler, The Creator', 'J. Cole', 'Eminem', 'Nas', 'Travis Scott', 'A$AP Rocky'],
+  'Rap BR': ['Racionais MC\'s', 'Emicida', 'Djonga', 'BK\'', 'Matuê', 'Criolo', 'Baco Exu do Blues'],
+  Eletrônica: ['Daft Punk', 'Justice', 'Fred again..', 'Deadmau5', 'Disclosure', 'The Chemical Brothers', 'Flume'],
+  'R&B': ['SZA', 'Frank Ocean', 'Daniel Caesar', 'H.E.R.', 'Brent Faiyaz', 'Kali Uchis'],
+  Sertanejo: ['Jorge & Mateus', 'Marília Mendonça', 'Henrique & Juliano', 'Ana Castela', 'Zé Neto & Cristiano'],
+  Funk: ['Anitta', 'MC Hariel', 'MC Ryan SP', 'Ludmilla', 'Pedro Sampaio', 'MC Don Juan'],
+  MPB: ['Djavan', 'Marisa Monte', 'Caetano Veloso', 'Gilberto Gil', 'Tim Bernardes', 'Liniker', 'Elis Regina'],
+  Pagode: ['Ferrugem', 'Sorriso Maroto', 'Thiaguinho', 'Péricles', 'Grupo Menos É Mais', 'Exaltasamba'],
+  Indie: ['Tame Impala', 'Mac DeMarco', 'The xx', 'Beach House', 'Phoebe Bridgers', 'Men I Trust'],
+  Metal: ['Metallica', 'Slipknot', 'Gojira', 'Iron Maiden', 'System of a Down', 'Sepultura', 'Lamb Of God'],
+  'J-pop e anime': ['YOASOBI', 'Ado', 'LiSA', 'Kenshi Yonezu', 'Aimer', 'King Gnu', 'RADWIMPS'],
+  'K-pop': ['BTS', 'BLACKPINK', 'NewJeans', 'Stray Kids', 'TWICE', 'LE SSERAFIM'],
+  Jazz: ['Miles Davis', 'John Coltrane', 'Chet Baker', 'Bill Evans', 'Robert Glasper', 'Kamasi Washington'],
+};
+const memoDz = new Map(); // the same artist comes up again as the queue grows
+const dzList = async (path) => {
+  if (!memoDz.has(path)) { memoDz.set(path, (await dzApi(path))?.data ?? []); if (memoDz.size > 400) memoDz.delete(memoDz.keys().next().value); }
+  return memoDz.get(path);
+};
+/**
+ * Songs that are new to the user. seeds = [{ name, w }] (their artists): the picks come from the artists close to them.
+ * style = one of STYLES instead (its own artists are in too). With neither, what is popular now. known = Set of songKey; avoid = Set of artistKey.
+ */
+export async function discover({ seeds = [], style = '', known = new Set(), avoid = new Set(), n = 12 } = {}) {
+  let pool = [];
+  const from = style ? STYLES[style].map((name) => ({ name, w: 1 })) : seeds;
+  if (from.length) {
+    const own = new Set(style ? [] : seeds.map((s) => artistKey(s.name)));
+    for (const s of pickWeighted(from, 3)) {
+      const id = await dzArtist(s.name).catch(() => 0);
+      if (id && style) pool.push({ id, name: s.name });
+      if (id) pool.push(...mix((await dzList(`artist/${id}/related?limit=20`).catch(() => [])).filter((a) => !own.has(artistKey(a.name)))).slice(0, n).map((a) => ({ ...a, via: s.name })));
+    }
+  }
+  if (!pool.length) pool = await dzList('chart/0/artists?limit=100');
+  const seen = new Set(avoid), artists = [];
+  for (const a of mix(pool)) { const k = artistKey(a.name); if (!seen.has(k)) { seen.add(k); artists.push(a); } if (artists.length >= Math.ceil(n * 0.75)) break; }
+  const tops = await Promise.all(artists.map((a) => dzList(`artist/${a.id}/top?limit=12`)
+    .then((l) => l.map((t) => ({ ...dzTrack(t), via: a.via ?? null })), () => [])));
+  if (artists.length && tops.every((t) => !t.length)) throw new Error('o catálogo do Deezer não respondeu');
+  return freshFrom(tops, known, { per: 2, n }).map((w) => ({ ...dto(w), via: w.via }));
+}
+export { artistKey, songKey };
+
 /** Albums / singles the given artists released in the last `days` days, newest first. */
 export async function newReleases(names, days = 120) {
   const since = Date.now() - days * 86400e3, out = [];

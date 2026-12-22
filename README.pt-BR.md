@@ -26,6 +26,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 - **Anteiku.** O ponto de encontro: Jam, Connect e Recap, além de perfis, amigos, convites e conversa.
 - **Rize Recap.** A sua retrospectiva (semana, mês, ano ou desde sempre) em cards exportáveis como PNG.
 - **Blends, Smart Radio e Smart Shuffle.** Uma playlist que mistura o gosto de duas pessoas, uma rádio infinita a partir de uma música e um embaralhamento guiado pelo seu gosto, tudo calculado sobre a sua própria biblioteca.
+- **Descoberta (Desktop Local).** Músicas sem fim que você ainda não tem, de artistas próximos do que você ouve no app e na sua conta do YouTube, ou de um estilo que você escolher. A lista lida do YouTube fica só no PC e pode ser desligada em Ajustes.
 - **Letras sincronizadas** (LRC e Enhanced LRC palavra por palavra, toque num verso para pular) via [LRCLIB](https://lrclib.net), com romaji nas letras em japonês.
 - **Waveseek.** Uma barra de progresso desenhada com a forma de onda real da faixa.
 - **Visualizers.** MilkDrop (butterchurn) e **Kagune** na web e no desktop; Kagune, Espectro, Vinil e Warp no Android.

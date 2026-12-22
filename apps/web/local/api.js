@@ -219,7 +219,31 @@ export async function handle(method, url, body) {
     const ps = await plays();
     return { events: ps.slice(-(limit === Infinity ? 5000 : limit)).map((x) => [x.t, x.at, x.ms, x.done ? 1 : 0, x.skip ? 1 : 0]) };
   }
+  // PC app: what was played from the internet, kept apart from the library's plays (the songs aren't in the library)
+  if (p === '/api/local/net-history') {
+    const [ps, songs] = await Promise.all([kv.get('netPlays', []), kv.get('netSongs', {})]);
+    return { events: ps.map((x) => [x.t, x.at, x.ms, x.done ? 1 : 0, x.skip ? 1 : 0]), tracks: Object.values(songs).map(on.dto) };
+  }
+  // every song the user already has, saved or heard here: discovery leaves them out
+  if (p === '/api/local/known') {
+    const out = new Set([...lib.byId.values()].map((t) => on.songKey(t.artistName, t.title)));
+    const add = (o) => { if (o) out.add(on.songKey(o.artist, o.title)); };
+    Object.values(await kv.get('netSongs', {})).forEach(add);
+    (await likes()).forEach((l) => add(l.o));
+    (await playlists()).forEach((pl) => pl.entries.forEach((e) => add(e.o)));
+    (await kv.get('ytTaste', null))?.songs.forEach(add);
+    return { keys: [...out] };
+  }
   if (p === '/api/play-events') {
+    const net = (body.events ?? []).filter((e) => on.isOnline(e.trackId) && e.playedMs >= 1000);
+    if (net.length) {
+      const songs = await kv.get('netSongs', {});
+      const ps = [...await kv.get('netPlays', []), ...net.map((e) => ({ t: e.trackId, at: Date.parse(e.startedAt) || Date.now(), ms: e.playedMs, done: !!e.completed, skip: !!e.skipped }))].slice(-4000);
+      for (const e of net) songs[e.trackId] = on.stored(e.trackId);
+      const live = new Set(ps.map((x) => x.t));
+      for (const id of Object.keys(songs)) if (!live.has(+id)) delete songs[id];
+      await kv.set('netSongs', songs); await kv.set('netPlays', ps);
+    }
     const ps = await plays();
     for (const e of body.events ?? []) if (lib.byId.has(e.trackId) && e.playedMs >= 1000) ps.push({ t: e.trackId, at: Date.parse(e.startedAt) || Date.now(), ms: e.playedMs, done: !!e.completed, skip: !!e.skipped });
     await kv.set('plays', ps.slice(-20000));

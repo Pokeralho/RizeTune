@@ -217,7 +217,7 @@ export async function playContext(tracks, index, source) {
     if (seq !== ctxSeq) return; // something else was picked while the order was being worked out
   } else order = mode === 'real' ? realShuffle(all, first, list) : all;
   flushEvent(false);
-  P.radio = false;
+  P.radio = false; radioSource = null;
   P.list = list; P.source = source; P.order = order; queueVer++;
   P.pos = mode === 'off' ? first : 0;
   return load({ via: 'start' });
@@ -266,7 +266,15 @@ export function setShuffle(mode, announce = true) {
 export const cycleShuffle = () => setShuffle(P.shuffle === 'off' ? 'real' : P.shuffle === 'real' ? 'smart' : 'off');
 
 // ---------------------------------------------------------------- search radio: the song, then similar ones (random), refilled as it plays
-let radioLoading = false;
+let radioLoading = false, radioSource = null;
+/** Play a list that keeps growing: `more(tracks so far)` brings the next songs when it is about to end. */
+export async function playEndless(tracks, source, more) {
+  if (P.jam) return playContext(tracks, 0, source);
+  const prev = P.shuffle; P.shuffle = 'off'; // the list already comes mixed
+  const p = playContext(tracks, 0, source);
+  P.shuffle = prev; P.radio = true; radioSource = more;
+  return p;
+}
 export async function playWithRadio(t) {
   if (P.jam) return playContext([t], 0, 'BUSCA');
   const prev = P.shuffle; P.shuffle = 'off';
@@ -278,14 +286,14 @@ export async function playWithRadio(t) {
 async function topUpRadio(force = false) {
   if (!P.radio || radioLoading || P.jam) return;
   if (!force && P.order.length - 1 - P.pos > 2) return;
-  const seed = P.list[P.order.at(-1)];
+  const seed = P.list[P.order.at(-1)], source = radioSource;
   if (!seed || (seed.id < 0 && !seed.online)) return; // internet songs (PC app) keep growing through YouTube's Mix
   radioLoading = true;
   try {
-    const more = await post('/api/radio/similar', { trackId: seed.id, exclude: P.list.map((x) => x.id).filter((i) => i > 0).slice(-1500), count: 8 });
+    const more = source ? await source(P.list) : await post('/api/radio/similar', { trackId: seed.id, exclude: P.list.map((x) => x.id).filter((i) => i > 0).slice(-1500), count: 8 });
     const have = new Set(P.list.map((x) => x.id));
     const fresh = more.filter((x) => !have.has(x.id));
-    if (P.radio && fresh.length) { const base = P.list.length; P.list.push(...fresh); P.order.push(...fresh.map((_, i) => base + i)); queueVer++; emit('queue'); }
+    if (P.radio && source === radioSource && fresh.length) { const base = P.list.length; P.list.push(...fresh); P.order.push(...fresh.map((_, i) => base + i)); queueVer++; emit('queue'); }
   } catch { /* the radio just stops growing */ }
   radioLoading = false;
 }
@@ -688,7 +696,7 @@ function loopBack(a) {
 // Listening history (append-only, idempotent) — feeds Rewind, Blends and Smart Radio.
 export function flushEvent(completed) {
   if (!P.started) return;
-  if (P.started.track.id < 0) { P.started = null; return; } // local files aren't in the server catalog
+  if (P.started.track.id < 0 && !(LOCAL && P.started.track.online)) { P.started = null; return; } // files opened from disk aren't in any catalog
   const playedMs = Math.round((audio.currentTime || 0) * 1000);
   const ev = { clientEventId: crypto.randomUUID(), trackId: P.started.track.id, startedAt: P.started.at, playedMs,
     completed, skipped: !completed && playedMs < 15000, device: 'web',

@@ -345,6 +345,12 @@
           "markdownDescription": "Enables the yt_stream command without any pre-configured scope."
         },
         {
+          "description": "Enables the yt_taste command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-yt-taste",
+          "markdownDescription": "Enables the yt_taste command without any pre-configured scope."
+        },
+        {
           "description": "Denies the apply_update command without any pre-configured scope.",
           "type": "string",
           "const": "deny-apply-update",
@@ -511,6 +517,12 @@
           "type": "string",
           "const": "deny-yt-stream",
           "markdownDescription": "Denies the yt_stream command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the yt_taste command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-yt-taste",
+          "markdownDescription": "Denies the yt_taste command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

@@ -468,6 +468,32 @@ pub async fn yt_list(app: AppHandle, url: String, max: Option<u32>) -> Result<Va
     }).await.map_err(|e| e.to_string())?
 }
 
+/// The signed-in user's recent history and liked songs (YouTube / YouTube Music), for the recommendations in Início. Runs only
+/// with their session; the page keeps the result on this PC. One list failing (or empty) leaves the other.
+#[tauri::command]
+pub async fn yt_taste(app: AppHandle) -> Result<Value, String> {
+    guard()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bin = ensure(&app)?;
+        let read = |url: &str| -> Result<Value, String> {
+            let t = Try { clients: None, login: true };
+            let s = session_for(&app, t).ok_or("entre com sua conta do Google primeiro")?;
+            let mut a = yt_args(&app, &["--ignore-config", "--socket-timeout", "10"], t, Some(&s));
+            a.extend(["--flat-playlist", "-J", "--no-warnings", "--playlist-end", "200", "--", url].map(String::from));
+            let a: Vec<&str> = a.iter().map(String::as_str).collect();
+            let out = run(&bin, &a, 60)?;
+            if !out.status.success() { return Err(last_error(&out.stderr, "falhou")); }
+            s.save();
+            let j: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+            Ok(j["entries"].as_array().map(|l| l.iter().filter(|e| e["id"].as_str().is_some_and(|i| i.len() == 11) && e["title"].is_string()).map(item).collect()).unwrap_or(json!([])))
+        };
+        let history = read("https://www.youtube.com/feed/history");
+        let liked = read("https://music.youtube.com/playlist?list=LM");
+        if let (Err(e), Err(_)) = (&history, &liked) { return Err(e.clone()); }
+        Ok(json!({ "history": history.unwrap_or(json!([])), "liked": liked.unwrap_or(json!([])) }))
+    }).await.map_err(|e| e.to_string())?
+}
+
 /// Instant play: resolve the audio's direct link (cached per video for 4 h) and serve it through the local streaming
 /// proxy, so playback starts after the first piece instead of after the whole download.
 static RESOLVED: std::sync::OnceLock<std::sync::Mutex<Links>> = std::sync::OnceLock::new();
@@ -762,7 +788,7 @@ pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
 pub async fn dz_api(path: String) -> Result<Value, String> {
     guard()?;
     let ok = path.len() < 600 && !path.contains("..") && !path.contains("://")
-        && ["search?", "album/", "playlist/", "track/", "artist/"].iter().any(|p| path.starts_with(p))
+        && ["search?", "album/", "playlist/", "track/", "artist/", "chart/"].iter().any(|p| path.starts_with(p))
         && path.chars().all(|c| c.is_ascii_alphanumeric() || "/?&=%_.-+:\"'*~!()".contains(c));
     if !ok { return Err("consulta ao Deezer inválida".into()); }
     tauri::async_runtime::spawn_blocking(move || {

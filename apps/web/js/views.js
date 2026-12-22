@@ -243,19 +243,21 @@ const views = {
     // personal shelves (js/discover.js): built from your plays, likes and grades only
     const d = await homeData();
     bindTracks('all', d.tracks, 'BIBLIOTECA • TUDO');
-    if (LOCAL && !d.tracks.length) return localWelcome();
+    if (LOCAL && !PC && !d.tracks.length) return localWelcome();
     return `
-      ${chapter({ no: 1, title: 'Início', kanji: '区', kicker: `Capítulo 01 · On air · ${d.tracks.length} ${d.tracks.length === 1 ? 'faixa' : 'faixas'}${LOCAL ? ' · local' : ''}${L.jam ? ` · Jam ${L.jam.code}` : ''}`,
+      ${chapter({ no: 1, title: 'Início', kanji: '区', kicker: `Capítulo 01 · On air${d.tracks.length ? ` · ${d.tracks.length} ${d.tracks.length === 1 ? 'faixa' : 'faixas'}` : ''}${LOCAL ? ' · local' : ''}${L.jam ? ` · Jam ${L.jam.code}` : ''}`,
         sub: `${greeting()}, <b>${esc(S.profile?.displayName || S.user.username)}</b>. A rádio está na sua frequência.` })}
       ${LOCAL ? localBanner() : ''}
-      ${weatherSlot()}
+      ${PC ? '' : weatherSlot()}
       ${d.tracks.length ? `<div class="actions">
         ${d.home.firstRun ? '' : '<button class="btn-primary" data-play-all="all" data-mode="smart">Smart Shuffle na biblioteca</button>'}
         ${!canImport() ? '' : '<button class="btn-ghost rt-tech" data-import-playlist>⇣ Importar playlist</button>'}
         <button class="btn-ghost rt-tech" data-radio>Smart Radio</button>
         ${LOCAL ? '<a class="btn-ghost rt-tech" href="#/settings">＋ Mais músicas</a>' : '<a class="btn-ghost rt-tech" href="#/station">● Jam</a>'}
       </div>` : ''}
-      ${homeShelves(d, { playlistCard, albumCard, playlists: S.playlists })}`;
+      ${homeShelves(d, { playlistCard, albumCard, playlists: S.playlists })}
+      ${PC && !d.tracks.length ? localWelcome(true) : ''}
+      ${PC ? weatherSlot() : ''}`;
   },
 
   async search() {

@@ -21,6 +21,7 @@ function ask(refused) {
     <h2>Entre com o Google</h2>
     <p>Para tocar músicas da internet, o RizeTune precisa da sua conta do Google (YouTube). Sem ela, o YouTube costuma bloquear as músicas ou demorar para liberar.</p>
     <p class="dim small">O login é na página do próprio Google, numa janela separada: o RizeTune não vê sua senha. Se preferir, use uma conta secundária, porque o YouTube pode pedir confirmações nela.</p>
+    <p class="dim small">O que você ouve e curte no YouTube também serve para as sugestões do Início. Essa lista fica só neste PC, e dá para desligar em Ajustes.</p>
     <p class="dim small">Músicas em arquivos do seu PC tocam sem conta.</p>
     <div class="actions"><button class="btn-ghost" data-close>Agora não</button><button class="btn-primary" data-ytlogin-go>Entrar com o Google</button></div>`, {
     onMount: (el) => $('[data-ytlogin-go]', el).addEventListener('click', open),
@@ -54,6 +55,7 @@ if (DESKTOP) {
     if (blockedSong && P.list[P.order[P.pos]] === blockedSong) load({ fresh: true });
     blockedSong = null;
     emit('queue');
+    emit('library-updated'); // Início can now start from their YouTube
   });
   // signed out in Ajustes: the notice comes back on the next page
   document.addEventListener('click', (e) => { if (e.target.closest('[data-ytdiag-logout]')) logged = null; });
