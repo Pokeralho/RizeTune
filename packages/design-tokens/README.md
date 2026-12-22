@@ -24,9 +24,10 @@ The dock, Now Playing and the mini player use `.ink-scope` and are always ink (G
 | `--kakugan` | `#e0142f` | `#c20e27` | What is alive: playing track, progress, focus, iris |
 | `--kakugan-ink` | `#f03a4c` | `#a80c22` | Crimson for small text (4.5:1 contrast) |
 | `--kakugan-btn` | `#b8102a` | `#c20e27` | Crimson background with bone text on top |
-| `--kakugan-deep` | `#5c0915` | `#f3c9cd` | Panel shadows, selection, active chips |
+| `--kakugan-deep` | `#5c0915` | `#f3c9cd` | Selection, active chips |
 
-Radius 0 everywhere (except the iris and avatars), ink borders, hard offset shadows (`4px 4px 0`), no blur, no glass, no gradient text, no glow.
+Shape: `--r` (6 px, controls and covers) and `--r-lg` (12 px, cards and dialogs); `--pop-shadow` only for what floats. No glass, no gradient text, no glow.
+The other styles (Kakugan, Sintonia, Capa) override these variables in `apps/web/skins.css`.
 
-Fonts (OFL, bundled in `packages/brand/fonts/` and copied to `apps/web/assets/fonts/`): **Rajdhani** (UPPERCASE titles and labels, outlined
-numerals, timecodes) and **Inter** (body). Kanji uses the system Mincho (`--font-kanji`), always `aria-hidden`.
+Fonts (OFL, bundled in `packages/brand/fonts/` and copied to `apps/web/assets/fonts/`): **Rajdhani** (titles, labels,
+timecodes) and **Inter** (body). Kanji uses the system Mincho (`--font-kanji`), always `aria-hidden`.

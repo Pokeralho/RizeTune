@@ -85,7 +85,7 @@ export async function renderWeather() {
       const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
       box.innerHTML = `<div class="weather-now" data-wx="city" title="Trocar cidade" role="button" tabindex="0"><span class="wx-emoji rt-kanji" aria-hidden="true">${emo}</span>
         <div><b class="wx-temp">${Math.round(c.temperature_2m)}°</b><span class="dim">${label} • sensação ${Math.round(c.apparent_temperature)}°</span></div>
-        <div class="wx-meta"><span class="rt-tech hot">${esc(loc.city.toUpperCase())}</span><span class="rt-tech dim">Umid ${c.relative_humidity_2m}% · Vento ${Math.round(c.wind_speed_10m)} km/h</span></div></div>
+        <div class="wx-meta"><span class="rt-tech hot">${esc(loc.city)}</span><span class="rt-tech dim">Umid ${c.relative_humidity_2m}% · Vento ${Math.round(c.wind_speed_10m)} km/h</span></div></div>
         <div class="wx-days">${d.time.slice(1).map((t, i) => `<div><span class="rt-tech dim">${days[new Date(t + 'T12:00').getDay()].toUpperCase()}</span><span class="rt-kanji wx-k" aria-hidden="true">${WMO(d.weather_code[i + 1])[0]}</span><span class="dim small">${Math.round(d.temperature_2m_min[i + 1])}° / ${Math.round(d.temperature_2m_max[i + 1])}°</span></div>`).join('')}</div>`;
     } catch { box.innerHTML = '<p class="dim small">Clima indisponível agora.</p>'; }
   }

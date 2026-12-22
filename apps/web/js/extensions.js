@@ -275,10 +275,10 @@ async function openPicker(anchor) {
   await ready();
   const vis = list('visualizer').filter((e) => e.enabled), panels = list('panel').filter((e) => e.enabled), cur = prefs.viz && exts.get(prefs.viz)?.enabled ? prefs.viz : '';
   menu(anchor, [
-    { label: 'Capa do álbum', icon: ICON.cover, hint: cur ? '' : 'ATUAL', action: () => chooseViz('') },
-    ...vis.map((e) => ({ label: e.manifest.name, icon: ICON.visualizer, hint: cur === e.manifest.id ? 'ATUAL' : '', action: () => chooseViz(e.manifest.id) })),
+    { label: 'Capa do álbum', icon: ICON.cover, hint: cur ? '' : 'Atual', action: () => chooseViz('') },
+    ...vis.map((e) => ({ label: e.manifest.name, icon: ICON.visualizer, hint: cur === e.manifest.id ? 'Atual' : '', action: () => chooseViz(e.manifest.id) })),
     panels.length ? '-' : null,
-    ...panels.map((e) => ({ label: e.manifest.name, icon: ICON.panel, hint: 'PAINEL', action: () => openPanel(e.manifest.id) })),
+    ...panels.map((e) => ({ label: e.manifest.name, icon: ICON.panel, hint: 'Painel', action: () => openPanel(e.manifest.id) })),
     '-',
     { label: 'Gerenciar extensões', icon: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>', action: () => { $('[data-act="close-np"]')?.click(); location.hash = '#/settings'; setTimeout(() => $('[data-ext-settings]')?.scrollIntoView({ block: 'start' }), 400); } },
   ]);

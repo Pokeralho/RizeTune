@@ -3,7 +3,7 @@
 .modal.share-modal { width: min(760px, 100%); }
 .share-modal h2 { overflow-wrap: anywhere; }
 .share-grid { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.share-card { margin: 0; aspect-ratio: 4 / 5; background: var(--page); border: 1.5px solid var(--ink); box-shadow: 6px 6px 0 var(--kakugan);
+.share-card { margin: 0; aspect-ratio: 4 / 5; background: var(--page); border: 1px solid var(--rule-2); border-radius: var(--r-lg); box-shadow: var(--pop-shadow);
   display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .share-card img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .share-wait { color: var(--ink-3); }
@@ -24,12 +24,12 @@
 .oc-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px;
   border: 1.5px dashed color-mix(in srgb, var(--ink) 40%, transparent); color: var(--ink-2); font-size: 14px; }
 .oc-drop.over { border-style: solid; border-color: var(--kakugan); background: var(--kakugan-deep); color: var(--ink); }
-.oc-cam { position: relative; background: #000; border: 1.5px solid var(--ink); aspect-ratio: 4 / 3; overflow: hidden; }
+.oc-cam { position: relative; background: #000; border: 1px solid var(--rule-2); aspect-ratio: 4 / 3; overflow: hidden; }
 .oc-cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .oc-frame { position: absolute; inset: 18%; border: 2px solid var(--kakugan); pointer-events: none; }
 .oc-result { display: grid; gap: 12px; padding-top: 14px; border-top: 1.5px solid var(--rule); }
 .oc-head { display: flex; gap: 14px; align-items: center; }
-.oc-head .cover-sm { width: 72px; height: 72px; border: 1.5px solid var(--ink); }
+.oc-head .cover-sm { width: 72px; height: 72px; border: 1px solid var(--rule-2); }
 .oc-head .meta { display: grid; gap: 2px; min-width: 0; }
 .oc-head .t1 { font-weight: 600; overflow-wrap: anywhere; }
 .oc-head .t2 { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }

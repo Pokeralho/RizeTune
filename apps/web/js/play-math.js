@@ -115,3 +115,22 @@ export function withLoop(list, id, loop, cap = AB_CAP) {
   if (loop) out.push([id, loop.a, loop.b]);
   return out.slice(-cap);
 }
+
+// ---------------------------------------------------------------- the cover's colour as a surface (the Capa style)
+const hslRgb = (h, s, l) => { const k = (n) => (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return [0, 8, 4].map((n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))); };
+const lum = (rgb) => { const [r, g, b] = rgb.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+export const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const toHex = (rgb) => `#${rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
+/** h, s, l (0..1) of a cover's main colour -> bg = the surface, on = readable text over it, ink = the same hue, dark
+ *  enough for text and buttons on white. Every pair keeps 4.5:1. */
+export function coverPaint(h, s, l) {
+  const sat = s < 0.12 ? s : Math.min(0.9, s * 1.15), at = (v) => toHex(hslRgb(h, sat, v));
+  const WHITE = '#ffffff', DARK = '#0d0d0f', ok = (a, b, min = 4.5) => contrast(hexRgb(a), hexRgb(b)) >= min;
+  let v = Math.min(0.62, Math.max(0.2, l)), bg = at(v);
+  const on = ok(bg, WHITE) ? WHITE : DARK;
+  while (!ok(bg, on)) bg = at((v += 0.01)); // the narrow band where neither works: a touch lighter
+  let d = Math.min(v, 0.5), ink = at(d);
+  while (d > 0.05 && !ok(ink, WHITE, 5.6)) ink = at((d -= 0.01));
+  return { bg, on, ink };
+}

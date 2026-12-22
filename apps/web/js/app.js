@@ -1,5 +1,5 @@
 // Boot + shell wiring.
-import { $, $$, LOCAL, S, api, coverAttrs, coverClass, emit, esc, fmt, modal, on, paintSide, setSide, side, SIDES, toast } from './core.js';
+import { $, $$, LOCAL, S, api, coverAttrs, coverClass, emit, esc, fmt, modal, on, paintSide, setSide, side, SIDES, skin, toast } from './core.js';
 import {
   EQ_FREQS, EQ_PRESETS, P, applyDsp, audio, bindSeek, current, cycleShuffle, drawWaveforms, dsp, jumpTo, lyricBoxEvents,
   next, nextPreset, prev, removeFromQueue, resizeVisualizer, setVolume, startVisualizer, stopVisualizer, toggle, toggleMute, vol,
@@ -10,6 +10,7 @@ import { getAnalyser, current as curTrack, positionMs, audio as audioEl, repaint
 import { coverUrl } from './core.js';
 import { initChatBadge } from './social.js';
 import { gradePicker, refreshGrades } from './grades.js';
+import { offerSkins } from './skins.js';
 import './extensions.js'; // sandboxed visualizers and panels (docs/EXTENSIONS.md)
 import './discord.js'; // Discord Rich Presence, PC app only (docs/DISCORD.md)
 import { abMenu } from './abloop.js'; // A-B loop: button menu, typed times, markers on the seek bars
@@ -54,7 +55,7 @@ async function boot() {
   await Promise.all([refreshLikes(), refreshPlaylists(), loadProfile(), refreshGrades()]);
   connect();
   if (!LOCAL) initChatBadge();
-  if (location.hash === '#/mini') enterMini(); else route();
+  if (location.hash === '#/mini') enterMini(); else { route(); offerSkins(); }
 }
 
 // ---------------------------------------------------------------- sidebar playlists
@@ -68,7 +69,7 @@ on('playlists', () => {
 // ---------------------------------------------------------------- queue panel
 function renderQueue() {
   const upcoming = P.order.slice(P.pos, P.pos + 80).map((i, k) => ({ t: P.list[i], pos: P.pos + k }));
-  $('#queueMeta').textContent = P.list.length ? `${P.order.length - P.pos} NA FILA` : '';
+  $('#queueMeta').textContent = P.list.length ? `${P.order.length - P.pos} na fila` : '';
   $('#queueList').innerHTML = upcoming.length ? upcoming.map(({ t, pos }, k) => `
     <li class="row compact${k === 0 ? ' current' : ''}" data-qpos="${pos}">
       <span class="idx">${String(k).padStart(2, '0')}</span>
@@ -89,7 +90,7 @@ $('#queueList').addEventListener('click', (e) => {
   if (li && +li.dataset.qpos !== P.pos) jumpTo(+li.dataset.qpos);
 });
 // the side panel shows the queue or the synced lyrics; the dock has one button for each
-const narrowPanel = () => matchMedia('(max-width: 1240px)').matches;
+const narrowPanel = () => matchMedia('(max-width: 1240px)').matches || ['sintonia', 'capa'].includes(skin()); // there the queue is a drawer at any width
 const panelShown = () => (narrowPanel() ? $('.shell').classList.contains('panel-open') : !$('.shell').classList.contains('no-panel'));
 function setPanelTab(tab) {
   $$('[data-ptab]').forEach((x) => x.setAttribute('aria-selected', x.dataset.ptab === tab));
@@ -115,6 +116,7 @@ function togglePanel(tab) {
 $$('[data-ptab]').forEach((b) => b.addEventListener('click', () => setPanelTab(b.dataset.ptab)));
 try { if (localStorage.getItem('rt_ptab') === 'lyrics') setPanelTab('lyrics'); else paintPanelButtons(); } catch { paintPanelButtons(); }
 matchMedia('(max-width: 1240px)').addEventListener('change', paintPanelButtons);
+on('side', paintPanelButtons);
 
 // ---------------------------------------------------------------- shuffle UI (3 states)
 on('shuffle', (mode) => {
@@ -123,7 +125,7 @@ on('shuffle', (mode) => {
     b.title = mode === 'real' ? 'Aleatório ligado. Toque para Smart Shuffle' : mode === 'smart' ? 'Smart Shuffle ligado: do seu gosto, com sugestões. Toque para desligar' : 'Em ordem. Toque para tocar aleatório';
     b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(mode !== 'off'));
   });
-  $$('[data-shuffle-label]').forEach((l) => { l.textContent = mode === 'real' ? 'ALEATÓRIO' : mode === 'smart' ? 'SMART SHUFFLE' : 'EM ORDEM'; l.dataset.mode = mode; });
+  $$('[data-shuffle-label]').forEach((l) => { l.textContent = mode === 'real' ? 'Aleatório' : mode === 'smart' ? 'Smart Shuffle' : 'Em ordem'; l.dataset.mode = mode; });
 });
 emit('shuffle', P.shuffle);
 
@@ -133,10 +135,10 @@ on('jam', (j) => {
   document.body.classList.toggle('in-jam', !!j);
   for (const el of [pill, ...$$('[data-onair]')]) {
     el.hidden = !j;
-    if (j) el.innerHTML = `<i class="rt-mark"></i> ON AIR · ${(j.online ?? []).length} OUVINDO <span data-drift>±${Math.abs(L.drift)}ms</span>`;
+    if (j) el.innerHTML = `<i class="rt-mark"></i> No ar · ${(j.online ?? []).length} ouvindo <span data-drift>±${Math.abs(L.drift)}ms</span>`;
   }
   side.hidden = !j;
-  if (j) side.innerHTML = `<a href="#/station" class="rt-tech"><i class="rt-mark"></i> ON AIR · JAM ${j.code}</a>`;
+  if (j) side.innerHTML = `<a href="#/station" class="rt-tech"><i class="rt-mark"></i> No ar · Jam ${j.code}</a>`;
 });
 
 // ---------------------------------------------------------------- Now Playing
@@ -232,10 +234,10 @@ function eqModal() {
     <div class="eq-bands">${EQ_FREQS.map((f, i) => `<label class="band"><output class="rt-tech" id="bo${i}">${dsp.bands[i] > 0 ? '+' : ''}${dsp.bands[i].toFixed(1)}</output>
       <input type="range" min="-12" max="12" step="0.5" value="${dsp.bands[i]}" data-band="${i}" orient="vertical" aria-label="${f} Hz">
       <span class="rt-tech dim">${f >= 1000 ? f / 1000 + 'k' : f}</span></label>`).join('')}</div>
-    <div class="eq-row"><span class="rt-tech">PREAMP</span><input type="range" min="-12" max="6" step="0.5" value="${dsp.preamp}" id="eqPre"><output class="rt-tech" id="eqPreO">${dsp.preamp.toFixed(1)} dB</output></div>
-    <div class="eq-row"><span class="rt-tech">TEMPO</span><input type="range" min="0.5" max="2" step="0.01" value="${dsp.rate}" id="eqRate"><output class="rt-tech" id="eqRateO">${dsp.rate.toFixed(2)}×</output></div>
-    <div class="eq-row"><span class="rt-tech">CROSSFADE</span><input type="range" min="0" max="12" step="1" value="${dsp.crossfade || 0}" id="eqXf"><output class="rt-tech" id="eqXfO">${dsp.crossfade ? dsp.crossfade + ' s' : 'GAPLESS'}</output></div>
-    <div class="eq-row eq-sleep"><span class="rt-tech">TIMER</span><div class="chips" id="eqSleep">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['1 h', 60], ['1h30', 90], ['Fim da faixa', 'track']].map(([l, v]) => `<button class="chip" data-sleep="${v}">${l}</button>`).join('')}</div><output class="rt-tech" id="eqSleepO"></output></div>
+    <div class="eq-row"><span class="rt-tech">Volume de entrada</span><input type="range" min="-12" max="6" step="0.5" value="${dsp.preamp}" id="eqPre"><output class="rt-tech" id="eqPreO">${dsp.preamp.toFixed(1)} dB</output></div>
+    <div class="eq-row"><span class="rt-tech">Velocidade</span><input type="range" min="0.5" max="2" step="0.01" value="${dsp.rate}" id="eqRate"><output class="rt-tech" id="eqRateO">${dsp.rate.toFixed(2)}×</output></div>
+    <div class="eq-row"><span class="rt-tech">Crossfade</span><input type="range" min="0" max="12" step="1" value="${dsp.crossfade || 0}" id="eqXf"><output class="rt-tech" id="eqXfO">${dsp.crossfade ? dsp.crossfade + ' s' : 'Sem pausa'}</output></div>
+    <div class="eq-row eq-sleep"><span class="rt-tech">Desligar em</span><div class="chips" id="eqSleep">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['1 h', 60], ['1h30', 90], ['Fim da faixa', 'track']].map(([l, v]) => `<button class="chip" data-sleep="${v}">${l}</button>`).join('')}</div><output class="rt-tech" id="eqSleepO"></output></div>
     <label class="check"><input type="checkbox" id="eqPitch" ${dsp.keepPitch ? 'checked' : ''}> <span>Manter tom ao mudar o tempo</span></label>
     <label class="check"><input type="checkbox" id="eqRg" ${dsp.replayGain ? 'checked' : ''}> <span>ReplayGain (normalização EBU R128) <small class="dim">${current()?.replayGain?.trackDb != null ? `• faixa ${current().replayGain.trackDb} dB` : ''}</small></span></label>
     <div class="actions"><button class="btn-primary" data-close>Fechar</button></div>`, {
@@ -246,7 +248,7 @@ function eqModal() {
         if (t.dataset.band) { const i = +t.dataset.band; dsp.bands[i] = snap(+t.value); t.value = dsp.bands[i]; $(`#bo${i}`, el).textContent = `${dsp.bands[i] > 0 ? '+' : ''}${dsp.bands[i].toFixed(1)}`; }
         if (t.id === 'eqPre') { dsp.preamp = snap(+t.value); t.value = dsp.preamp; $('#eqPreO', el).textContent = `${dsp.preamp.toFixed(1)} dB`; }
         if (t.id === 'eqRate') { dsp.rate = snap(+t.value, 1, 0.03); t.value = dsp.rate; $('#eqRateO', el).textContent = `${dsp.rate.toFixed(2)}×`; }
-        if (t.id === 'eqXf') { dsp.crossfade = +t.value; $('#eqXfO', el).textContent = dsp.crossfade ? dsp.crossfade + ' s' : 'GAPLESS'; }
+        if (t.id === 'eqXf') { dsp.crossfade = +t.value; $('#eqXfO', el).textContent = dsp.crossfade ? dsp.crossfade + ' s' : 'Sem pausa'; }
         if (t.id === 'eqOn') dsp.enabled = t.checked;
         if (t.id === 'eqPitch') dsp.keepPitch = t.checked;
         if (t.id === 'eqRg') dsp.replayGain = t.checked;
@@ -256,7 +258,7 @@ function eqModal() {
         const left = sleep.at ? Math.max(0, Math.ceil((sleep.at - Date.now()) / 60_000)) : 0;
         const cur = sleep.endOfTrack ? 'track' : '';
         $$('#eqSleep [data-sleep]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.sleep === cur || (!cur && !sleep.at && b.dataset.sleep === '0')));
-        $('#eqSleepO', el).textContent = sleep.endOfTrack ? 'FIM DA FAIXA' : sleep.at ? `${left} MIN` : 'DESLIGADO';
+        $('#eqSleepO', el).textContent = sleep.endOfTrack ? 'Fim da faixa' : sleep.at ? `${left} min` : 'Desligado';
       };
       paintSleep();
       const sleepTick = setInterval(() => (el.isConnected ? paintSleep() : clearInterval(sleepTick)), 15_000);

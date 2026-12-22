@@ -40,9 +40,9 @@ export function inviteMessage(name, username, password) {
 function credentialsModal(inv) {
   const text = inviteMessage(inv.displayName, inv.username, inv.password);
   let el; const close = modal(`
-    <p class="modal-kicker rt-tech">${inv.reset ? 'NOVA SENHA' : 'CONVITE PRONTO'}</p>
+    <p class="modal-kicker rt-tech">${inv.reset ? 'Nova senha' : 'Convite pronto'}</p>
     <h2 class="invite-name">${esc(inv.displayName)}</h2>
-    <dl class="creds rt-tech"><dt>USUÁRIO</dt><dd>${esc(inv.username)}</dd><dt>SENHA</dt><dd>${esc(inv.password)}</dd></dl>
+    <dl class="creds rt-tech"><dt>Usuário</dt><dd>${esc(inv.username)}</dd><dt>Senha</dt><dd>${esc(inv.password)}</dd></dl>
     <p class="dim small">A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.</p>
     <div class="invite-actions">
       <a class="btn-primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Enviar no WhatsApp</a>
@@ -61,7 +61,7 @@ export async function peopleView() {
   const keyFor = (id) => Object.entries(gestures).find(([, v]) => v === id)?.[0];
   const people = peers.filter((p) => p.username !== 'admin');
   return `
-    ${chapter({ no: 5, title: 'Amigos', kanji: '友', kicker: 'Capítulo 05 · Sua turma', sub: 'Chame alguém para a rádio e guarde um gesto para cada amigo.' })}
+    ${chapter({ title: 'Amigos', kicker: 'Sua turma', sub: 'Chame alguém para a rádio e guarde um gesto para cada amigo.' })}
     <form class="invite-card" id="inviteForm" autocomplete="off">
       <div><h2>Chamar alguém</h2><p class="dim small">Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.</p></div>
       <div class="invite-row">
@@ -169,7 +169,7 @@ function renderConvList() {
   l.innerHTML = C.convs.map((c) => `<li><a class="conv${c.id === C.open ? ' on' : ''}" href="#/chat/${c.id}">${avatar(c.peers[0], 42)}
       <span class="meta"><span class="t1">${esc(c.peers.map(peerName).join(', ') || 'Conversa')}</span><span class="t2">${esc(preview(c.last))}</span></span>
       ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</a></li>`).join('')
-    + (startable.length ? `<li class="conv-h rt-tech dim">COMEÇAR CONVERSA</li>` + startable.map((p) => `<li><a class="conv" href="#/chat/u${p.id}">${avatar(p, 36)}<span class="meta"><span class="t1">${esc(peerName(p))}</span></span></a></li>`).join('') : '');
+    + (startable.length ? `<li class="conv-h rt-tech dim">Começar conversa</li>` + startable.map((p) => `<li><a class="conv" href="#/chat/u${p.id}">${avatar(p, 36)}<span class="meta"><span class="t1">${esc(peerName(p))}</span></span></a></li>`).join('') : '');
 }
 
 export async function chatView(arg) {
@@ -183,12 +183,12 @@ export async function chatView(arg) {
   return `
     <div class="chat">
       <aside class="chat-side">
-        <div class="chat-side-h"><h1 class="ch-mini"><span class="ch-no" aria-hidden="true">#04</span>Conversa<i class="rt-kanji" aria-hidden="true">話</i></h1><a class="btn-ghost tiny-btn" href="#/people">+ Chamar</a></div>
+        <div class="chat-side-h"><h1 class="ch-mini">Conversa</h1><a class="btn-ghost tiny-btn" href="#/people">+ Chamar</a></div>
         <ul id="convList" class="conv-list"></ul>
       </aside>
       <section class="chat-main">
         ${conv ? `
-        <header class="chat-h"><a class="ctl chat-back" href="#/chat/list" aria-label="Conversas"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>${avatar(conv.peers[0], 40)}<span class="meta"><span class="t1">${esc(conv.peers.map(peerName).join(', '))}</span><span class="t2 rt-tech" id="typing">MANDE A MÚSICA QUE ESTÁ TOCANDO ↓</span></span></header>
+        <header class="chat-h"><a class="ctl chat-back" href="#/chat/list" aria-label="Conversas"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>${avatar(conv.peers[0], 40)}<span class="meta"><span class="t1">${esc(conv.peers.map(peerName).join(', '))}</span><span class="t2 rt-tech" id="typing">Mande a música que está tocando ↓</span></span></header>
         <ol id="msgs" class="msgs"></ol>
         <form id="composer" class="composer" autocomplete="off">
           <button type="button" class="ctl" data-send-now title="Mandar a música que está tocando"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></button>
@@ -220,7 +220,7 @@ export function setupChat() {
   $('#msgs')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-play-track]'); if (!b) return;
     const m = C.msgs.find((x) => x.id === +b.dataset.playTrack);
-    if (m?.track) playContext([m.track], 0, `CONVERSA • ${m.sender || ''}`.toUpperCase());
+    if (m?.track) playContext([m.track], 0, `Conversa • ${m.sender || ''}`);
   });
   $('#msgs')?.addEventListener('scroll', async (e) => {
     const box = e.target;
@@ -249,8 +249,8 @@ on('chat', (ev) => {
     refreshConvs();
   } else if (ev.type === 'chat.typing' && viewing && ev.conversationId === C.open) {
     const el = $('#typing'); if (!el) return;
-    el.textContent = 'DIGITANDO…'; el.classList.add('live');
-    clearTimeout(C.typingT); C.typingT = setTimeout(() => { el.textContent = 'MANDE A MÚSICA QUE ESTÁ TOCANDO ↓'; el.classList.remove('live'); }, 4000);
+    el.textContent = 'Digitando…'; el.classList.add('live');
+    clearTimeout(C.typingT); C.typingT = setTimeout(() => { el.textContent = 'Mande a música que está tocando ↓'; el.classList.remove('live'); }, 4000);
   }
 });
 on('chat-unread', (n) => $$('[data-chat-badge]').forEach((b) => { b.textContent = n || ''; b.hidden = !n; }));

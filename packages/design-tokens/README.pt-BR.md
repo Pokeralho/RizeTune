@@ -26,7 +26,7 @@ Dock, Now Playing e mini player usam `.ink-scope` e são sempre tinta (Ghoul), n
 | `--kakugan-btn` | `#b8102a` | `#c20e27` | Fundo carmesim com texto osso por cima |
 | `--kakugan-deep` | `#5c0915` | `#f3c9cd` | Sombras de painel, seleção, chips ativos |
 
-Raio 0 em tudo (exceto íris e avatares), bordas de tinta, sombras duras deslocadas (`4px 4px 0`), sem blur, sem vidro, sem gradiente em texto, sem brilho.
+Forma: `--r` (6 px, controles e capas) e `--r-lg` (12 px, cards e diálogos); `--pop-shadow` só no que flutua. Sem vidro, sem texto em gradiente, sem brilho.
+Os outros estilos (Kakugan, Sintonia, Capa) trocam essas variáveis em `apps/web/skins.css`.
 
-Fontes (OFL, embutidas — `packages/brand/fonts/`, copiadas para `apps/web/assets/fonts/`): **Rajdhani** (títulos e rótulos em CAIXA ALTA,
-numerais vazados, timecodes) e **Inter** (corpo). Kanji usa a Mincho do sistema (`--font-kanji`), sempre `aria-hidden`.
+Fontes (OFL, embutidas — `packages/brand/fonts/`, copiadas para `apps/web/assets/fonts/`): **Rajdhani** (títulos, rótulos, timecodes) e **Inter** (corpo). Kanji usa a Mincho do sistema (`--font-kanji`), sempre `aria-hidden`.

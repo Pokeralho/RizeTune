@@ -126,7 +126,7 @@ test('DSF (DSD64) with ID3v2 at the metadata pointer', async () => {
   const t = await readTags(file(f));
   assert.deepEqual([t.codec, t.lossless, t.bitDepth, t.sampleRate, t.channels, t.durationMs], ['DSD64', true, 1, 2822400, 2, 3000]);
   assert.deepEqual([t.title, t.artist], ['Kanon', 'Orchestra']);
-  assert.equal(techBadge({ audio: { ...t, codec: t.codec } }).text, 'DSD64 • 2.8MHZ • HI-RES • LOCAL');
+  assert.equal(techBadge({ audio: { ...t, codec: t.codec } }).text, 'DSD64 • 2.8 MHz • Hi-Res • Local');
 });
 
 test('DSDIFF (DSD128) with DIIN title / artist', async () => {
@@ -192,9 +192,9 @@ test('HI-RES: ≥ 24-bit or > 48 kHz lossless, or DSD; never lossy', () => {
   assert.equal(isHiRes({ lossless: true, bitDepth: 24, sampleRate: 48000 }), true);
   assert.equal(isHiRes({ lossless: true, codec: 'DSD64', bitDepth: 1 }), true);
   assert.equal(isHiRes({ lossless: false, codec: 'OPUS', sampleRate: 96000 }), false);
-  assert.equal(techBadge({ audio: { codec: 'ALAC', lossless: true, bitDepth: 24, sampleRate: 192000 } }).text, 'ALAC • 24B/192KHZ • HI-RES • LOCAL');
-  assert.equal(techBadge({ audio: { codec: 'WAV', lossless: true, bitDepth: 16, sampleRate: 44100 } }).text, 'WAV • 16B/44.1KHZ • LOCAL');
-  assert.equal(techBadge({ audio: { codec: 'OPUS', lossless: false, bitrate: 129000 } }).text, 'OPUS • 129KBPS • LOCAL');
+  assert.equal(techBadge({ audio: { codec: 'ALAC', lossless: true, bitDepth: 24, sampleRate: 192000 } }).text, 'ALAC • 24 bits/192 kHz • Hi-Res • Local');
+  assert.equal(techBadge({ audio: { codec: 'WAV', lossless: true, bitDepth: 16, sampleRate: 44100 } }).text, 'WAV • 16 bits/44.1 kHz • Local');
+  assert.equal(techBadge({ audio: { codec: 'OPUS', lossless: false, bitrate: 129000 } }).text, 'OPUS • 129 kbps • Local');
 });
 
 // ------------------------------------------------------------------ WAV tags (LIST/INFO after the audio, "id3 " chunk)

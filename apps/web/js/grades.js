@@ -47,7 +47,7 @@ export async function setGrade(t, g) {
 export function gradePicker(anchor, t) {
   const cur = gradeOf(t.id);
   menu(anchor, [
-    ...[6, 5, 4, 3, 2, 1].map((g) => ({ label: gradeInfo(g).name, hint: cur === g ? 'ATUAL' : gradeInfo(g).hint.toUpperCase(), icon: gradeBadge(g, ' in-menu'), action: () => setGrade(t, g) })),
+    ...[6, 5, 4, 3, 2, 1].map((g) => ({ label: gradeInfo(g).name, hint: cur === g ? 'Atual' : gradeInfo(g).hint, icon: gradeBadge(g, ' in-menu'), action: () => setGrade(t, g) })),
     cur ? '-' : null,
     cur ? { label: 'Tirar a nota', action: () => setGrade(t, 0) } : null,
   ]);

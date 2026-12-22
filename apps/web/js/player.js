@@ -1,7 +1,7 @@
 // Playback engine: queue, shuffle modes, WebAudio DSP, Waveseek, lyrics, mood, Now Playing, mini player, visualizer.
 import { $, $$, LOCAL, S, api, calm, countdown, coverClass, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
-import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
+import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
 // Two decks: the next song is preloaded on the idle one, so changes are gapless (or crossfaded) and skips never cut abruptly.
 const deckA = $('#audio');
@@ -225,7 +225,7 @@ export async function playContext(tracks, index, source) {
 
 export function addToQueue(tracks, next = false) {
   if (P.jam) { tracks.forEach((t) => P.jam.send('jam.enqueue', { trackId: t.id })); toast('Adicionado à fila do Jam'); return; }
-  if (!current()) return playContext(tracks, 0, 'FILA');
+  if (!current()) return playContext(tracks, 0, 'Fila');
   const base = P.list.length;
   P.list.push(...tracks);
   const idx = tracks.map((_, i) => base + i);
@@ -276,9 +276,9 @@ export async function playEndless(tracks, source, more) {
   return p;
 }
 export async function playWithRadio(t) {
-  if (P.jam) return playContext([t], 0, 'BUSCA');
+  if (P.jam) return playContext([t], 0, 'Busca');
   const prev = P.shuffle; P.shuffle = 'off';
-  const p = playContext([t], 0, `RÁDIO • ${t.title}`.toUpperCase());
+  const p = playContext([t], 0, `Rádio • ${t.title}`);
   P.shuffle = prev; P.radio = true;
   p.then(() => topUpRadio(true), () => {}); // after the song starts: the radio search never competes with the first play
   return p;
@@ -302,7 +302,7 @@ export async function startRadio(seedTrack) {
   const tracks = await api(`/api/radio?seed=${seedTrack.id}&limit=50`);
   if (!tracks.length) return toast('Sem faixas suficientes para a rádio');
   const prev = P.shuffle; P.shuffle = 'off';
-  await playContext(tracks, 0, `RÁDIO • ${seedTrack.title}`.toUpperCase());
+  await playContext(tracks, 0, `Rádio • ${seedTrack.title}`);
   P.shuffle = prev;
   toast('Smart Radio iniciada');
 }
@@ -700,7 +700,7 @@ export function flushEvent(completed) {
   const playedMs = Math.round((audio.currentTime || 0) * 1000);
   const ev = { clientEventId: crypto.randomUUID(), trackId: P.started.track.id, startedAt: P.started.at, playedMs,
     completed, skipped: !completed && playedMs < 15000, device: 'web',
-    source: P.jam ? 'jam' : P.source.startsWith('RÁDIO') ? 'smart' : P.shuffle !== 'off' ? 'shuffle' : 'library',
+    source: P.jam ? 'jam' : /^rádio/i.test(P.source) ? 'smart' : P.shuffle !== 'off' ? 'shuffle' : 'library',
     ...(P.jam ? { jamId: P.jam.code } : {}) };
   P.started = null;
   if (playedMs < 1000) return;
@@ -715,7 +715,7 @@ function paintMini(t) {
   const q = (sel) => m.querySelector(sel);
   q('[data-mp-title]').textContent = t.title;
   q('[data-mp-artist]').textContent = t.artist.name;
-  const b = techBadge(t); q('[data-mp-badge]').textContent = (b.text || '').replace(/\s*•\s*LOCAL$/i, '');
+  const b = techBadge(t); q('[data-mp-badge]').textContent = (b.text || '').replace(/\s*•\s*(Local|Internet)$/, '');
   q('[data-mp-dur]').textContent = fmt(t.durationMs);
   const c = q('.mp-cover');
   c.classList.toggle('empty', !t.album.coverHash);
@@ -776,8 +776,9 @@ export const repaintMini = () => { paintMini(current()); miniLyric(lyricIdx); };
 const moodCache = new Map();
 function applyMood(hash) {
   const root = document.documentElement.style;
-  const set = ([a, b]) => { root.setProperty('--dyn-1', a); root.setProperty('--dyn-2', b); };
-  if (!hash) { root.removeProperty('--dyn-1'); root.removeProperty('--dyn-2'); return; } // the theme's own mood (tokens.css / look.css)
+  const names = ['--dyn-1', '--dyn-2', '--cap', '--on-cap', '--cap-ink']; // the last three: the Capa style (skins.css)
+  const set = (vals) => names.forEach((n, i) => root.setProperty(n, vals[i]));
+  if (!hash) { names.forEach((n) => root.removeProperty(n)); return; } // the theme's own mood (tokens.css / look.css)
   if (moodCache.has(hash)) return set(moodCache.get(hash));
   const img = new Image();
   img.onload = () => {
@@ -792,12 +793,14 @@ function applyMood(hash) {
         const b = buckets.get(key) || { n: 0, h: 0, s: 0, l: 0 };
         const w = 0.3 + s; b.n += w; b.h += h * w; b.s += s * w; b.l += l * w; buckets.set(key, b);
       }
-      const top = [...buckets.values()].sort((x, y) => y.n - x.n).slice(0, 2)
-        .map((b) => hsl(b.h / b.n, Math.min(0.7, Math.max(0.4, b.s / b.n)), Math.min(0.45, Math.max(0.3, b.l / b.n))));
-      const pair = [top[0] || '#5c0915', top[1] || top[0] || '#1c1919'];
+      const main = [...buckets.values()].sort((x, y) => y.n - x.n).slice(0, 2);
+      const cap = coverPaint(...(main[0] ? [main[0].h / main[0].n, main[0].s / main[0].n, main[0].l / main[0].n] : [0, 0, 0.16]));
+      const top = main.map((b) => hsl(b.h / b.n, Math.min(0.7, Math.max(0.4, b.s / b.n)), Math.min(0.45, Math.max(0.3, b.l / b.n))));
+      const pair = [top[0] || '#5c0915', top[1] || top[0] || '#1c1919', cap.bg, cap.on, cap.ink];
       moodCache.set(hash, pair); set(pair);
     } catch { /* ignore */ }
   };
+  img.crossOrigin = 'anonymous'; // internet covers: without it their pixels can't be read
   img.src = coverUrl(hash, 128);
 }
 function rgbToHsl(r, g, b) {
@@ -855,6 +858,7 @@ export function drawWaveforms() {
     seek.classList.add('has-wf');
   }
 }
+on('side', drawWaveforms); // the teeth are drawn in the theme's colours
 addEventListener('resize', () => { clearTimeout(drawWaveforms.t); drawWaveforms.t = setTimeout(drawWaveforms, 120); });
 
 // ---------------------------------------------------------------- Lyrics (SpiceLyrics-style)
@@ -866,7 +870,7 @@ async function loadLyrics(t, gate) {
   lyrics = null; lyricIdx = -2; JA.roma = []; miniLyric(-1);
   const boxes = $$('[data-lyrics]');
   jaPaint(false);
-  if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = '<p class="lyric-empty rt-tech"><i class="rt-mark"></i> ARQUIVO LOCAL</p>')); return; }
+  if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = '<p class="lyric-empty rt-tech"><i class="rt-mark"></i> Arquivo local</p>')); return; }
   boxes.forEach((b) => (b.innerHTML = countdown('Buscando letra')));
   await gate;
   if (current()?.id !== t.id) return;
@@ -875,7 +879,7 @@ async function loadLyrics(t, gate) {
   if (current()?.id !== t.id) return;
   lyrics = l;
   const ja = isJapanese(l.lines);
-  const empty = { pending: 'LETRA AINDA SENDO PROCURADA (LRCLIB)', error: 'NÃO CONSEGUI BUSCAR A LETRA · TOQUE PARA TENTAR DE NOVO', off: 'BUSCA DE LETRAS DESLIGADA NOS AJUSTES' }[l.status] ?? 'SEM LETRA PARA ESTA FAIXA';
+  const empty = { pending: 'Ainda procurando a letra (LRCLIB)', error: 'Não consegui buscar a letra. Toque para tentar de novo.', off: 'A busca de letras está desligada nos Ajustes' }[l.status] ?? 'Sem letra para esta faixa';
   const html = !l.lines.length
     ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>`
     : l.lines.map((x, i) => {
@@ -1037,6 +1041,7 @@ function tick() {
   const bars = $$('.seek-track').filter((tr) => !tr.closest('.seek').classList.contains('dragging')).map((tr) => [tr, tr.clientWidth]);
   for (const [tr, w] of bars) { tr.style.setProperty('--p', p); tr.style.setProperty('--px', `${(p * w).toFixed(1)}px`); }
   $('.mini-progress')?.style.setProperty('--p', p);
+  $('.eye')?.style.setProperty('--p', p); // Kakugan's Início (js/skins.js)
   const mm = miniEl();
   const cur = fmt(ms);
   if (mm && !mm.hidden) { mm.querySelector('[data-mp-seek]')?.style.setProperty('--p', p); const mc = mm.querySelector('[data-mp-cur]'); if (mc && mc.textContent !== cur) mc.textContent = cur; }

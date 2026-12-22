@@ -391,7 +391,7 @@ async function showResult(out, parsed) {
       }
       const ts = await all();
       if (!ts.length) { toast('Nada para tocar', 'error'); return; }
-      if (b.dataset.oc === 'play') { await playContext(ts, 0, `CÓDIGO • ${parsed.name || KIND_LABEL[parsed.kind]}`.toUpperCase()); toast(`${ts.length} ${ts.length === 1 ? 'música' : 'músicas'} na fila`); }
+      if (b.dataset.oc === 'play') { await playContext(ts, 0, `Código • ${parsed.name || KIND_LABEL[parsed.kind]}`); toast(`${ts.length} ${ts.length === 1 ? 'música' : 'músicas'} na fila`); }
       else addToQueue(ts);
     } catch (err) { toast(`Não deu: ${err.message}`, 'error'); } finally { b.disabled = false; }
   };
@@ -521,7 +521,7 @@ async function clipboardPeek() {
 }
 
 /** Search box: a pasted code shows this card instead of searching. */
-export const codeCard = (v) => `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> CÓDIGO RIZETUNE</span></div>
+export const codeCard = (v) => `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> Código RizeTune</span></div>
   <p class="dim" style="margin:8px 0 0">Isto é um código de música do RizeTune.</p>
   <div class="actions"><button class="btn-primary" data-open-code="${esc(v)}">Abrir código</button></div></div>`;
 export const looksLikeCode = SC.looksLikeCode;

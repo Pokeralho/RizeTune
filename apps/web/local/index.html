@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0a0a">
-<script>try{var d=document.documentElement,rtS=localStorage.getItem('rt_side'),M={ghoul:'#0b0a0a',human:'#ebe3d6',ccg:'#eef1f4'};if(!M[rtS])rtS='ghoul';d.dataset.side=rtS;document.querySelector('meta[name=theme-color]').content=M[rtS];var L=JSON.parse(localStorage.getItem('rt_look')||'{}');['accent','text','density','motion'].forEach(function(k){if(L[k])d.dataset[k]=L[k]});if(L.lyrics)d.style.setProperty('--lyric-scale',L.lyrics)}catch(e){}</script>
+<script>try{var d=document.documentElement,L=JSON.parse(localStorage.getItem('rt_look')||'{}')||{},S={sintonia:['ghoul','#0a2624'],capa:['ccg','#ffffff']}[L.skin],M={ghoul:'#0b0a0a',human:'#ebe3d6',ccg:'#eef1f4'},rtS=S?S[0]:localStorage.getItem('rt_side');if(!M[rtS])rtS='ghoul';d.dataset.side=rtS;document.querySelector('meta[name=theme-color]').content=S?S[1]:M[rtS];['skin','accent','text','density','motion'].forEach(function(k){if(L[k])d.dataset[k]=L[k]});if(L.lyrics)d.style.setProperty('--lyric-scale',L.lyrics)}catch(e){}</script>
 <title>RizeTune Local</title>
 <meta name="description" content="Sua rádio com as músicas do seu aparelho: sem conta, sem servidor.">
 <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
@@ -19,13 +19,14 @@
 <link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/discover.css">
 <link rel="stylesheet" href="/share.css">
+<link rel="stylesheet" href="/skins.css">
 </head>
 <body>
 
 <section id="login" class="login" hidden>
   <div class="login-art rt-tone" aria-hidden="true">
     <span class="login-kanji rt-kanji">喰種</span>
-    <p class="login-ch rt-tech">Capítulo 00 · 20区</p>
+    
     <p class="login-title"><span>Rize</span><span>Tune</span></p>
     <p class="login-ch rt-tech">Uma rádio para quem ouve no escuro</p>
   </div>
@@ -46,7 +47,7 @@
 
 <div id="app" class="shell" hidden>
   <aside class="spine" aria-label="Navegação principal">
-    <a href="#/home" class="brand" aria-label="RizeTune — Início"><svg class="rt-logo" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="rt-lg-2" gradientUnits="userSpaceOnUse" x1="0" y1="106" x2="0" y2="406"><stop offset="0" class="hi"/><stop offset="1" class="lo"/></linearGradient></defs><g class="bars" stroke="url(#rt-lg-2)" stroke-width="26" stroke-linecap="round"><line x1="56" y1="230.5" x2="56" y2="281.5"/><line x1="106" y1="181.7" x2="106" y2="330.3"/><line x1="156" y1="146.9" x2="156" y2="365.1"/><line x1="206" y1="126" x2="206" y2="211.8"/><line x1="206" y1="300.2" x2="206" y2="386"/><line x1="256" y1="119" x2="256" y2="181"/><line x1="256" y1="331" x2="256" y2="393"/><line x1="306" y1="126" x2="306" y2="211.8"/><line x1="306" y1="300.2" x2="306" y2="386"/><line x1="356" y1="146.9" x2="356" y2="365.1"/><line x1="406" y1="181.7" x2="406" y2="330.3"/><line x1="456" y1="230.5" x2="456" y2="281.5"/></g></svg></a>
+    <a href="#/home" class="brand" aria-label="RizeTune — Início"><svg class="rt-logo" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="rt-lg-2" gradientUnits="userSpaceOnUse" x1="0" y1="106" x2="0" y2="406"><stop offset="0" class="hi"/><stop offset="1" class="lo"/></linearGradient></defs><g class="bars" stroke="url(#rt-lg-2)" stroke-width="26" stroke-linecap="round"><line x1="56" y1="230.5" x2="56" y2="281.5"/><line x1="106" y1="181.7" x2="106" y2="330.3"/><line x1="156" y1="146.9" x2="156" y2="365.1"/><line x1="206" y1="126" x2="206" y2="211.8"/><line x1="206" y1="300.2" x2="206" y2="386"/><line x1="256" y1="119" x2="256" y2="181"/><line x1="256" y1="331" x2="256" y2="393"/><line x1="306" y1="126" x2="306" y2="211.8"/><line x1="306" y1="300.2" x2="306" y2="386"/><line x1="356" y1="146.9" x2="356" y2="365.1"/><line x1="406" y1="181.7" x2="406" y2="330.3"/><line x1="456" y1="230.5" x2="456" y2="281.5"/></g></svg><span class="rt-wordmark brand-word">RIZE<span>TUNE</span></span></a>
     <nav class="nav" aria-label="Principal">
       <a href="#/home" data-tab="home"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg><span>Início</span></a>
       <a href="#/search" data-tab="search"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><span>Buscar</span></a>
@@ -59,7 +60,6 @@
   <aside class="index" aria-label="Índice">
     <header class="index-h">
       <span class="rt-wordmark">RIZE<span>TUNE</span></span>
-      <p class="index-kicker rt-tech"><i class="rt-kanji" aria-hidden="true">目次</i>Índice</p>
     </header>
     <div class="side-section">
       <p class="side-h rt-tech">Playlists <button class="ctl tiny" data-act="new-playlist" aria-label="Nova playlist"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></p>
@@ -91,7 +91,7 @@
   <footer class="dock ink-scope" id="dock" aria-label="Player">
     <div class="dock-now-wrap">
       <button class="dock-now" id="dockNow" aria-label="Abrir o player">
-        <span class="cover cover-sm empty" data-cover="128"></span>
+        <span class="cover cover-sm empty" data-cover="512"></span>
         <span class="dock-meta"><span class="t1" data-np-title>Nada tocando</span><span class="t2row"><span class="tech-badge rt-tech dock-badge" data-badge></span><span class="t2" data-np-sub>escolha uma faixa</span></span></span>
       </button>
       <button class="ctl like" data-act="like" data-like aria-label="Curtir"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button><button class="ctl grade-ctl" data-act="grade" data-grade-cur aria-label="Dar nota"><span class="grade-add rt-tech">Nota</span></button>
@@ -171,7 +171,7 @@
         <button class="ctl" data-act="add-playlist" aria-label="Adicionar à playlist" title="Adicionar à playlist"><svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7M18 13v8M14 17h8"/></svg></button>
         <button class="ctl" data-act="share" aria-label="Compartilhar" title="Compartilhar"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M6 11H4v9h16v-9h-2"/></svg></button>
       </div>
-      <p class="rt-tech shuffle-label" data-shuffle-label>EM ORDEM</p>
+      <p class="rt-tech shuffle-label" data-shuffle-label>Em ordem</p>
     </div>
   </div>
   <canvas class="milkdrop" id="milkdrop" data-pane="milkdrop" hidden title="Clique para trocar o preset"></canvas>
@@ -203,10 +203,10 @@
     <button class="mp-ctl like" data-act="like" data-like aria-label="Curtir"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
   </div>
   <div class="mp-pop" data-mp-pop hidden>
-    <span class="rt-tech">OVERLAY</span>
+    <span class="rt-tech">Overlay</span>
     <input type="range" min="20" max="100" step="5" value="70" data-mp-alpha aria-label="Opacidade do overlay">
     <output class="rt-tech" data-mp-alpha-o>70%</output>
-    <button class="mp-off rt-tech" data-mp="overlay-off">DESLIGAR</button>
+    <button class="mp-off rt-tech" data-mp="overlay-off">Desligar</button>
   </div>
 </div>
 

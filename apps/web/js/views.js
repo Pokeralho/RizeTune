@@ -11,6 +11,7 @@ import { MAX_GRADE, gradeBadge, gradeCell, gradeInfo, gradePicker } from './grad
 import { chatView, peopleView, setupChat, setupPeople } from './social.js';
 import { mountSettings as mountExtensions } from './extensions.js';
 import { homeData, homeShelves, mountHome } from './discover.js';
+import { mountHero } from './skins.js';
 import { SHARE_ICON, codeCard, looksLikeCode, shareList, shareTrack } from './share.js';
 
 // ---------------------------------------------------------------- shared renderers
@@ -22,7 +23,7 @@ export const trackRow = (t, i, ctx, opts = {}) => `
     <span class="idx"><small>Nº</small>${String(opts.trackNo ? (t.trackNo ?? i + 1) : i + 1).padStart(3, '0')}</span>
     <span class="cover cover-sm${coverClass(t.album.coverHash)}" ${coverAttrs(t.album.coverHash, 128)}></span>
     <span class="meta"><div class="t1">${esc(t.title)}</div><div class="t2">${esc(t.artist.name)} · ${esc(t.album.title)}${opts.addedBy && t.addedBy ? ` <span class="added-by"><i class="rt-mark"></i> ${esc(t.addedBy)}</span>` : ''}${opts.from ? ` <span class="added-by"><i class="rt-mark"></i> ${esc(t.from)}</span>` : ''}</div></span>
-    <span class="badge-col">${gradeCell(t)}${t.local ? '<span class="tech-badge rt-tech">LOCAL</span>' : t.audio?.lossless ? `<span class="tech-badge lossless rt-tech">${isHiRes(t.audio) ? 'HI-RES' : 'LOSSLESS'}</span>` : ''}</span>
+    <span class="badge-col">${gradeCell(t)}${t.local ? '<span class="tech-badge rt-tech">Local</span>' : t.audio?.lossless ? `<span class="tech-badge lossless rt-tech">${isHiRes(t.audio) ? 'Hi-Res' : 'Lossless'}</span>` : ''}</span>
     <button class="ctl like${S.likes.has(t.id) ? ' on' : ''}" data-like-id="${t.id}" aria-label="Curtir">${ICON.heart}</button>
     <span class="dur">${fmt(t.durationMs)}</span>
     <button class="ctl more" data-more aria-label="Mais opções">${ICON.more}</button>
@@ -36,7 +37,7 @@ const albumCard = (a) => `
 const artistCard = (a) => `
   <a class="card" href="#/artist/${a.id}">
     <span class="cover cover-md empty artist-cover"><b aria-hidden="true">${esc((a.name || '?').slice(0, 1).toUpperCase())}</b></span>
-    <span class="cap"><div class="t1">${esc(a.name)}</div><div class="t2 rt-tech">${a.albumCount ? `${a.albumCount} ${a.albumCount === 1 ? 'ÁLBUM' : 'ÁLBUNS'}` : 'ARTISTA'}</div></span>
+    <span class="cap"><div class="t1">${esc(a.name)}</div><div class="t2 rt-tech">${a.albumCount ? `${a.albumCount} ${a.albumCount === 1 ? 'álbum' : 'álbuns'}` : 'Artista'}</div></span>
   </a>`;
 const mosaic = (covers) => covers.length >= 4
   ? `<span class="cover cover-md mosaic">${covers.slice(0, 4).map((h) => `<i ${coverAttrs(h, 128)}></i>`).join('')}</span>`
@@ -51,8 +52,8 @@ const importCard = (i) => {
   const pct = i.total ? Math.round((i.ready / i.total) * 100) : 0;
   return `<div class="import-card${i.done ? ' done' : ''}" data-import-card="${i.id}">
     <div class="import-head">
-      <span class="rt-tech"><i class="rt-mark"></i> ${i.done ? 'IMPORTADA' : 'IMPORTANDO'} DO ${SRC_LABEL[i.source].toUpperCase()}</span>
-      <span class="rt-tech dim">${i.ready}/${i.total} PRONTAS${i.running ? ` • ${i.running} BAIXANDO` : ''}${i.pending - i.running > 0 ? ` • ${i.pending - i.running} NA FILA` : ''}${i.failed ? ` • <b style="color:var(--danger)">${i.failed} FALHARAM</b>` : ''}</span>
+      <span class="rt-tech"><i class="rt-mark"></i> ${i.done ? 'Importada' : 'Importando'} do ${SRC_LABEL[i.source]}</span>
+      <span class="rt-tech dim">${i.ready}/${i.total} prontas${i.running ? ` • ${i.running} baixando` : ''}${i.pending - i.running > 0 ? ` • ${i.pending - i.running} na fila` : ''}${i.failed ? ` • <b style="color:var(--danger)">${i.failed} falharam</b>` : ''}</span>
     </div>
     <div class="import-bar"><i style="transform:scaleX(${pct / 100})"></i></div>
     <div class="actions" style="margin-top:10px">
@@ -117,7 +118,7 @@ function pickFiles(upload) {
   inp.onchange = () => {
     if (!inp.files?.length) return;
     if (upload) uploadFiles(inp.files);
-    else { const tr = localTracks(inp.files); if (tr.length) { playContext(tr, 0, 'NO COMPUTADOR'); toast(`${tr.length} arquivos locais — tocando sem enviar`); } }
+    else { const tr = localTracks(inp.files); if (tr.length) { playContext(tr, 0, 'No computador'); toast(`${tr.length} arquivos locais — tocando sem enviar`); } }
   };
   inp.click();
 }
@@ -204,7 +205,7 @@ function playlistPicker(anchor, tracks) {
   menu(anchor, [
     { label: 'Nova playlist…', icon: ICON.plus, action: () => createPlaylistModal(tracks.map((t) => t.id)) },
     editable.length ? '-' : null,
-    ...editable.map((p) => ({ label: p.name, hint: p.collaborative ? 'COLAB' : '', action: () => addToPlaylist(p, tracks) })),
+    ...editable.map((p) => ({ label: p.name, hint: p.collaborative ? 'Colab' : '', action: () => addToPlaylist(p, tracks) })),
   ]);
 }
 
@@ -212,15 +213,15 @@ function playlistPicker(anchor, tracks) {
 const views = {
   async blend(id) {
     const d = await api(`/api/blends/${+id}`);
-    bindTracks('blend', d.mix, `BLEND • ${d.with.displayName}`.toUpperCase());
-    for (const k of ['meetingPoint', 'forYou', 'forThem']) bindTracks(`blend-${k}`, d[k], 'BLEND');
-    if (d.bridge) bindTracks('blend-bridge', [d.bridge], 'BLEND • MÚSICA-PONTE');
+    bindTracks('blend', d.mix, `Blend • ${d.with.displayName}`);
+    for (const k of ['meetingPoint', 'forYou', 'forThem']) bindTracks(`blend-${k}`, d[k], 'Blend');
+    if (d.bridge) bindTracks('blend-bridge', [d.bridge], 'Blend • Música-ponte');
     const bars = [['Artistas', d.breakdown.artists], ['Gêneros', d.breakdown.genres], ['Energia', d.breakdown.energy], ['Ritmo', d.breakdown.tempo]]
       .map(([l, v]) => `<div class="bd-row"><span>${l}</span><span class="dial" aria-hidden="true">${Array.from({ length: 20 }, (_, k) => `<i${k < Math.round(v / 5) ? ' class="on"' : ''}></i>`).join('')}</span><b class="rt-tech">${v}%</b></div>`).join('');
     const sect = (key, title, sub) => d[key].length ? `<div class="section-h"><h2>${esc(title)}</h2><span class="dim small">${esc(sub)}</span></div><div class="tracks">${d[key].slice(0, 8).map((t, i) => trackRow(t, i, `blend-${key}`, { from: true })).join('')}</div>` : '';
     return `<a class="btn-ghost tiny-btn" href="#/station">‹ Anteiku</a>
       <section class="blend-hero">
-        <div class="bh-left"><p class="rt-tech dim">VOCÊ + ${esc(d.with.displayName.toUpperCase())} · MISTURA DE HOJE</p>
+        <div class="bh-left"><p class="rt-tech dim">Você + ${esc(d.with.displayName)} · Mistura de hoje</p>
           <div class="bh-pct"><b>${d.compatibility}</b><span>%</span></div><p class="dim">de compatibilidade</p></div>
         <div class="bh-right"><p class="vibe">${esc(d.vibe.label)}</p><p class="dim small">${esc(d.vibe.detail)}</p>
           <div class="actions"><button class="btn-primary magenta" data-play-all="blend">Tocar a mistura</button><button class="btn-ghost" data-blend-save="${d.id}">Salvar como playlist</button></div></div>
@@ -242,14 +243,14 @@ const views = {
   async home() {
     // personal shelves (js/discover.js): built from your plays, likes and grades only
     const d = await homeData();
-    bindTracks('all', d.tracks, 'BIBLIOTECA • TUDO');
+    bindTracks('all', d.tracks, 'Biblioteca');
     if (LOCAL && !PC && !d.tracks.length) return localWelcome();
-    return `
-      ${chapter({ no: 1, title: 'Início', kanji: '区', kicker: `Capítulo 01 · On air${d.tracks.length ? ` · ${d.tracks.length} ${d.tracks.length === 1 ? 'faixa' : 'faixas'}` : ''}${LOCAL ? ' · local' : ''}${L.jam ? ` · Jam ${L.jam.code}` : ''}`,
+    return `<div data-hero></div>
+      ${chapter({ title: 'Início', kicker: `No ar${d.tracks.length ? ` · ${d.tracks.length} ${d.tracks.length === 1 ? 'faixa' : 'faixas'}` : ''}${LOCAL ? ' · local' : ''}${L.jam ? ` · Jam ${L.jam.code}` : ''}`,
         sub: `${greeting()}, <b>${esc(S.profile?.displayName || S.user.username)}</b>. A rádio está na sua frequência.` })}
       ${LOCAL ? localBanner() : ''}
       ${PC ? '' : weatherSlot()}
-      ${d.tracks.length ? `<div class="actions">
+      ${d.tracks.length ? `<div class="actions home-actions">
         ${d.home.firstRun ? '' : '<button class="btn-primary" data-play-all="all" data-mode="smart">Smart Shuffle na biblioteca</button>'}
         ${!canImport() ? '' : '<button class="btn-ghost rt-tech" data-import-playlist>⇣ Importar playlist</button>'}
         <button class="btn-ghost rt-tech" data-radio>Smart Radio</button>
@@ -261,7 +262,7 @@ const views = {
   },
 
   async search() {
-    return `${chapter({ no: 2, title: 'Buscar', kanji: '探', kicker: 'Capítulo 02 · Busca', sub: 'Sintonize algo: música, artista, álbum ou um link de playlist.' })}
+    return `${chapter({ title: 'Buscar', sub: 'Sintonize algo: música, artista, álbum ou um link de playlist.' })}
       <label class="search-field"><span class="rt-tech">Procurar</span><input class="search-input" id="q" type="search" placeholder="Música, artista ou álbum" autocomplete="off" value="${esc(sessionStorage.getItem('rm_q') || '')}"></label>
       <div class="actions search-tools"><button class="btn-ghost rt-tech" data-open-code>Abrir código</button></div>
       <div id="results"></div>`;
@@ -273,7 +274,7 @@ const views = {
     let body;
     if (sub === 'mine') {
       const tracks = await api('/api/uploads');
-      bindTracks('lib', tracks, 'MINHAS MÚSICAS');
+      bindTracks('lib', tracks, 'Minhas músicas');
       body = `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-upload>⇪ Enviar músicas para o servidor</button>
         <button class="btn-ghost rt-tech" data-local-play>▶ Tocar arquivos do computador (sem enviar)</button>
         ${tracks.length ? `<button class="btn-ghost rt-tech" data-play-all="lib">▶ Tocar ${tracks.length}</button>` : ''}</div>
@@ -281,8 +282,8 @@ const views = {
         ${tracks.length ? `<div class="tracks">${tracks.map((t, i) => trackRow(t, i, 'lib')).join('')}</div>` : empty('Você ainda não enviou músicas.')}`;
     } else if (sub === 'tracks' || sub === 'liked') {
       const tracks = await api(sub === 'liked' ? '/api/likes' : LOCAL ? '/api/tracks' : '/api/tracks?limit=1000');
-      bindTracks('lib', tracks, sub === 'liked' ? 'CURTIDAS' : 'BIBLIOTECA • FAIXAS');
-      body = tracks.length ? `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-play-all="lib">▶ Tocar</button><button class="btn-ghost rt-tech" data-play-all="lib" data-mode="real">Aleatório</button><span class="rt-tech dim">${tracks.length} ${tracks.length === 1 ? "FAIXA" : "FAIXAS"}</span></div>
+      bindTracks('lib', tracks, sub === 'liked' ? 'Curtidas' : 'Biblioteca');
+      body = tracks.length ? `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-play-all="lib">▶ Tocar</button><button class="btn-ghost rt-tech" data-play-all="lib" data-mode="real">Aleatório</button><span class="rt-tech dim">${tracks.length} ${tracks.length === 1 ? "faixa" : "faixas"}</span></div>
               <div class="tracks">${tracks.map((t, i) => trackRow(t, i, 'lib')).join('')}</div>` : empty(sub === 'liked' ? 'Nenhuma curtida ainda. Toque no coração de qualquer faixa.' : 'Sem faixas.');
     } else if (sub === 'grades') {
       body = await gradesBody();
@@ -292,50 +293,50 @@ const views = {
       body = `<div class="actions" style="margin:0 0 18px">${!canImport() ? '' : `<button class="btn-primary" data-import-playlist>⇣ Importar do Spotify / ${PC ? 'Deezer / Apple Music / ' : ''}YouTube</button>`}<button class="${LOCAL ? 'btn-primary' : 'btn-ghost rt-tech'}" data-new-playlist>＋ Nova playlist</button></div>
               ${S.playlists.length ? `<div class="grid">${S.playlists.map(playlistCard).join('')}</div>` : empty('Nenhuma playlist ainda.')}`;
     } else { const al = await api(LOCAL ? '/api/albums' : '/api/albums?limit=5000'); body = al.length ? `<div class="grid">${al.map(albumCard).join('')}</div>` : LOCAL ? localWelcome(true) : empty('Biblioteca vazia.'); }
-    return `${chapter({ no: 3, title: 'Biblioteca', kanji: '蔵', kicker: 'Capítulo 03 · Biblioteca', sub: 'Sua rádio, em ordem: álbuns, playlists, curtidas e faixas.' })}
+    return `${chapter({ title: 'Biblioteca', sub: 'Sua rádio, em ordem: álbuns, playlists, curtidas e faixas.' })}
             <div class="chips lib-tabs">${chips}</div>${body}`;
   },
 
   async album(id) {
     const a = await api(`/api/albums/${id}`);
-    bindTracks('album', a.tracks, `ÁLBUM • ${a.title}`.toUpperCase(), { album: a });
+    bindTracks('album', a.tracks, `Álbum • ${a.title}`, { album: a });
     const total = a.tracks.reduce((s, t) => s + (t.durationMs || 0), 0);
     return `<div class="album-hero rt-tone">
         <span class="cover${coverClass(a.coverHash)}" ${coverAttrs(a.coverHash, 512)}></span>
-        <div class="ah-body"><span class="ch-no" aria-hidden="true">#${String(a.tracks.length).padStart(2, '0')}</span><p class="kicker rt-tech">Álbum${a.tracks.some((t) => isHiRes(t.audio)) ? ' · Hi-Res' : a.tracks.some((t) => t.audio.lossless) ? ' · Lossless' : ''}${a.tracks[0]?.genre ? ` · ${esc(a.tracks[0].genre)}` : ''}</p>
+        <div class="ah-body"><p class="kicker rt-tech">Álbum${a.tracks.some((t) => isHiRes(t.audio)) ? ' · Hi-Res' : a.tracks.some((t) => t.audio.lossless) ? ' · Lossless' : ''}${a.tracks[0]?.genre ? ` · ${esc(a.tracks[0].genre)}` : ''}</p>
           <h1>${esc(a.title)}</h1>
-          <div class="by"><a href="#/artist/${a.artist.id}">${esc(a.artist.name)}</a>${a.year ? ` · ${a.year}` : ''}<span class="rt-tech dim"> · ${a.tracks.length} ${a.tracks.length === 1 ? 'FAIXA' : 'FAIXAS'} · ${Math.max(1, Math.round(total / 60000))} MIN</span></div>
+          <div class="by"><a href="#/artist/${a.artist.id}">${esc(a.artist.name)}</a>${a.year ? ` · ${a.year}` : ''}<span class="rt-tech dim"> · ${a.tracks.length} ${a.tracks.length === 1 ? 'faixa' : 'faixas'} · ${Math.max(1, Math.round(total / 60000))} min</span></div>
           <div class="actions"><button class="btn-primary" data-play-all="album">▶ Tocar</button><button class="btn-ghost rt-tech" data-play-all="album" data-mode="real">Aleatório</button><button class="ctl" data-add-all="album" aria-label="Adicionar todas à playlist">${ICON.plus}</button><button class="ctl" data-share="album" aria-label="Compartilhar" title="Compartilhar">${SHARE_ICON}</button></div></div>
-      </div><span class="ch-kanji rt-kanji" aria-hidden="true">蔵</span>
+      </div>
       <div class="tracks">${a.tracks.map((t, i) => trackRow(t, i, 'album', { trackNo: true })).join('')}</div>`;
   },
 
   async artist(id) {
     const a = await api(`/api/artists/${id}`);
-    return `${chapter({ no: a.albums.length, title: esc(a.name), kanji: '人', kicker: `Artista · ${a.albums.length} ${a.albums.length === 1 ? 'álbum' : 'álbuns'}` })}
+    return `${chapter({ title: esc(a.name), kicker: `Artista · ${a.albums.length} ${a.albums.length === 1 ? 'álbum' : 'álbuns'}` })}
             <div class="section-h"><h2>Discografia</h2></div><div class="grid">${a.albums.map(albumCard).join('')}</div>`;
   },
 
   async playlist(id) {
     const [p, imp] = await Promise.all([api(`/api/playlists/${id}`), api(`/api/playlists/${id}/import`).catch(() => null)]);
-    bindTracks('pl', p.tracks, `PLAYLIST • ${p.name}`.toUpperCase(), { playlist: p });
+    bindTracks('pl', p.tracks, `Playlist • ${p.name}`, { playlist: p });
     const covers = p.customCover ? p.covers : [...new Set(p.tracks.map((t) => t.album.coverHash).filter(Boolean))];
     const total = p.tracks.reduce((s, t) => s + (t.durationMs || 0), 0);
     const accent = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '';
     return `<div class="album-hero rt-tone${accent ? ' pl-accent' : ''}"${accent ? ` style="--pl-accent:${accent}"` : ''}>${mosaic(covers)}
-        <div class="ah-body"><span class="ch-no" aria-hidden="true">#${String(p.tracks.length).padStart(2, '0')}</span><p class="kicker rt-tech">Playlist${p.collaborative ? ' · <span class="hot">Colaborativa</span>' : ''}</p>
+        <div class="ah-body"><p class="kicker rt-tech">Playlist${p.collaborative ? ' · <span class="hot">Colaborativa</span>' : ''}</p>
           <h1>${esc(p.name)}</h1>
-          <div class="by">${esc(p.owner.username)}${p.description ? ` · ${esc(p.description)}` : ''}<span class="rt-tech dim"> · ${p.tracks.length} ${p.tracks.length === 1 ? "FAIXA" : "FAIXAS"} · ${Math.max(0, Math.round(total / 60000))} MIN</span></div>
+          <div class="by">${esc(p.owner.username)}${p.description ? ` · ${esc(p.description)}` : ''}<span class="rt-tech dim"> · ${p.tracks.length} ${p.tracks.length === 1 ? "faixa" : "faixas"} · ${Math.max(0, Math.round(total / 60000))} min</span></div>
           <div class="actions">${p.tracks.length ? `<button class="btn-primary" data-play-all="pl">▶ Tocar</button><button class="btn-ghost rt-tech" data-play-all="pl" data-mode="real">Aleatório</button><button class="btn-ghost rt-tech" data-play-all="pl" data-mode="smart">Smart</button><button class="ctl" data-share="pl" aria-label="Compartilhar" title="Compartilhar">${SHARE_ICON}</button>` : ''}
             ${p.mine ? `<button class="ctl" data-pl-edit="${p.id}" aria-label="Editar">${ICON.wrench}</button><button class="ctl" data-pl-delete="${p.id}" aria-label="Excluir">${ICON.trash}</button>` : ''}
-            ${p.canEdit && p.tracks.length > 1 ? `<select class="pl-sort rt-tech" data-pl-sort="${p.id}" aria-label="Ordenar"><option value="">⇅ ORDENAR…</option><option value="title">Por título</option><option value="artist">Por artista</option><option value="album">Por álbum</option><option value="added">Adicionadas recentemente</option><option value="duration">Por duração</option><option value="reverse">Inverter ordem</option><option value="shuffle">Embaralhar de vez</option></select>` : ''}</div></div>
-      </div><span class="ch-kanji rt-kanji" aria-hidden="true">蔵</span>
+            ${p.canEdit && p.tracks.length > 1 ? `<select class="pl-sort rt-tech" data-pl-sort="${p.id}" aria-label="Ordenar"><option value="">⇅ Ordenar…</option><option value="title">Por título</option><option value="artist">Por artista</option><option value="album">Por álbum</option><option value="added">Adicionadas recentemente</option><option value="duration">Por duração</option><option value="reverse">Inverter ordem</option><option value="shuffle">Embaralhar de vez</option></select>` : ''}</div></div>
+      </div>
       ${imp ? importCard(imp) : ''}
       ${p.tracks.length ? `<div class="tracks">${p.tracks.map((t, i) => trackRow(t, i, 'pl', { addedBy: p.collaborative })).join('')}</div>` : imp ? '' : empty('Playlist vazia. Use o menu ⋯ de qualquer faixa → “Adicionar à playlist”.')}`;
   },
 
   async station() {
-    if (LOCAL) return `${chapter({ no: 6, title: 'Rize Recap', kanji: '録', kicker: 'Capítulo 06 · Só neste aparelho', sub: 'O relatório do que você ouviu. Escolha o período.' })}
+    if (LOCAL) return `${chapter({ title: 'Rize Recap', kicker: 'Só neste aparelho', sub: 'O relatório do que você ouviu. Escolha o período.' })}
       <div class="chips">${[['week', '7 dias'], ['month', '30 dias'], ['year', 'Ano'], ['all', 'Tudo']].map(([k, l]) => `<button class="chip" data-rewind="${k}" aria-pressed="${k === 'month'}">${l}</button>`).join('')}</div>
       <div id="rewind" class="rewind"></div>`;
     const [peers, blends] = await Promise.all([api('/api/chat/peers'), api('/api/blends')]);
@@ -347,7 +348,7 @@ const views = {
         ? `<div class="blend-invite">${ava(b.with, 44)}<span class="meta"><span class="t1">${esc(b.with.displayName)} quer fazer um Blend</span><span class="t2">uma mistura dos dois gostos, nova todo dia</span></span><button class="btn-primary" data-blend-accept="${b.id}">Aceitar</button><button class="btn-ghost" data-blend-decline="${b.id}">Agora não</button></div>`
         : `<div class="blend-invite out">${ava(b.with, 36)}<span class="meta"><span class="t1">${esc(b.with.displayName)}</span><span class="t2">convite enviado, esperando aceitar</span></span><button class="btn-ghost" data-blend-leave="${b.id}">Cancelar</button></div>`).join('');
     const candidates = peers.filter((p) => p.username !== 'admin' && !busy.has(p.id));
-    return `${chapter({ no: 6, title: 'Anteiku', kanji: '喫', kicker: 'Capítulo 06 · Social', sub: 'Jam, Connect e Recap — onde todo mundo se encontra.' })}
+    return `${chapter({ title: 'Anteiku', sub: 'Jam, Connect e Recap — onde todo mundo se encontra.' })}
       <div class="station-grid">
         <section class="panel-card jam-card" id="jamCard"></section>
         <section class="panel-card" id="connectCard"></section>
@@ -364,8 +365,8 @@ const views = {
     if (LOCAL) return localSettings();
     const isAdmin = S.user.isAdmin;
     const [stats, jobs] = await Promise.all([isAdmin ? api('/api/admin/stats').catch(() => null) : null, api('/api/jobs').catch(() => [])]);
-    return `${chapter({ no: 7, title: 'Ajustes', kanji: '設', kicker: 'Capítulo 07 · Sala de controle', sub: 'Aparência, perfil, senha e os seus pedidos.' })}
-      ${stats ? `<div class="stat-row">${[['FAIXAS', stats.tracks], ['ÁLBUNS', stats.albums], ['ARTISTAS', stats.artists], ['HORAS', Math.round(stats.library_ms / 3600000)], ['GB', (stats.library_bytes / 1e9).toFixed(1)], ['PLAYS', stats.play_events]]
+    return `${chapter({ title: 'Ajustes', kicker: 'Sala de controle', sub: 'Aparência, perfil, senha e os seus pedidos.' })}
+      ${stats ? `<div class="stat-row">${[['Faixas', stats.tracks], ['Álbuns', stats.albums], ['Artistas', stats.artists], ['Horas', Math.round(stats.library_ms / 3600000)], ['GB', (stats.library_bytes / 1e9).toFixed(1)], ['Plays', stats.play_events]]
         .map(([k, v]) => `<div class="stat"><b>${v}</b><span class="rt-tech">${k}</span></div>`).join('')}</div>` : ''}
       <div class="station-grid">
         ${appearanceCard()}
@@ -381,8 +382,8 @@ const views = {
       </div>
       <div data-ext-settings></div>
       ${isAdmin ? `<div class="actions" style="margin-top:18px"><button class="btn-ghost rt-tech" data-scan>Re-escanear biblioteca do HDD</button></div>` : ''}
-      ${hunt() ? `<div class="section-h"><h2>Seus pedidos</h2><span class="rt-tech dim">CAÇAR</span></div>
-      <div class="jobs">${jobs.length ? jobs.map((j) => `<div class="job ${j.status}"><span class="rt-tech">${j.status.toUpperCase()}</span>
+      ${hunt() ? `<div class="section-h"><h2>Seus pedidos</h2><span class="rt-tech dim">Caçar</span></div>
+      <div class="jobs">${jobs.length ? jobs.map((j) => `<div class="job ${j.status}"><span class="rt-tech">${j.status}</span>
         <span>${esc(j.payload.query || j.payload.url || (j.kind === 'override' ? `override #${j.payload.trackId}` : `deezer:${j.payload.deezerId}`))}</span>
         <span class="dim">${esc(j.error || j.stage || '')}</span>${j.trackId ? `<button class="btn-ghost rt-tech" data-play-track="${j.trackId}">▶</button>` : ''}</div>`).join('') : '<p class="dim">Nenhum pedido ainda.</p>'}</div>` : ''}`;
   },
@@ -400,16 +401,16 @@ async function gradesBody() {
     <button class="chip" role="radio" data-grade-filter="0" aria-checked="${!gradeFilter}">Todas <span class="dim">${all.length}</span></button>
     ${levels.map((g) => `<button class="chip" role="radio" data-grade-filter="${g}" aria-checked="${gradeFilter === g}">${gradeBadge(g)} <span class="dim">${counts.get(g)}</span></button>`).join('')}</div>`;
   const best = all.filter((t) => t.grade >= Math.min(MAX_GRADE, levels[0]) - 1);
-  bindTracks('grade-best', best, 'NOTAS • AS MELHORES');
+  bindTracks('grade-best', best, 'As melhores notas');
   const sections = levels.filter((g) => !gradeFilter || g === gradeFilter).map((g) => {
     const list = all.filter((t) => t.grade === g), ctx = `grade-${g}`, info = gradeInfo(g);
-    bindTracks(ctx, list, info.name.toUpperCase());
+    bindTracks(ctx, list, info.name);
     return `<section class="grade-sec">
       <div class="section-h"><h2 class="grade-h">${gradeBadge(g, ' big')} <span>${info.name}<small class="dim"> · ${info.hint}</small></span></h2>
         <span class="actions" style="margin:0"><button class="btn-ghost rt-tech" data-play-all="${ctx}">▶ Tocar ${list.length}</button><button class="btn-ghost rt-tech" data-play-all="${ctx}" data-mode="real">Shuffle</button></span></div>
       <div class="tracks">${list.map((t, i) => trackRow(t, i, ctx)).join('')}</div></section>`;
   }).join('');
-  return `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-play-all="grade-best">▶ Tocar as melhores</button><span class="rt-tech dim">${all.length} ${all.length === 1 ? 'FAIXA' : 'FAIXAS'} COM NOTA</span></div>
+  return `<div class="actions" style="margin:0 0 14px"><button class="btn-primary" data-play-all="grade-best">▶ Tocar as melhores</button><span class="rt-tech dim">${all.length} ${all.length === 1 ? 'faixa' : 'faixas'} com nota</span></div>
     ${filter}${sections}`;
 }
 
@@ -452,7 +453,7 @@ export async function route(opts = {}) {
   if (view === 'search') setupSearch();
   if (view === 'station') { renderJam(); renderConnect(); loadRewind('month'); }
   if (view === 'settings') { if (!LOCAL) setupSettings(); bindCustomize(() => route({ keepScroll: true })); bindAppearance(); bindDiscord(); bindYtDiag(); mountExtensions($('[data-ext-settings]', el)); }
-  if (view === 'home') { renderWeather(); mountHome(el); }
+  if (view === 'home') { renderWeather(); mountHome(el); mountHero(el); }
   if (view === 'people') setupPeople(() => route({ keepScroll: true }));
   if (view === 'chat') setupChat();
 }
@@ -514,20 +515,20 @@ function setupSearch() {
     if (LOCAL && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty('Links do YouTube/Spotify funcionam no app de PC (RizeTune Local) — aqui, toque as músicas que estão no aparelho.'); return; }
     if (!LOCAL && !hunt() && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty('Este servidor está com o Caçar desligado: links do YouTube e de playlists não são baixados.'); return; }
     if (VIDEO_LINK.test(v) && !PLAYLIST_LINK.test(v)) {
-      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> LINK DO YOUTUBE</span></div>
+      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> Link do YouTube</span></div>
         <p class="dim" style="margin:8px 0 0">Tocar este vídeo e guardar a música no servidor?</p>
         <div class="actions"><button class="btn-primary" data-yt-url="${esc(v)}">▶ Tocar este vídeo</button></div></div>`;
       return;
     }
     if (PLAYLIST_LINK.test(v)) {
-      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> LINK DE PLAYLIST DETECTADO</span></div>
+      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> Link de playlist</span></div>
         <p class="dim" style="margin:8px 0 0">Importar como playlist do RizeTune e baixar as músicas para o servidor?</p>
         <div class="actions"><button class="btn-primary" data-import-playlist="${esc(v)}">⇣ Importar playlist</button></div></div>`;
       return;
     }
     const r = await api('/api/search?q=' + encodeURIComponent(v));
     if (q.value.trim() !== v) return;
-    bindTracks('search', r.tracks, `BUSCA • ${v}`.toUpperCase());
+    bindTracks('search', r.tracks, `Busca • ${v}`);
     if (LOCAL) {
       out.innerHTML = r.tracks.length + r.albums.length + r.artists.length ? `
         ${r.tracks.length ? `<div class="section-h"><h2>Faixas</h2><span class="rt-tech dim">${r.tracks.length}</span></div><div class="tracks">${r.tracks.slice(0, 30).map((x, i) => trackRow(x, i, 'search')).join('')}</div>` : ''}
@@ -537,13 +538,13 @@ function setupSearch() {
       return;
     }
     out.innerHTML = `
-      ${r.tracks.length ? `<div class="section-h"><h2>No acervo</h2><span class="rt-tech hot"><i class="rt-mark"></i> LOCAL</span></div>
+      ${r.tracks.length ? `<div class="section-h"><h2>No acervo</h2><span class="rt-tech hot"><i class="rt-mark"></i> Suas músicas</span></div>
         <div class="tracks">${r.tracks.slice(0, 10).map((x, i) => trackRow(x, i, 'search')).join('')}</div>` : ''}
       ${r.albums.length ? `<div class="section-h"><h2>Álbuns</h2></div><div class="grid">${r.albums.slice(0, 6).map(albumCard).join('')}</div>` : ''}
       ${r.artists.length ? `<div class="section-h"><h2>Artistas</h2></div><div class="grid">${r.artists.slice(0, 6).map(artistCard).join('')}</div>` : ''}
-      ${hunt() ? `<div class="section-h"><h2>Tocar agora</h2><span class="rt-tech dim">FICA SALVA NO SERVIDOR</span></div>
+      ${hunt() ? `<div class="section-h"><h2>Tocar agora</h2><span class="rt-tech dim">Fica salva no servidor</span></div>
       <div class="tracks" id="discover">${countdown('Sintonizando')}</div>
-      <div class="section-h"><h2>No YouTube</h2><span class="rt-tech dim">VERSÕES RARAS, COVERS, AO VIVO</span></div>
+      <div class="section-h"><h2>No YouTube</h2><span class="rt-tech dim">Versões raras, covers, ao vivo</span></div>
       <div class="tracks" id="ytres">${countdown('Procurando no YouTube')}</div>
       <div id="ytpl"></div>
       <div class="actions"><button class="btn-ghost rt-tech" data-ingest-url>Colar link (YouTube / SoundCloud / Bandcamp)</button></div>` : ''}`;
@@ -559,10 +560,10 @@ function setupSearch() {
     }).catch(() => { const el = $('#ytres'); if (el) el.innerHTML = ''; });
     api('/api/discover/youtube-playlists?q=' + encodeURIComponent(v)).then((list) => {
       if (q.value.trim() !== v || !list.length) return;
-      $('#ytpl').innerHTML = `<div class="section-h"><h2>Playlists no YouTube</h2><span class="rt-tech dim">OUVIR AGORA OU IMPORTAR</span></div>
+      $('#ytpl').innerHTML = `<div class="section-h"><h2>Playlists no YouTube</h2><span class="rt-tech dim">Ouvir agora ou importar</span></div>
         <div class="tracks">${list.map((p) => `<div class="row discover-row yt-row">
           <span class="cover yt-thumb" style="background-image:url('${esc(p.thumb || '')}')"></span>
-          <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">PLAYLIST · ${esc(p.channel)}${p.count ? ' · ' + p.count + ' faixas' : ''}</div></span>
+          <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">Playlist · ${esc(p.channel)}${p.count ? ' · ' + p.count + ' faixas' : ''}</div></span>
           <span></span><button class="btn-ghost rt-tech" data-import-playlist="${esc(p.url)}" title="Importar">⇣</button>
           <button class="ingest listen" data-yt-list="${esc(p.listId)}" data-yt-list-name="${esc(p.title)}" title="Ouvir agora"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" class="fill"/></svg></button><span></span></div>`).join('')}</div>`;
     }).catch(() => {});
@@ -645,7 +646,7 @@ async function loadRewind(period) {
   $$('[data-rewind]').forEach((c) => c.setAttribute('aria-pressed', c.dataset.rewind === period));
   box.innerHTML = countdown('Montando seu Recap');
   const r = await api(`/api/rewind?period=${period}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
-  bindTracks('rewind', r.topTracks, 'RIZE RECAP');
+  bindTracks('rewind', r.topTracks, 'Rize Recap');
   const maxClock = Math.max(1, ...r.clock);
   const typeLabel = LISTENER[r.listenerType] ?? '—';
   const rate = rateOf(r.minutes);
@@ -788,10 +789,10 @@ function onRow(w, wide) {
     <button class="ingest listen" data-on-play="${esc(w.key)}" title="Ouvir agora">${PLAY_ICON}</button>
     <span data-on-dlbox="${esc(w.key)}">${onDlBtn(w.key)}</span><span></span></div>`;
 }
-const onShell = () => `<div class="section-h"><h2>Da internet</h2><span class="rt-tech dim">▶ OUVIR AGORA • ⇩ BAIXAR NO PC</span></div>
+const onShell = () => `<div class="section-h"><h2>Da internet</h2><span class="rt-tech dim">▶ Ouvir agora • ⇩ Baixar no PC</span></div>
   <div class="tracks" id="onDz">${countdown('Sintonizando')}</div>
   <div id="onPl"></div>
-  <div class="section-h"><h2>No YouTube</h2><span class="rt-tech dim">VERSÕES RARAS, COVERS, AO VIVO</span></div>
+  <div class="section-h"><h2>No YouTube</h2><span class="rt-tech dim">Versões raras, covers, ao vivo</span></div>
   <div class="tracks" id="onYt">${countdown('Procurando no YouTube')}</div>`;
 async function renderOnline(v, still) {
   const o = await onlineMod(); if (!o) return;
@@ -801,10 +802,10 @@ async function renderOnline(v, still) {
   o.youtubePlaylists(v).then((list) => {
     if (!still() || !list.length) return;
     const el = $('#onPl'); if (!el) return;
-    el.innerHTML = `<div class="section-h"><h2>Playlists no YouTube</h2><span class="rt-tech dim">OUVIR AGORA OU IMPORTAR</span></div>
+    el.innerHTML = `<div class="section-h"><h2>Playlists no YouTube</h2><span class="rt-tech dim">Ouvir agora ou importar</span></div>
       <div class="tracks">${list.slice(0, 8).map((p) => `<div class="row discover-row yt-row">
         <span class="cover yt-thumb" style="background-image:url('${esc(p.thumb || '')}')"></span>
-        <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">PLAYLIST${p.channel ? ' · ' + esc(p.channel) : ''}${p.count ? ' · ' + p.count + ' músicas' : ''}</div></span>
+        <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">Playlist${p.channel ? ' · ' + esc(p.channel) : ''}${p.count ? ' · ' + p.count + ' músicas' : ''}</div></span>
         <button class="ingest listen" data-on-pl="${esc(p.url)}" data-on-pl-name="${esc(p.title)}" title="Ouvir agora">${PLAY_ICON}</button>
         <button class="ingest" data-on-import="${esc(p.url)}" data-on-pl-name="${esc(p.title)}" title="Importar como playlist">⇣</button><span></span></div>`).join('')}</div>`;
   }).catch(() => {});
@@ -853,7 +854,7 @@ function localImportModal(prefill = '') {
 }
 function onLinkCard(v) {
   const o = onMod.__m;
-  if (o?.IMPORT_LINK.test(v) || PLAYLIST_LINK.test(v)) { const src = o?.sourceName(v) ?? 'YouTube'; return `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${/\/album\//.test(v) ? 'ÁLBUM' : 'PLAYLIST'} DO ${esc(src.toUpperCase())}</span></div>
+  if (o?.IMPORT_LINK.test(v) || PLAYLIST_LINK.test(v)) { const src = o?.sourceName(v) ?? 'YouTube'; return `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${/\/album\//.test(v) ? 'Álbum' : 'Playlist'} do ${esc(src.toUpperCase())}</span></div>
     <p class="dim" style="margin:8px 0 0">Ouvir agora, ou importar como uma playlist sua (o que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa).</p>
     <div class="actions"><button class="btn-ghost rt-tech" data-on-pl="${esc(v)}" data-on-pl-name="${esc(src)}">▶ Ouvir agora</button><button class="btn-primary" data-on-import="${esc(v)}">⇣ Importar playlist</button></div></div>`; }
   const id = /(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/.exec(v)?.[1];
@@ -916,7 +917,7 @@ async function onClick(t) {
     try {
       const r = await o.readLink(d.onPl);
       if (!r.items.length) toast('Playlist vazia ou privada', 'error');
-      else { await playContext(r.items.map((w) => o.dto(w)), 0, `${r.source} • ${r.title || d.onPlName || ''}`.toUpperCase()); toast(`${r.items.length} músicas na fila`); }
+      else { await playContext(r.items.map((w) => o.dto(w)), 0, `${r.source} • ${r.title || d.onPlName || ''}`); toast(`${r.items.length} músicas na fila`); }
     } catch (e) { toast('Não abriu a playlist: ' + e.message, 'error'); } finally { b.classList.remove('busy-listen'); }
   } else if (d.onImport) {
     b.disabled = true;
@@ -992,7 +993,7 @@ $('#view').addEventListener('click', async (e) => {
       <div class="actions"><button type="button" class="btn-ghost" data-close>Cancelar</button><button class="btn-primary">Trazer</button></div></form>`, {
       onMount: (el, close) => $('#urlForm', el).addEventListener('submit', (ev) => { ev.preventDefault(); ingest({ url: new FormData(ev.target).get('url') }); close(); }),
     });
-  } else if (d.playTrack) { const tr = await getTrack(+d.playTrack); playContext([tr], 0, 'CAÇAR'); }
+  } else if (d.playTrack) { const tr = await getTrack(+d.playTrack); playContext([tr], 0, 'Caçar'); }
   else if (d.jamCreate !== undefined) createJam();
   else if (d.jamLeave !== undefined) leaveJam();
   else if (d.jamDequeue) send({ type: 'jam.dequeue', key: d.jamDequeue });
@@ -1070,20 +1071,20 @@ function localPickers(primary = true) {
 }
 function localBanner() {
   const need = LIB().lib.needsPermission.map((id) => LIB().lib.sources.find((s) => s.id === id)).filter(Boolean);
-  return need.length ? `<div class="import-card local-reconnect"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> PERMISSÃO DA PASTA</span></div>
+  return need.length ? `<div class="import-card local-reconnect"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> Permissão da pasta</span></div>
     <p class="dim" style="margin:8px 0 0">O navegador pede para confirmar o acesso às suas músicas a cada sessão.</p>
     <div class="actions">${need.map((s) => `<button class="btn-primary" data-local-reconnect="${s.id}">▶ Permitir “${esc(s.name)}”</button>`).join('')}</div></div>` : '';
 }
 function localWelcome(inline = false) {
   const folders = LIB().supportsFolders();
-  return `${inline ? '' : chapter({ no: 1, title: 'Início', kanji: '区', kicker: `Capítulo 01 · Edição local${PC ? '' : ' · sem conta'} · sem servidor`, sub: 'Sua rádio, suas músicas. Tudo fica neste aparelho.' })}
+  return `${inline ? '' : chapter({ title: 'Início', kicker: `Edição local${PC ? '' : ' · sem conta'} · sem servidor`, sub: 'Sua rádio, suas músicas. Tudo fica neste aparelho.' })}
     <section class="panel-card local-welcome">
       <h3>Traga suas músicas</h3>
       <p class="dim">${folders
         ? 'Escolha a pasta onde ficam suas músicas (MP3, FLAC, M4A, Opus, WAV). O RizeTune lê os arquivos direto dela — nada é copiado nem enviado para lugar nenhum.'
         : 'Escolha os arquivos (ou uma pasta inteira). Eles ficam guardados só neste navegador, para tocar mesmo offline — nada é enviado para lugar nenhum.'}</p>
       ${localPickers()}
-      <p class="rt-tech dim small"><i class="rt-mark"></i> CAPAS, LETRAS SINCRONIZADAS, REPLAYGAIN, SMART RADIO E RIZE RECAP — TUDO NO SEU APARELHO</p>
+      <p class="rt-tech dim small"><i class="rt-mark"></i> Capas, letras sincronizadas, ReplayGain, Smart Radio e Rize Recap, tudo no seu aparelho</p>
     </section>`;
 }
 async function localSettings() {
@@ -1092,8 +1093,8 @@ async function localSettings() {
   const n = (id) => lib.tracks.filter((t) => t.src === id).length;
   const est = await navigator.storage?.estimate?.().catch(() => null);
   const hours = Math.round(lib.tracks.reduce((s, t) => s + (t.durationMs || 0), 0) / 3600000);
-  return `${chapter({ no: 7, title: 'Ajustes', kanji: '設', kicker: 'Capítulo 07 · Edição local', sub: 'Aparência, suas pastas, letras e backup.' })}
-    <div class="stat-row">${[['FAIXAS', lib.tracks.length], ['ÁLBUNS', new Set(lib.tracks.map((t) => t.albumTitle + t.albumArtistName)).size], ['ARTISTAS', new Set(lib.tracks.map((t) => t.artistName)).size], ['HORAS', hours], ['LOSSLESS', lib.tracks.filter((t) => t.lossless).length]]
+  return `${chapter({ title: 'Ajustes', kicker: 'Edição local', sub: 'Aparência, suas pastas, letras e backup.' })}
+    <div class="stat-row">${[['Faixas', lib.tracks.length], ['Álbuns', new Set(lib.tracks.map((t) => t.albumTitle + t.albumArtistName)).size], ['Artistas', new Set(lib.tracks.map((t) => t.artistName)).size], ['Horas', hours], ['Lossless', lib.tracks.filter((t) => t.lossless).length]]
       .map(([k, v]) => `<div class="stat"><b>${v}</b><span class="rt-tech">${k}</span></div>`).join('')}</div>
     <div class="station-grid">
       <section class="panel-card"><h3>Suas músicas</h3>
@@ -1103,7 +1104,7 @@ async function localSettings() {
           ${s.kind === 'downloads' ? '<button class="btn-ghost" data-on-dlopen>Abrir pasta</button>' : `<button class="btn-ghost" data-local-remove="${s.id}" aria-label="Remover ${esc(s.name)}">Remover</button>`}</div>`).join('')}</div>` : '<p class="dim">Nenhuma pasta ainda.</p>'}
         ${localPickers(false)}
         ${lib.sources.length ? '<div class="actions"><button class="btn-ghost rt-tech" data-local-rescan>↻ Procurar músicas novas</button></div>' : ''}
-        ${est ? `<p class="rt-tech dim small">ESPAÇO DO NAVEGADOR: ${(est.usage / 1e9).toFixed(2)} GB USADOS${supportsFolders() ? ' (PASTAS NÃO OCUPAM ESPAÇO)' : ''}</p>` : ''}
+        ${est ? `<p class="rt-tech dim small">Espaço do navegador: ${(est.usage / 1e9).toFixed(2)} GB usados${supportsFolders() ? ' (pastas não ocupam espaço)' : ''}</p>` : ''}
       </section>
       ${customizeCard()}
       ${appearanceCard()}
@@ -1118,7 +1119,7 @@ async function localSettings() {
           <label class="btn-ghost rt-tech file-btn">⇧ Restaurar<input type="file" accept="application/json,.json" data-local-restore hidden></label></div></section>
     </div>
     <div data-ext-settings></div>
-    <p class="rt-tech dim small" style="margin-top:22px"><i class="rt-mark"></i> RIZETUNE LOCAL • FUNCIONA OFFLINE • NADA SAI DO SEU APARELHO</p>`;
+    <p class="rt-tech dim small" style="margin-top:22px"><i class="rt-mark"></i> Funciona sem internet. Nada sai do seu aparelho.</p>`;
 }
 async function afterLibraryChange(msg) {
   await Promise.all([refreshLikes(), refreshPlaylists()]);
@@ -1169,7 +1170,7 @@ if (LOCAL) {
   window.RM_READY.then(() => {
     LIB().onProgress((p) => {
       pill.hidden = !p;
-      if (p) pill.textContent = p.total ? `${p.phase.toUpperCase()} ${p.done}/${p.total}${p.source ? ' • ' + p.source.toUpperCase() : ''}` : `${p.phase.toUpperCase()}…`;
+      if (p) pill.textContent = p.total ? `${p.phase} ${p.done}/${p.total}${p.source ? ' • ' + p.source : ''}` : `${p.phase}…`;
     });
     // any scan (a finished download, a reconnected folder…) refreshes the open views and the Início signals
     LIB().onChange(() => emit('library-updated'));

@@ -1,10 +1,13 @@
 [English](DESIGN.md) · **Português (Brasil)**
 
-# Design system do RizeTune: "20区 · Ink & Kakugan"
+# Design system do RizeTune
+
+O app tem quatro estilos. O **Original** ("20区 · Ink & Kakugan") é o padrão e o assunto da maior parte desta página; a
+[seção 10](#10-os-outros-estilos) trata do Kakugan, da Sintonia e do Capa.
 
 O RizeTune parece um tankōbon de Tokyo Ghoul que dá para tocar: páginas preto-nanquim, papel cor de osso e um único
 carmesim que só aparece onde algo está *vivo*. Ele recusa o visual neon/vidro comum em apps de música (nada de
-gradiente em texto, brilho, vidro, interface em pílulas arredondadas ou ciano/magenta). Cada motivo abaixo vem do
+gradiente em texto, brilho, vidro, interface em formato de pílula ou ciano/magenta). Cada motivo abaixo vem do
 mundo visual da série e é usado como **sistema**, não como adesivo. Nada de arte de personagens, logos ou capturas do
 anime ou do mangá: só tipografia, nanquim, retícula, números e cor.
 
@@ -28,7 +31,7 @@ cresce a partir do botão e a página se inverte por trás dela (instantânea co
 | `--page` | `#0b0a0a` | `#ebe3d6` | `#eef1f4` | Fundo do app |
 | `--sheet` | `#131111` | `#e1d8c9` | `#e2e7ec` | Painéis, cards, campos |
 | `--sheet-2` | `#1c1919` | `#d6ccbb` | `#d4dbe2` | Linhas em hover, elevado |
-| `--ink` | `#ece4d8` | `#0b0a0a` | `#0d1117` | Texto principal e bordas de 2 px dos painéis ("nanquim") |
+| `--ink` | `#ece4d8` | `#0b0a0a` | `#0d1117` | Texto principal ("nanquim") |
 | `--ink-2` | `#a69e93` | `#4a4540` | `#3c4652` | Texto secundário |
 | `--ink-3` | `#8a8279` | `#615a52` | `#56616d` | Apagado, legendas (ajustado para contraste de 4,5:1) |
 | `--rule` | `rgba(236,228,216,.14)` | `rgba(11,10,10,.16)` | `rgba(13,17,23,.14)` | Fios finos, separadores de linha |
@@ -47,8 +50,8 @@ tela. O tom de osso/papel é proposital (papel de mangá), não um padrão "prem
 
 | Papel | Fonte | Especificação |
 | :--- | :--- | :--- |
-| Títulos de capítulo / display | **Rajdhani Bold** | CAIXA-ALTA, entrelinha .86, espaçamento -0.01em, 56–120 px; numerais nas marcas de capítulo |
-| Rótulos, tempos, tags, botões | **Rajdhani SemiBold** | CAIXA-ALTA, +0.12em, 11–13 px, numerais tabulares |
+| Títulos de tela / display | **Rajdhani Bold** | Caixa normal, entrelinha .92, espaçamento -0.015em |
+| Rótulos, tempos, tags, botões | **Rajdhani SemiBold** | Caixa normal, +0.01em, 13–14 px, numerais tabulares |
 | Corpo, listas, letras | **Inter** | 400/600, 14–16 px |
 | Ornamentos em kanji | Mincho do sistema: `"Yu Mincho","YuMincho","Hiragino Mincho ProN","Noto Serif CJK JP","Noto Serif JP","MS Mincho",serif` | Só decorativos (`aria-hidden`), na vertical (`writing-mode: vertical-rl`) |
 
@@ -56,64 +59,49 @@ Outfit e JetBrains Mono não são usadas. Letras: Inter 700, linha ativa em `--i
 
 ## 4. Motivos (o sistema)
 
-1. **Marcas de capítulo.** Toda tela abre como um capítulo de mangá: um numeral vazado (`#01`, contorno de 1,5 px em
-   `--ink`, preenchimento transparente), o título em Rajdhani Bold 72–96 px, um subtítulo de uma linha e o kanji da
-   tela na vertical, na borda direita, a 3 % de opacidade e 40 vh de altura. Telas: 01 Início 区 · 02 Buscar 探 ·
-   03 Biblioteca 蔵 · 04 Conversa 話 · 05 Amigos 友 · 06 Anteiku 喫 (o Rize Recap 録 também usa o 06) ·
-   07 Ajustes 設. Páginas de álbum e playlist usam o número de faixas como numeral.
-2. **Painéis.** Cards são quadros de mangá: raio 0, borda de 1,5 px em `--ink` a 22 % de opacidade, calhas de
-   10–12 px. Hover/foco: o painel sobe 3 px para a esquerda e projeta uma **sombra deslocada dura**
-   `4px 4px 0 var(--kakugan)` (erro de registro de impressão, não desfoque). As legendas ficam sob a imagem como a
-   narração de um quadro: título em Inter 600, artista em Rajdhani caixa-alta.
-3. **Retícula.** Pontos de meio-tom (`radial-gradient(var(--ink) .7px, transparent .9px) 0 0 / 5px 5px` a 6–10 % de
-   opacidade) marcam áreas de destaque, cabeçalhos de capítulo, estados vazios e o fundo do Now Playing. Nunca atrás
-   de texto corrido.
-4. **Pincelada.** Uma máscara SVG de pincelada reutilizável (`--stroke`) sublinha o item ativo da navegação e os
-   títulos de seção, pintada em carmesim. Uma mancha de nanquim (`--splatter`) fica atrás da capa no Now Playing.
-5. **O zíper.** Toda barra de busca é o zíper da máscara do Kaneki: o trilho é uma fileira de dentes (2 px de largura
-   a cada 6 px, em `--rule`), os dentes já tocados ficam carmesim e a cabeça é um puxador de zíper (aba de 8 × 16 px
-   com um furo de 3 px). O Waveseek mantém a forma de onda, mas a desenha em barras verticais como dentes.
-6. **Íris kakugan.** O botão de play é um olho: um disco carmesim com um anel de pupila em nanquim. Pausado = fechado
-   (íris em escala .82, a pupila mostra ▶); tocando = íris aberta com o símbolo de pausa. A linha da música atual
-   ganha um ponto de íris de 8 px no lugar das barras de equalizador.
-7. **1000 − 7.** Estados de carregamento contam para trás em Rajdhani: `1000 · 993 · 986 · …` (um passo a cada
-   90 ms), no lugar dos spinners.
-8. **Estados vazios** são um único kanji Mincho grande (空, 96 px, `--ink-3`), uma explicação de uma linha e uma ação.
-9. **Arquivo da CCG.** O Rize Recap aparece como um relatório de investigação: "RELATÓRIO CCG · ARQUIVO Nº …",
-   números num livro-razão e um carimbo carmesim girado **RATE** (C, B, A, S, SS, SSS conforme os minutos ouvidos:
-   <60, <300, <1000, <3000, <8000, ≥8000). A exportação em PNG usa o mesmo layout.
-10. **Numeração de distrito.** Listas são livros-razão: coluna de índice `Nº 001`, separadores finos em `--rule`, sem
-    pílulas arredondadas no hover. Hover = linha em `--sheet-2` + um traço carmesim de 2 px à esquerda.
+1. **Cabeçalho da tela.** Uma linha discreta de contexto (opcional), o título e um subtítulo de uma linha. Sem numerais
+   nem kanji.
+2. **Capas primeiro.** Os cards não têm borda: a capa com cantos `--r`, o título em Inter 600 e o artista embaixo. O
+   hover preenche o card com `--sheet`.
+3. **Retícula.** Pontos de meio-tom a 6–10 % de opacidade marcam áreas de destaque, capas ausentes e o fundo do Now
+   Playing. Nunca atrás de texto corrido.
+4. **O zíper.** Toda barra de busca é o zíper da máscara do Kaneki: uma fileira de dentes, os já tocados em carmesim, com
+   um puxador como cabeça. O Waveseek mantém a forma de onda, mas a desenha em barras verticais como dentes.
+5. **Íris kakugan.** O botão de play é um olho: um disco carmesim com um anel de pupila em nanquim. Pausado = fechado
+   (escala .82, a pupila mostra ▶); tocando = aberto com o símbolo de pausa. A linha da música atual ganha um ponto de
+   íris de 8 px.
+6. **As barras do logo.** Estados vazios as mostram em `--ink-3`, com uma explicação de uma linha e uma ação.
+7. **1000 − 7.** Estados de carregamento contam para trás em Rajdhani: `1000 · 993 · 986 · …` (um passo a cada 90 ms).
+8. **Arquivo da CCG.** O Rize Recap aparece como um relatório de investigação com um carimbo carmesim girado **RATE** (C,
+   B, A, S, SS, SSS conforme os minutos ouvidos: <60, <300, <1000, <3000, <8000, ≥8000). A exportação em PNG usa o mesmo
+   layout.
+9. **Listas** têm uma coluna de índice discreta. Hover = linha em `--sheet-2` + um traço carmesim de 2 px à esquerda.
 
 ## 5. Forma, profundidade, movimento
 
-- Raio **0** em tudo, exceto a íris (círculo) e os avatares (círculo). Botões primários têm um canto cortado de 8 px
-  (entalhe com `clip-path`, como um crachá da CCG).
-- A profundidade vem só de bordas de nanquim e sombras deslocadas duras. Nada de `box-shadow` com desfoque, nada de
-  `backdrop-filter`.
+- Raio: `--r` (6 px) em controles e capas, `--r-lg` (12 px) em cards, diálogos e menus; a íris e os avatares são
+  círculos.
+- A profundidade vem das cores de superfície e de fios finos. Só o que flutua (menus, diálogos, gavetas) tem sombra
+  suave, `--pop-shadow`. Nada de `backdrop-filter`.
 - O movimento é um corte que desliza: toda revelação com clip-path vem junto com um fade e 4–16 px de deslocamento,
   em `--ease-out` (`cubic-bezier(.23,1,.32,1)`); gavetas (Now Playing) usam `--ease-drawer`. Entradas levam
   170–280 ms, saídas 110–170 ms, e menus crescem a partir de quem os abriu. As páginas trocam por uma View Transition
   só no `#view`; a troca de tema é uma revelação circular a partir do botão pressionado. As duas voltam para uma
   troca instantânea se nenhum quadro chegar em 300 ms (`transition()` em `core.js`).
-  **Ajustes > Aparência > Reduzir animações** espelha a configuração do sistema. Pressionar = `translate(1px,1px)` e
-  a sombra deslocada encolhe para 2 px. Nenhuma animação ambiente em loop, exceto a íris tocando e o visualizador
+  **Ajustes > Aparência > Reduzir animações** espelha a configuração do sistema. Pressionar = escala para .97–.98.
+  Nenhuma animação ambiente em loop, exceto a íris tocando e o visualizador
   Kagune. `prefers-reduced-motion` remove as revelações e as transformações.
 
 ## 6. Layout
 
-- **Desktop:** uma **lombada** de 76 px (logo no topo; navegação = kanji Mincho de 26 px empilhados com um rótulo
-  pequeno em Rajdhani; ativo = kanji carmesim + pincelada carmesim) + uma coluna **目次 Índice** de 216 px (playlists
-  como um sumário, com pontilhado e Nº) que se recolhe abaixo de 1200 px + a página + o painel da fila ("Próximas",
-  em estilo livro-razão).
-- **Dock:** sempre em nanquim, largura total, 88 px: capa quadrada com moldura carmesim de 1 px, título/artista,
-  play de íris entre anterior/próxima, zíper de busca e ferramentas como botões de ícone quadrados de 36 px.
-- **Celular:** barra de abas inferior = kanji + rótulo; o dock vira uma faixa com o zíper na borda de cima.
-- **Now Playing:** página de nanquim, gradiente de retícula tingido pela cor da capa (`--dyn-1` a 18 %), um `喰種`
-  vertical gigante e apagado ao fundo, a capa como um painel com sombra deslocada carmesim sobre a mancha de nanquim,
-  título em Rajdhani 64 px caixa-alta.
-- **Login:** página dividida. Esquerda: `喰種` vertical em Mincho + o título de capítulo "RIZE / TUNE" empilhado
-  sobre retícula. Direita: o formulário sobre `--sheet` com um botão primário com entalhe.
+- **Desktop:** uma **lombada** de 76 px (logo, depois ícone + rótulo) + uma coluna de 216 px com as playlists + a página
+  + o painel da fila ("Próximas").
+- **Dock:** sempre em nanquim, largura total, 88 px: capa, título/artista, play de íris entre anterior/próxima, zíper de
+  busca e ferramentas.
+- **Celular:** barra de abas inferior = ícone + rótulo; o dock vira uma faixa com o zíper na borda de cima.
+- **Now Playing:** página de nanquim, retícula tingida pela cor da capa (`--dyn-1` a 18 %), um `喰種` vertical gigante e
+  apagado ao fundo (só no Original), a capa e o título lado a lado.
+- **Login:** página dividida: o nome do app sobre retícula à esquerda, o formulário sobre `--sheet` à direita.
 
 ## 7. Nomes (referências a Tokyo Ghoul)
 
@@ -144,15 +132,32 @@ Wordmark: `RIZE` em `--ink` + `TUNE` em `--kakugan`, Rajdhani Bold, +0.06em.
 
 ## 9. Regras unslop (aplicadas com heydamir/unslop, CC BY 4.0)
 
-O mundo de Tokyo Ghoul fica (carmesim, nanquim, display em Rajdhani, kanji, sobretítulos de capítulo); dentro dele:
+O mundo de Tokyo Ghoul fica (carmesim, nanquim, display em Rajdhani); dentro dele:
 
 - **Espaçamento** numa grade de 4 px (2, 6 e 10 só dentro de controles pequenos).
-- **Caixa-alta só para display e rótulos de assinatura**: sobretítulos de capítulo, títulos grandes, botões.
-  Metadados de conteúdo (artista, álbum, "adicionada por", notas do livro-razão, rótulos da navegação) ficam em caixa
-  normal, Inter 500 12 px, espaçamento 0. Nenhum texto abaixo de 11 px.
+- **Caixa normal em tudo**, nomes de artistas e músicas como são escritos. Só o wordmark, os nomes de codec e as imagens
+  exportadas (Recap, cartões de compartilhamento) usam maiúsculas. Nenhum texto abaixo de 11 px.
 - **Um elemento brilhante por tela.** Tags repetidas por linha (qualidade) são texto discreto, não caixas.
 - **Movimento:** só curvas ease-out (`--ease-cut` `cubic-bezier(0.22, 1, 0.36, 1)` nos tokens, mais `--ease-out` e
   `--ease-drawer` acima); só o estado ao vivo fica em loop (o ponto da linha que está tocando).
 - **Texto:** sem emoji, sem brilhinhos (✦), sem pontos de exclamação; estados vazios dizem o que fazer em seguida.
 - **As fontes vão como WOFF2 com subconjunto latino** (web) / TTF com subconjunto (Android); outras escritas usam as
   fontes do sistema.
+
+## 10. Os outros estilos
+
+O app pede um estilo na primeira vez que abre; **Ajustes > Aparência > Estilo** troca depois. A escolha é `data-skin` no
+`<html>` (sem atributo = Original), guardada em `rt_look.skin`. `apps/web/skins.css` tem os três visuais e
+`apps/web/js/skins.js` a tela de escolha e a abertura do Kakugan. No celular, cada estilo traz suas cores, sua tipografia
+e seu Início; a navegação continua a mesma.
+
+| Estilo | Ideia | Paleta | Fonte display |
+| :--- | :--- | :--- | :--- |
+| **Kakugan** | O título da música como cartaz; as barras do logo, da largura da página, abrem enquanto ela toca e mostram o andamento | A do lado (Ghoul, Humano, CCG) | Sofia Sans Extra Condensed 900 |
+| **Sintonia** | Um rádio: os estilos musicais são estações num mostrador aceso e a agulha mostra o que está tocando | Petróleo `#0a2624`, menta `#d3ecd6`, laranja `#ff6a2b` | Barlow Condensed |
+| **Capa** | Página branca; o player ocupa o lado esquerdo na cor da capa que está tocando | Branco, preto e `--cap` | Archivo, larga |
+
+- `--cap`, `--on-cap` e `--cap-ink` vêm de `coverPaint()` (`js/play-math.js`), que mantém 4,5:1 em qualquer capa.
+- Os lados valem no Original e no Kakugan. Uma cor de destaque escolhida vale em todos os estilos; o player do Capa
+  continua na cor da capa.
+- `infra/tests/skins.test.mjs` confere o contraste das paletas e das cores de capa.

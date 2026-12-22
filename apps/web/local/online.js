@@ -345,9 +345,14 @@ const dzList = async (path) => {
 /**
  * Songs that are new to the user. seeds = [{ name, w }] (their artists): the picks come from the artists close to them.
  * style = one of STYLES instead (its own artists are in too). With neither, what is popular now. known = Set of songKey; avoid = Set of artistKey.
+ * far = 0 artists close to the seeds, 1 = the ones close to those, 2 = any style, whatever the seeds are.
  */
-export async function discover({ seeds = [], style = '', known = new Set(), avoid = new Set(), n = 12 } = {}) {
+export async function discover({ seeds = [], style = '', known = new Set(), avoid = new Set(), far = 0, n = 12 } = {}) {
   let pool = [];
+  if (far === 2 && !style) { // three styles at random, one well-known artist of each and who is around them
+    const names = mix(Object.keys(STYLES).map((k) => ({ k }))).slice(0, 3).map((x) => x.k);
+    seeds = names.map((k) => ({ name: mix(STYLES[k].map((name) => ({ name })))[0].name, w: 1 }));
+  }
   const from = style ? STYLES[style].map((name) => ({ name, w: 1 })) : seeds;
   if (from.length) {
     const own = new Set(style ? [] : seeds.map((s) => artistKey(s.name)));
@@ -356,6 +361,13 @@ export async function discover({ seeds = [], style = '', known = new Set(), avoi
       if (id && style) pool.push({ id, name: s.name });
       if (id) pool.push(...mix((await dzList(`artist/${id}/related?limit=20`).catch(() => [])).filter((a) => !own.has(artistKey(a.name)))).slice(0, n).map((a) => ({ ...a, via: s.name })));
     }
+  }
+  if (far === 1 && !style && pool.length) { // one step further: who is close to the artists close to yours
+    const near = new Set([...seeds.map((s) => artistKey(s.name)), ...pool.map((a) => artistKey(a.name))]), next = [];
+    for (const a of mix(pool).slice(0, 4)) {
+      next.push(...mix((await dzList(`artist/${a.id}/related?limit=20`).catch(() => [])).filter((x) => !near.has(artistKey(x.name)))).slice(0, n).map((x) => ({ ...x, via: a.name })));
+    }
+    if (next.length >= 4) pool = next;
   }
   if (!pool.length) pool = await dzList('chart/0/artists?limit=100');
   const seen = new Set(avoid), artists = [];

@@ -35,27 +35,24 @@ export function techBadge(t) {
   const a = t.audio || {};
   const codec = (a.codec || a.container || '').split(/[\s(]/)[0].toUpperCase().replace('MPEG', 'MP3');
   const parts = [codec || 'AUDIO'];
-  if (/^DSD/.test(codec) && a.sampleRate) parts.push(`${+(a.sampleRate / 1e6).toFixed(1)}MHZ`); // DSD64 • 2.8MHZ
-  else if (a.lossless && a.bitDepth && a.sampleRate) parts.push(`${a.bitDepth}B/${+(a.sampleRate / 1000).toFixed(1)}KHZ`);
-  else if (a.bitrate) parts.push(`${Math.round(a.bitrate / 1000)}KBPS`);
+  if (/^DSD/.test(codec) && a.sampleRate) parts.push(`${+(a.sampleRate / 1e6).toFixed(1)} MHz`); // DSD64 • 2.8 MHz
+  else if (a.lossless && a.bitDepth && a.sampleRate) parts.push(`${a.bitDepth} bits/${+(a.sampleRate / 1000).toFixed(1)} kHz`);
+  else if (a.bitrate) parts.push(`${Math.round(a.bitrate / 1000)} kbps`);
   const hires = isHiRes(a);
-  if (hires) parts.push('HI-RES');
+  if (hires) parts.push('Hi-Res');
   if (t.bpm) parts.push(`${Math.round(t.bpm)} BPM`);
-  parts.push('LOCAL');
+  parts.push(t.online ? 'Internet' : 'Local');
   return { text: parts.join(' • '), lossless: !!a.lossless, hires };
 }
 
 // ---------------------------------------------------------------- 20区 · Ink & Kakugan helpers (docs/DESIGN.md)
-/** Chapter mark: hollow numeral + Rajdhani title + subtitle, and the view's kanji set vertically at the right edge. */
-export const chapter = ({ no, title, sub = '', kicker = '', kanji = '' }) => `
-  <header class="chapter rt-tone">
-    <span class="ch-no" aria-hidden="true">#${typeof no === 'number' ? String(no).padStart(2, '0') : esc(no)}</span>
-    <div class="ch-body">
-      ${kicker ? `<p class="ch-kicker rt-tech">${kicker}</p>` : ''}
-      <h1 class="ch-title">${title}</h1>
-      ${sub ? `<p class="ch-sub">${sub}</p>` : ''}
-    </div>
-  </header>${kanji ? `<span class="ch-kanji rt-kanji" aria-hidden="true">${kanji}</span>` : ''}`;
+/** Page title: an optional quiet line above, the title and a one-line subtitle. */
+export const chapter = ({ title, sub = '', kicker = '' }) => `
+  <header class="chapter">
+    ${kicker ? `<p class="ch-kicker rt-tech">${kicker}</p>` : ''}
+    <h1 class="ch-title">${title}</h1>
+    ${sub ? `<p class="ch-sub">${sub}</p>` : ''}
+  </header>`;
 
 /** Loading state "1000 − 7": counts down 1000 · 993 · 986 … (one step / 90 ms) instead of a spinner. */
 let countT = 0;
@@ -87,6 +84,14 @@ export async function transition(update, before) {
 export const SIDE_NAME = { ghoul: 'Ghoul', human: 'Humano', ccg: 'CCG' };
 export const SIDES = Object.keys(SIDE_NAME);
 const SIDE_META = { ghoul: '#0b0a0a', human: '#ebe3d6', ccg: '#eef1f4' };
+/** Styles (Ajustes > Aparência > Estilo, /skins.css). '' = Original. Sintonia and Capa bring their own colours: the side
+ *  below only says whether they are dark or light, and the user's own side waits in rt_side. */
+export const SKIN_NAME = { '': 'Original', kakugan: 'Kakugan', sintonia: 'Sintonia', capa: 'Capa' };
+const SKIN_BASE = { sintonia: ['ghoul', '#0a2624'], capa: ['ccg', '#ffffff'] }; // index.html has the same pairs, for the first paint
+export const skin = () => (SKIN_NAME[document.documentElement.dataset.skin] ? document.documentElement.dataset.skin : '');
+const storedSide = () => { try { const s = localStorage.getItem('rt_side'); return SIDE_NAME[s] ? s : 'ghoul'; } catch { return side(); } };
+/** Put the side the current style calls for on the page. */
+export function applySide(s = storedSide()) { document.documentElement.dataset.side = SKIN_BASE[skin()]?.[0] ?? s; paintSide(); emit('side', side()); }
 export const side = () => (SIDE_NAME[document.documentElement.dataset.side] ? document.documentElement.dataset.side : 'ghoul');
 /** Motion is off when the OS asks for it or when Ajustes > Aparência says so. */
 export const calm = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,14 +99,17 @@ export function paintSide() {
   const s = side();
   document.querySelectorAll('[data-side-label]').forEach((el) => (el.textContent = SIDE_NAME[s]));
   document.querySelectorAll('[data-side-set]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sideSet === s));
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = SIDE_META[s];
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = SKIN_BASE[skin()]?.[1] ?? SIDE_META[s];
 }
 /** Switch sides: a crimson iris opens from the toggle and the page inverts behind it (instant with reduced motion). */
 export function setSide(next, from) {
   next = SIDE_NAME[next] ? next : 'ghoul';
   if (next === side()) return;
   try { localStorage.setItem('rt_side', next); } catch { /* private mode */ }
-  const apply = () => { document.documentElement.dataset.side = next; paintSide(); emit('side', next); };
+  reveal(() => applySide(next), from);
+}
+/** Swap the look behind a circle that opens from the pressed control (instant with reduced motion). */
+export function reveal(apply, from) {
   const r = from?.getBoundingClientRect?.();
   if (!r || calm()) return apply();
   const x = r.left + r.width / 2, y = r.top + r.height / 2, R = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)));

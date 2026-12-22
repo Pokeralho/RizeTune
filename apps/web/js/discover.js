@@ -1,7 +1,7 @@
 // Início (home) shelves and the Smart Shuffle strategy for the player. The ranking lives in recs.js / smartshuffle.js
 // (pure, tested); this file fetches the signals, renders the shelves and wires clicks, keys and the online extras.
-import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, esc, menu, on, toast } from './core.js';
-import { P, addToQueue, playContext, playEndless, setOrderStrategy, setShuffle } from './player.js';
+import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, emit, esc, menu, on, toast } from './core.js';
+import { P, addToQueue, current, playContext, playEndless, setOrderStrategy, setShuffle } from './player.js';
 import { buildHome, buildTaste, shuffleWeight, suggestionsFor, topArtists } from './recs.js';
 import { smartOrder, withSuggestions } from './smartshuffle.js';
 import { gradeBadge, gradeInfo, gradeOf } from './grades.js';
@@ -144,7 +144,7 @@ const shelfHtml = (key, title, sub, cards, playable, extra) => `<section class="
   ${shelfHead(key, title, sub, playable, extra)}<div class="shelf-row" role="list">${cards}</div></section>`;
 
 function shelfMarkup(s) {
-  const source = s.title.toUpperCase();
+  const source = s.title;
   shelves.set(s.key, { kind: s.kind, items: s.items, source });
   if (s.kind === 'mixes') return shelfHtml(s.key, s.title, s.sub, s.items.map((m, i) => mixCard(s.key, m, i)).join(''), false);
   let sub = s.sub;
@@ -177,6 +177,22 @@ export function homeShelves(d, { playlistCard, albumCard, playlists = [] }) {
 }
 
 // ---------------------------------------------------------------- discovery: play songs you don't have
+const FAR = ['Bem perto', 'Um pouco mais longe', 'Qualquer estilo'];
+const far = () => { try { return Math.min(2, Math.max(0, +localStorage.getItem('rt_far') || 0)); } catch { return 0; } };
+/** The first suggestion on screen (Kakugan's hero shows it while nothing plays). */
+export const firstPick = () => disc?.items[0] ?? null;
+/** Mark the style that is playing; in Sintonia the dial's needle goes to it. */
+function paintDial(root = document) {
+  const box = $('[data-dsc-genres]', root); if (!box?.children.length) return;
+  const src = /^Novidades(?: • (.+))?$/i.exec(current() ? P.source : ''), keys = $$('[data-dsc-genre]', box);
+  const at = src ? Math.max(0, keys.findIndex((b) => b.dataset.dscGenre.toLowerCase() === (src[1] ?? '').toLowerCase())) : -1;
+  keys.forEach((b, i) => b.setAttribute('aria-pressed', i === at));
+  box.style.setProperty('--at', Math.max(0, at)); box.style.setProperty('--n', keys.length);
+  const t = current();
+  $('[data-dial-now]', root).textContent = keys[Math.max(0, at)].dataset.dscGenre || 'Seu gosto';
+  $('[data-dial-sub]', root).textContent = src && t ? `Tocando ${t.title}, de ${t.artist.name}` : 'Escolha um estilo e a rádio começa';
+}
+on('queue', () => paintDial());
 let disc = null; // { items, ctx: { seeds, genre, known, avoid } }
 const skeleton = (n) => Array.from({ length: n }, () => '<div class="shelf-item dsc-wait" aria-hidden="true"><span class="card"><span class="cover cover-md"></span><span class="cap"><span class="t1">&nbsp;</span><span class="t2">&nbsp;</span></span></span></div>').join('');
 function discoverPanel() {
@@ -187,7 +203,9 @@ function discoverPanel() {
     </div>
     <div class="shelf-row" role="list" data-dsc-row>${skeleton(6)}</div>
     <div class="dsc-by"><p class="shelf-sub" id="dsc-by">Ou escolha um estilo para tocar</p>
+      <p class="dial-now" aria-hidden="true"><b data-dial-now>Seu gosto</b><span data-dial-sub></span></p>
       <div class="chips dsc-genres" role="group" aria-labelledby="dsc-by" data-dsc-genres></div></div>
+    <label class="dsc-far"><span>Distância do seu gosto</span><input type="range" min="0" max="2" step="1" value="${far()}" data-dsc-far aria-valuetext="${FAR[far()]}"><output data-dsc-far-out>${FAR[far()]}</output></label>
   </section>`;
 }
 const listNames = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
@@ -206,15 +224,16 @@ async function fillDiscover(root, net, ctx) {
   const [play, more, why] = ['[data-dsc-play]', '[data-dsc-more]', '[data-dsc-why]'].map((q) => $(q, box));
   more.disabled = true;
   try {
-    const items = await net.discover({ ...ctx, n: 12 });
+    const items = await net.discover({ ...ctx, far: far(), n: 12 });
     if (!box.isConnected) return;
     if (!items.length) throw new Error('nada novo por aqui agora');
     disc = { items, ctx };
-    shelves.set('discover', { kind: 'tracks', items, source: 'NOVIDADES' });
+    shelves.set('discover', { kind: 'tracks', items, source: 'Novidades' });
     row.innerHTML = items.map((t, i) => trackCard('discover', t, i)).join('');
     row.scrollLeft = 0;
     const via = [...new Set(items.map((t) => t.via).filter(Boolean))].slice(0, 3);
-    why.textContent = via.length ? `Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : 'O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara';
+    emit('picks');
+    why.textContent = far() === 2 ? 'De estilos variados, fora do que você costuma ouvir' : via.length ? `Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : 'O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara';
     play.disabled = more.disabled = false;
     bindDiscoverRow(box);
     net.warm(net.wantOf(items[0].id));
@@ -231,16 +250,17 @@ async function fillDiscover(root, net, ctx) {
 const bindDiscoverRow = (box) => { const r = $('.shelf-row', box); if (r) r.tabIndex = -1; };
 /** From song i on, then more of the same kind for as long as the user listens. */
 function playDiscover(i = 0, d = disc) {
-  if (!d) return;
+  if (!d?.items.length) return;
   const heardNow = new Set();
-  return playEndless(d.items.slice(i), d.genre ? `NOVIDADES • ${d.genre}`.toUpperCase() : 'NOVIDADES', async (sofar) => {
+  return playEndless(d.items.slice(i), d.genre ? `Novidades • ${d.genre}` : 'Novidades', async (sofar) => {
     const net = await onlineMod();
     sofar.forEach((t) => heardNow.add(net.songKey(t.artist.name, t.title)));
-    return net.discover({ ...d.ctx, known: new Set([...d.ctx.known, ...heardNow]), n: 8 });
+    return net.discover({ ...d.ctx, far: d.genre ? 0 : far(), known: new Set([...d.ctx.known, ...heardNow]), n: 8 });
   });
 }
 async function playGenre(btn) {
   if (btn.getAttribute('aria-busy') === 'true' || !disc?.ctx) return;
+  if (!btn.dataset.dscGenre) return playDiscover(0); // Seu gosto
   btn.setAttribute('aria-busy', 'true');
   try {
     const net = await onlineMod(), ctx = { ...disc.ctx, seeds: [], style: btn.dataset.dscGenre,
@@ -255,10 +275,10 @@ async function playGenre(btn) {
 async function playShelf(key, i = -1) {
   const s = shelves.get(key);
   if (!s) return;
-  if (s.kind === 'mixes') { const m = s.items[i]; return playContext(m.tracks, -1, `MIX • ${m.title}`.toUpperCase()); }
+  if (s.kind === 'mixes') { const m = s.items[i]; return playContext(m.tracks, -1, `Mix • ${m.title}`); }
   if (s.kind === 'releases') {
     const r = s.items[i];
-    try { const tracks = await (await onlineMod()).albumTracks(r.id); if (tracks.length) playContext(tracks, 0, `${r.type === 'single' ? 'SINGLE' : 'ÁLBUM'} • ${r.title}`.toUpperCase()); }
+    try { const tracks = await (await onlineMod()).albumTracks(r.id); if (tracks.length) playContext(tracks, 0, `${r.type === 'single' ? 'Single' : 'Álbum'} • ${r.title}`); }
     catch (e) { toast(e.message, 'error'); }
     return;
   }
@@ -294,6 +314,14 @@ document.addEventListener('click', (e) => {
     const row = nav.closest('.shelf')?.querySelector('.shelf-row');
     row?.scrollBy({ left: +nav.dataset.dscroll * row.clientWidth * 0.85, behavior: calm() ? 'auto' : 'smooth' });
   }
+});
+let farT;
+document.addEventListener('input', (e) => {
+  if (!e.target.matches?.('[data-dsc-far]')) return;
+  const v = +e.target.value;
+  try { localStorage.setItem('rt_far', v); } catch { /* private mode */ }
+  e.target.setAttribute('aria-valuetext', FAR[v]); $('[data-dsc-far-out]').textContent = FAR[v];
+  clearTimeout(farT); farT = setTimeout(() => { if (disc?.ctx) onlineMod().then((net) => fillDiscover($('#view'), net, disc.ctx)); }, 400);
 });
 // right-click / long-press on a card = its menu
 document.addEventListener('contextmenu', (e) => {
@@ -338,7 +366,8 @@ async function mountOnline(root, home) {
   if (!net?.ONLINE) return;
   const alive = () => root.isConnected;
   const genres = $('[data-dsc-genres]', root);
-  if (genres) genres.innerHTML = Object.keys(net.STYLES).map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(name)}</button>`).join('');
+  if (genres) genres.innerHTML = ['', ...Object.keys(net.STYLES)].map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(name || 'Seu gosto')}</button>`).join('') + '<i class="dial-needle" aria-hidden="true"></i>';
+  paintDial(root);
   const ctx = await discoverContext(home, net);
   if (!alive()) return;
   disc = { items: [], ctx };
@@ -346,7 +375,7 @@ async function mountOnline(root, home) {
   const slotYt = $('[data-online-slot="yt"]', root);
   if (slotYt && ctx.yt?.songs.length >= 4) {
     const items = ctx.yt.songs.slice(0, 24).map((w) => net.dto(w));
-    shelves.set('yt', { kind: 'tracks', items, source: 'DO SEU YOUTUBE' });
+    shelves.set('yt', { kind: 'tracks', items, source: 'Do seu YouTube' });
     slotYt.outerHTML = shelfHtml('yt', 'Do seu YouTube', 'As músicas que você mais ouve e curte por lá', items.map((t, i) => trackCard('yt', t, i)).join(''), true);
     bindRow($('[data-shelf="yt"]', root));
   }
@@ -363,7 +392,7 @@ async function mountOnline(root, home) {
       } else {
         const slot = $('[data-online-slot="similar"]', root);
         if (slot) {
-          shelves.set('similar', { kind: 'tracks', items, source: `PARECIDO COM ${seed.name}`.toUpperCase() });
+          shelves.set('similar', { kind: 'tracks', items, source: `Parecido com ${seed.name}` });
           slot.outerHTML = shelfHtml('similar', `Parecido com ${seed.name}`, 'Da internet, perto do que você tem ouvido', items.map((t, k) => trackCard('similar', t, k)).join(''), true);
           bindRow($('[data-shelf="similar"]', root));
         }

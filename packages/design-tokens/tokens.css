@@ -12,6 +12,12 @@
 @font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-SemiBold.woff2") format("woff2"); font-weight: 600 900; font-style: normal; font-display: swap; }
 
+/* Display faces of the other styles (skins.css); the browser only loads the one in use. */
+@font-face { font-family: "Sofia Sans Extra Condensed"; src: url("/assets/fonts/SofiaSansExtraCondensed-Variable.woff2") format("woff2"); font-weight: 700 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("/assets/fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("/assets/fonts/BarlowCondensed-Bold.woff2") format("woff2"); font-weight: 700 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("/assets/fonts/Archivo-Variable.woff2") format("woff2"); font-weight: 400 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+
 /* ---------- Ghoul side (default) — and every surface that "wears the mask" (dock, Now Playing, mini player) ---------- */
 :root, [data-side="ghoul"], .ink-scope, [data-side="human"] .ink-scope {
   color-scheme: dark;
@@ -126,9 +132,17 @@
   /* Spacing (4 px grid) */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Shape: radius 0 everywhere except the iris and avatars */
-  --border-panel: 1.5px;
-  --notch: 8px;                 /* clipped corner of primary buttons (CCG ID tag) */
+  /* Shape: one small radius for covers and controls, a larger one for panels and dialogs */
+  --border-panel: 1px;
+  --r: 6px;
+  --r-lg: 12px;
+  --pop-shadow: 0 16px 48px -8px rgba(0, 0, 0, 0.5);   /* menus, dialogs, the big cover */
+
+  /* Labels (buttons, chips, tabs, tags) and titles: sentence case; a style may change them */
+  --label-size: 14px;
+  --label-track: 0.01em;
+  --title-case: none;
+  --title-track: -0.015em;
 
   /* Ink stroke (brush) and splatter masks */
   --stroke: url("/assets/ink-stroke.svg");
@@ -182,13 +196,12 @@
   flex: none;
 }
 
-/* Label: timecodes, tags, buttons — Rajdhani SemiBold, uppercase, tracked, tabular */
+/* Label: timecodes, tags, buttons — Rajdhani SemiBold, tabular */
 .rt-tech {
   font-family: var(--font-tech);
   font-weight: 600;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: var(--label-track);
   font-variant-numeric: tabular-nums;
 }
 

@@ -97,7 +97,7 @@ async function runCommand(cmd, from) {
     case 'volume': setVolume(cmd.volume); break;
     case 'load': {
       const tracks = await Promise.all(cmd.trackIds.map(getTrack));
-      await loadExternal(tracks[cmd.index ?? 0], { list: tracks, index: cmd.index ?? 0, positionMs: cmd.positionMs ?? 0, play: cmd.play !== false, source: `CONNECT • ${from.name}`.toUpperCase() });
+      await loadExternal(tracks[cmd.index ?? 0], { list: tracks, index: cmd.index ?? 0, positionMs: cmd.positionMs ?? 0, play: cmd.play !== false, source: `Connect • ${from.name}` });
       toast(`Tocando aqui — transferido de ${from.name}`);
       break;
     }
@@ -133,7 +133,7 @@ async function onJamState(j) {
   if (current()?.id !== j.trackId) {
     const t = await getTrack(j.trackId);
     if (seq !== applying) return;
-    await loadExternal(t, { positionMs: expectedPos(j), play: j.playing, source: `JAM • ${j.code}` });
+    await loadExternal(t, { positionMs: expectedPos(j), play: j.playing, source: `Jam • ${j.code}` });
   }
   correctDrift(true);
 }
