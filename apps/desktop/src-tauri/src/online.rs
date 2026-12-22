@@ -163,6 +163,23 @@ const CLIENT_TRIES: [Option<&str>; 3] = [None, Some("youtube:player_client=andro
 /// One try of an extraction: which YouTube clients, and whether it goes with the user's YouTube session.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Try { pub clients: Option<&'static str>, pub login: bool }
+/// The failed tries of one extraction. After a block every remaining try still runs, whatever the next client answers
+/// ("Requested format is not available" from a client with no audio for that video), and the block is what gets
+/// reported: it is the real reason, and the one the user can act on (sign in, turn the VPN off).
+#[derive(Default)]
+pub(crate) struct Fails { block: Option<String>, last: String }
+impl Fails {
+    /// Note a failure → is another try worth it?
+    pub(crate) fn add(&mut self, err: String) -> bool {
+        if self.block.is_none() && bot_blocked(&err) { self.block = Some(err.clone()); }
+        self.last = err;
+        self.block.is_some()
+    }
+    pub(crate) fn error(self) -> String {
+        if let Some(b) = &self.block { remember(b); } // Diagnóstico shows it too, not the last client's side effect
+        self.block.unwrap_or(self.last)
+    }
+}
 /// When YouTube last challenged this network (unix s): right after a block, a signed-in user goes with the session first.
 static BLOCKED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// The order of tries: anonymous ones first (no account involved), the session last — or first while the block is fresh.
@@ -334,19 +351,21 @@ pub fn auto_update(app: AppHandle) {
 
 fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
     let bin = ensure(app)?;
-    let mut last = String::new();
+    let mut fails = Fails::default();
     for t in tries(app, false) {
         let sess = session_for(app, t);
         let mut all = yt_args(app, &["--ignore-config", "--socket-timeout", "10"], t, sess.as_ref());
         all.extend(args.iter().map(|x| x.to_string()));
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
-        let out = run(&bin, &all, 45)?;
-        if out.status.success() { if let Some(s) = &sess { s.save(); } return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
-        last = last_error(&out.stderr, "falhou");
-        if !bot_blocked(&last) { break; }
+        let err = match run(&bin, &all, 45) {
+            Ok(out) if out.status.success() => { if let Some(s) = &sess { s.save(); } return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
+            Ok(out) => last_error(&out.stderr, "falhou"),
+            Err(e) => e,
+        };
+        if !fails.add(err) { break; }
         ensure_qjs(app);
     }
-    Err(last)
+    Err(fails.error())
 }
 
 fn yt_url_ok(u: &str) -> bool {
@@ -479,20 +498,24 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
             None => {
                 let bin = ensure(&app)?;
                 let mut found = None;
-                let mut last = String::new();
+                let mut fails = Fails::default();
                 for t in tries(&app, false) {
                     let sess = session_for(&app, t);
                     let mut args = yt_args(&app, &BASE, t, sess.as_ref());
                     args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(url)s", "--", &url].iter().map(|x| x.to_string()));
                     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                    let out = run(&bin, &args, 30)?;
-                    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-                    if let Some(l) = text.lines().find(|l| l.contains("http")) { if let Some(s) = &sess { s.save(); } found = Some(l.to_string()); break; }
-                    last = last_error(&out.stderr, "sem áudio disponível");
-                    if !bot_blocked(&last) { break; }
+                    let err = match run(&bin, &args, 30) {
+                        Ok(out) => {
+                            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+                            if let Some(l) = text.lines().find(|l| l.contains("http")) { if let Some(s) = &sess { s.save(); } found = Some(l.to_string()); break; }
+                            last_error(&out.stderr, "sem áudio disponível")
+                        }
+                        Err(e) => e,
+                    };
+                    if !fails.add(err) { break; }
                     ensure_qjs(&app); // first block on a machine without a JS engine: get one before the next try
                 }
-                let line = found.ok_or(last)?;
+                let line = match found { Some(l) => l, None => return Err(fails.error()) };
                 let (ext, u) = line.split_once(' ').ok_or("resposta inesperada do yt-dlp")?;
                 let mime = if ext == "m4a" || ext == "mp4" { "audio/mp4" } else { "audio/webm" }.to_string();
                 let u = u.trim().to_string();
@@ -534,6 +557,7 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let bin = ensure(&app)?;
         let tpl = dir.join(format!("{}.%(ext)s", base.replace('%', "%%"))); // "100% Pure Love" is a title, not a template
         let mut order = tries(&app, false).into_iter();
+        let mut fails = Fails::default();
         loop {
         let t = order.next().unwrap_or(Try { clients: None, login: false });
         let sess = session_for(&app, t);
@@ -584,8 +608,8 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let path = path.filter(|p| Path::new(p).exists()).or_else(|| ok.then(|| finished(&dir, &base)).flatten().map(|p| p.to_string_lossy().into_owned()));
         match path {
             Some(p) if ok => { if let Some(s) = &sess { s.save(); } return Ok(p) }
-            _ if bot_blocked(&msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
-            _ => return Err(msg),
+            _ if fails.add(msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
+            _ => return Err(fails.error()),
         }
         }
     }).await.map_err(|e| e.to_string())?
@@ -874,6 +898,19 @@ mod bot_tests {
         assert!(!bot_blocked("Requested format is not available"));
     }
     #[test]
+    fn a_block_is_not_hidden_by_the_next_client() {
+        let bot = "[youtube] abc: Sign in to confirm you're not a bot";
+        let mut f = Fails::default();
+        assert!(f.add(bot.into()));
+        assert!(f.add("[youtube] abc: Requested format is not available".into())); // the signed-in try comes after this one
+        assert!(f.add("o YouTube demorou para responder (timeout)".into()));
+        assert_eq!(f.error(), bot);
+        // without a block, the first refusal is final: other clients would say the same
+        let mut f = Fails::default();
+        assert!(!f.add("Video unavailable. This video is private".into()));
+        assert_eq!(f.error(), "Video unavailable. This video is private");
+    }
+    #[test]
     fn session_goes_last_unless_just_blocked() {
         assert!(order(false, true).iter().all(|t| !t.login));
         let calm = order(true, false);
@@ -889,7 +926,7 @@ mod bot_tests {
     fn last_error_is_remembered_for_diagnostics() {
         let e = last_error(b"WARNING: x\nERROR: [youtube] abc: Sign in to confirm you're not a bot", "falhou");
         assert!(bot_blocked(&e) && !e.starts_with("ERROR"));
-        assert_eq!(LAST_ERR.lock().unwrap().as_ref().map(|l| l.1.clone()), Some(e));
+        assert_eq!(LAST_ERR.lock().unwrap().as_ref().map(|l| l.1.clone()), Some(e)); // same text as the test above: they run in parallel
     }
     #[test]
     fn qjs_asset_matches_this_platform() {

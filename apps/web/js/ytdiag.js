@@ -43,8 +43,10 @@ export function verdict(d) {
   const t = d.tries || [];
   if (t.length) {
     const ok = t.find((x) => x.ok);
+    // the test video can pass while songs are refused: YouTube challenges some videos and not others
+    if (ok?.n === 1 && !d.loggedIn && blocked(d.lastError) && d.lastErrorAgo < 3600) return ['O teste passou, mas o YouTube bloqueou músicas nesta rede há pouco. Entre com sua conta do YouTube (botão abaixo) ou tente outra internet.', 'warn'];
     if (ok) return [ok.n === 1 ? 'O YouTube está funcionando neste PC.' : `O YouTube funcionou na forma de acesso ${ok.n}. O app já usa essa forma sozinho quando a primeira falha.`, 'ok'];
-    if (t.every((x) => blocked(x.error))) {
+    if (t.some((x) => blocked(x.error))) { // the other forms of access often fail with something else ("format not available")
       return d.loggedIn
         ? ['O YouTube está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet (outro Wi-Fi, cabo, dados do celular).', 'bad']
         : ['O YouTube está bloqueando esta rede. Entre com sua conta do YouTube (botão abaixo); se não resolver, desligue a VPN ou tente outra internet.', 'bad'];

@@ -26,3 +26,13 @@ test('bloqueio sugere entrar com a conta do YouTube; com conta, sugere a rede', 
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /Entrar com sua conta/);
   assert.match(diagText({ ytdlp: '1', engine: 'node', loggedIn: true, tries: [] }), /Conta do YouTube: conectada/);
 });
+test('bloqueio reconhecido mesmo quando os outros modos falham com outro erro', () => {
+  const NOFMT = 'Requested format is not available';
+  const tries = [BOT, NOFMT, NOFMT].map((error, i) => ({ n: i + 1, ok: false, error }));
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries, loggedIn: false })[0], /Entre com sua conta/);
+  // the test video passes, the songs were refused minutes ago
+  const mixed = { ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }], lastError: BOT, lastErrorAgo: 300 };
+  assert.match(verdict(mixed)[0], /Entre com sua conta/);
+  assert.equal(verdict({ ...mixed, loggedIn: true })[1], 'ok');
+  assert.equal(verdict({ ...mixed, lastErrorAgo: 7200 })[1], 'ok');
+});
