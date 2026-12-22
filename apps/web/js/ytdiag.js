@@ -75,11 +75,11 @@ function paint(card, d) {
   const login = $('[data-ytdiag-login]', card);
   login.hidden = false;
   login.innerHTML = d.loggedIn
-    ? `<p class="small">O app usa sua conta do YouTube só quando o YouTube bloqueia a rede. Sua senha nunca passa pelo RizeTune.</p>
+    ? `<p class="small">As músicas da internet tocam com a sua conta do YouTube. Sua senha nunca passa pelo RizeTune.</p>
        <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-logout>Sair da conta do YouTube</button></div>`
-    : `<p class="small"><b>Bloqueado?</b> Entre com sua conta do YouTube. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.</p>
+    : `<p class="small"><b>Necessário para ouvir músicas da internet.</b> Sem uma conta do Google, o YouTube costuma recusar as músicas. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.</p>
        <p class="dim small">Se preferir, use uma conta secundária: o YouTube pode pedir confirmações na conta se ela for muito usada.</p>
-       <div class="actions"><button class="btn-primary rt-tech" data-ytdiag-login-open>Entrar no YouTube</button></div>`;
+       <div class="actions"><button class="btn-primary rt-tech" data-ytdiag-login-open>Entrar com o Google</button></div>`;
 }
 
 export function bindYtDiag() {

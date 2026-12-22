@@ -21,8 +21,8 @@ test('upcoming stops at the end of the queue and never returns the current song'
   assert.deepEqual(upcoming(null, 0, 2), []);
 });
 
-test('the next song is buffered a couple of seconds in, or only near the end on data saving', () => {
-  assert.equal(shouldPrepare({ t: 0.5, rem: 200 }), false); // just started: let the current song have the bandwidth
+test('the next song is buffered as soon as this one plays, or only near the end on data saving', () => {
+  assert.equal(shouldPrepare({ t: 0.2, rem: 200 }), false); // just started: let the current song have the bandwidth
   assert.equal(shouldPrepare({ t: PREP_AFTER_S, rem: 200 }), true);
   assert.equal(shouldPrepare({ t: 60, rem: 200, saveData: true }), false);
   assert.equal(shouldPrepare({ t: 60, rem: PREP_LATE_S - 1, saveData: true }), true);

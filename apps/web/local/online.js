@@ -100,7 +100,8 @@ export async function streamUrl(id, { fresh = false } = {}) {
     }
   }
   if (fresh) state(w).s = null;
-  return prefetch(w, fresh); // streamed through the app's local proxy: starts after the first piece
+  direct++; // background warm-ups wait: the song being played gets the network and the CPU
+  return prefetch(w, fresh).finally(() => { direct--; warmNext(); }); // streamed through the app's local proxy: starts after the first piece
 }
 const failed = new Map(); // key → time of a failed resolve (don't hammer YouTube for a dead video)
 // YouTube challenged this network ("not a bot"): background warm-ups stop for a while, only what the user plays goes out
@@ -127,7 +128,16 @@ export function prefetch(w, fresh = false) {
   p.catch(() => { if (st.s?.p === p) st.s = null; failed.set(w.key, Date.now()); });
   return p;
 }
-let soft = 0; const softQ = [];
+let soft = 0, direct = 0; const softQ = [];
+function warmNext() {
+  while (soft < 2 && !direct && softQ.length) {
+    const x = softQ.shift();
+    if (rt.get(x.key)?.s) continue;
+    soft++; prefetch(x).catch(() => {}).finally(() => { soft--; warmNext(); });
+  }
+}
+/** The user just signed in: what failed because of YouTube's block is worth trying again. */
+export const unblock = () => { botUntil = 0; failed.clear(); };
 /** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
 export function warm(w, hot = false) {
   if (!ONLINE || !w || rt.get(w.key)?.s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
@@ -135,8 +145,7 @@ export function warm(w, hot = false) {
   if (hot) { prefetch(w).catch(() => {}); return; }
   if (softQ.some((x) => x.key === w.key)) return;
   softQ.push(w);
-  const next = () => { while (soft < 2 && softQ.length) { const x = softQ.shift(); if (rt.get(x.key)?.s) continue; soft++; prefetch(x).catch(() => {}).finally(() => { soft--; next(); }); } };
-  next();
+  warmNext();
 }
 /** A new search: forget the old results' warm-ups. */
 export const cancelWarm = () => { softQ.length = 0; };

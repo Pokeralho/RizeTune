@@ -163,38 +163,30 @@ const CLIENT_TRIES: [Option<&str>; 3] = [None, Some("youtube:player_client=andro
 /// One try of an extraction: which YouTube clients, and whether it goes with the user's YouTube session.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Try { pub clients: Option<&'static str>, pub login: bool }
-/// The failed tries of one extraction. After a block every remaining try still runs, whatever the next client answers
+/// The failed tries of one extraction. A failed session (expired, or refused) always leads to the anonymous tries. After a block every remaining try still runs, whatever the next client answers
 /// ("Requested format is not available" from a client with no audio for that video), and the block is what gets
 /// reported: it is the real reason, and the one the user can act on (sign in, turn the VPN off).
 #[derive(Default)]
 pub(crate) struct Fails { block: Option<String>, last: String }
 impl Fails {
     /// Note a failure → is another try worth it?
-    pub(crate) fn add(&mut self, err: String) -> bool {
+    pub(crate) fn add(&mut self, t: Try, err: String) -> bool {
         if self.block.is_none() && bot_blocked(&err) { self.block = Some(err.clone()); }
         self.last = err;
-        self.block.is_some()
+        t.login || self.block.is_some()
     }
     pub(crate) fn error(self) -> String {
         if let Some(b) = &self.block { remember(b); } // Diagnóstico shows it too, not the last client's side effect
         self.block.unwrap_or(self.last)
     }
 }
-/// When YouTube last challenged this network (unix s): right after a block, a signed-in user goes with the session first.
-static BLOCKED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The order of tries: anonymous ones first (no account involved), the session last — or first while the block is fresh.
-pub(crate) fn order(logged_in: bool, recently_blocked: bool) -> Vec<Try> {
-    let mut v: Vec<Try> = CLIENT_TRIES.iter().map(|c| Try { clients: *c, login: false }).collect();
-    if logged_in {
-        let l = Try { clients: None, login: true };
-        if recently_blocked { v.insert(0, l) } else { v.push(l) }
-    }
-    v
+/// The order of tries: the user's session first when there is one (people sign in because anonymous access is refused:
+/// trying it first cost the first song of the day several seconds per client), then the anonymous ones.
+pub(crate) fn order(logged_in: bool) -> Vec<Try> {
+    let login = logged_in.then_some(Try { clients: None, login: true });
+    login.into_iter().chain(CLIENT_TRIES.iter().map(|c| Try { clients: *c, login: false })).collect()
 }
-fn tries(app: &AppHandle, for_test: bool) -> Vec<Try> {
-    let recent = now().saturating_sub(BLOCKED_AT.load(std::sync::atomic::Ordering::Relaxed)) < 30 * 60;
-    order(crate::ytlogin::cookie_file(app).is_some(), recent && !for_test)
-}
+fn tries(app: &AppHandle) -> Vec<Try> { order(crate::ytlogin::cookie_file(app).is_some()) }
 /// The session copy for a signed-in try (None for anonymous ones).
 fn session_for(app: &AppHandle, t: Try) -> Option<crate::ytlogin::Session> { if t.login { crate::ytlogin::session(app) } else { None } }
 /// Everything a run needs besides its own arguments: base flags, JS engine, other YouTube clients, the session.
@@ -229,7 +221,6 @@ fn last_error(stderr: &[u8], fallback: &str) -> String {
 /// The last thing yt-dlp complained about (with when), shown in Ajustes → Diagnóstico do YouTube.
 static LAST_ERR: std::sync::Mutex<Option<(u64, String)>> = std::sync::Mutex::new(None);
 fn remember(err: &str) {
-    if bot_blocked(err) { BLOCKED_AT.store(now(), std::sync::atomic::Ordering::Relaxed); }
     *LAST_ERR.lock().unwrap_or_else(|e| e.into_inner()) = Some((now(), err.to_string()));
 }
 
@@ -335,6 +326,11 @@ pub fn auto_update(app: AppHandle) {
     if !LOCAL { return; }
     std::thread::spawn(move || {
         let Ok(dir) = bin_dir(&app) else { return };
+        // the first run of the day reads the whole engine from disk: do it now, not on the first ▶
+        std::thread::spawn({ let app = app.clone(); move || {
+            let _ = (node_version(), deno_version());
+            if let Some(b) = bin_path(&app).ok().filter(|b| b.exists()) { let _ = run(&b, &["--ignore-config", "--version"], 30); }
+        } });
         ensure_qjs(&app); // the JS engine yt-dlp uses for YouTube's challenges (small, once a month)
         let _one = FETCH.lock().unwrap_or_else(|e| e.into_inner());
         if !bin_path(&app).is_ok_and(|b| b.exists()) { let _ = install(&app); return; }
@@ -352,7 +348,7 @@ pub fn auto_update(app: AppHandle) {
 fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
     let bin = ensure(app)?;
     let mut fails = Fails::default();
-    for t in tries(app, false) {
+    for t in tries(app) {
         let sess = session_for(app, t);
         let mut all = yt_args(app, &["--ignore-config", "--socket-timeout", "10"], t, sess.as_ref());
         all.extend(args.iter().map(|x| x.to_string()));
@@ -362,7 +358,7 @@ fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
             Ok(out) => last_error(&out.stderr, "falhou"),
             Err(e) => e,
         };
-        if !fails.add(err) { break; }
+        if !fails.add(t, err) { break; }
         ensure_qjs(app);
     }
     Err(fails.error())
@@ -474,12 +470,37 @@ pub async fn yt_list(app: AppHandle, url: String, max: Option<u32>) -> Result<Va
 
 /// Instant play: resolve the audio's direct link (cached per video for 4 h) and serve it through the local streaming
 /// proxy, so playback starts after the first piece instead of after the whole download.
-static RESOLVED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, String, u64)>>> = std::sync::OnceLock::new();
+static RESOLVED: std::sync::OnceLock<std::sync::Mutex<Links>> = std::sync::OnceLock::new();
 // Windows (WebView2 = Chromium) plays WebM/Opus: YouTube's best audio (~130-160 kb/s Opus). Elsewhere AAC is the safe one.
 #[cfg(windows)]
 const STREAM_FMT: &str = "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio";
 #[cfg(not(windows))]
 const STREAM_FMT: &str = "bestaudio[ext=m4a]/bestaudio";
+/// Streaming needs a plain https link: skip the HLS / DASH manifests (a round trip each, and the proxy can't play them).
+/// yt-dlp keeps only the last --extractor-args per site, so this joins the one that picks the clients.
+fn stream_args(mut a: Vec<String>) -> Vec<String> {
+    match a.iter_mut().find(|x| x.starts_with("youtube:")) {
+        Some(x) => x.push_str(";skip=hls,dash"),
+        None => a.extend(["--extractor-args".to_string(), "youtube:skip=hls,dash".to_string()]),
+    }
+    a
+}
+/// Resolved links survive a restart, so a song played earlier today starts at once. They are tied to this network: when
+/// one is refused the player asks again with fresh = true.
+fn links_file(app: &AppHandle) -> Option<PathBuf> { Some(app.path().app_cache_dir().ok()?.join("links.json")) }
+type Links = std::collections::HashMap<String, (String, String, u64)>;
+fn read_links(f: &Path, now: u64) -> Links {
+    let mut l: Links = std::fs::read(f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // what comes back from disk is only ever a googlevideo link that is still valid
+    l.retain(|_, e| e.2 > now && tauri::Url::parse(&e.0).is_ok_and(|u| https_to(&u, |h| h.ends_with(".googlevideo.com"))));
+    l
+}
+fn write_links(f: &Path, l: &Links, now: u64) {
+    let keep: Links = l.iter().filter(|(_, e)| e.2 > now).map(|(k, e)| (k.clone(), e.clone())).collect();
+    if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); }
+    let tmp = f.with_extension("part");
+    if serde_json::to_vec(&keep).is_ok_and(|b| std::fs::write(&tmp, b).is_ok()) { let _ = std::fs::rename(&tmp, f); }
+}
 /// How long a resolved googlevideo link is trusted: its own `expire=` minus a margin, at most 4 h.
 fn link_ttl(direct: &str) -> u64 {
     let exp = direct.split(['?', '&']).find_map(|kv| kv.strip_prefix("expire=")).and_then(|v| v.parse::<u64>().ok());
@@ -490,7 +511,7 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
     guard()?;
     let url = video_url(&url).ok_or("link do YouTube inválido")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let cache = RESOLVED.get_or_init(Default::default);
+        let cache = RESOLVED.get_or_init(|| std::sync::Mutex::new(links_file(&app).map(|f| read_links(&f, now())).unwrap_or_default()));
         if fresh.unwrap_or(false) { cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&url); }
         let hit = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&url).filter(|e| now() < e.2).map(|e| (e.0.clone(), e.1.clone()));
         let (direct, mime) = match hit {
@@ -499,9 +520,9 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                 let bin = ensure(&app)?;
                 let mut found = None;
                 let mut fails = Fails::default();
-                for t in tries(&app, false) {
+                for t in tries(&app) {
                     let sess = session_for(&app, t);
-                    let mut args = yt_args(&app, &BASE, t, sess.as_ref());
+                    let mut args = stream_args(yt_args(&app, &BASE, t, sess.as_ref()));
                     args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(url)s", "--", &url].iter().map(|x| x.to_string()));
                     let args: Vec<&str> = args.iter().map(String::as_str).collect();
                     let err = match run(&bin, &args, 30) {
@@ -512,14 +533,16 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                         }
                         Err(e) => e,
                     };
-                    if !fails.add(err) { break; }
+                    if !fails.add(t, err) { break; }
                     ensure_qjs(&app); // first block on a machine without a JS engine: get one before the next try
                 }
                 let line = match found { Some(l) => l, None => return Err(fails.error()) };
                 let (ext, u) = line.split_once(' ').ok_or("resposta inesperada do yt-dlp")?;
                 let mime = if ext == "m4a" || ext == "mp4" { "audio/mp4" } else { "audio/webm" }.to_string();
                 let u = u.trim().to_string();
-                cache.lock().unwrap_or_else(|e| e.into_inner()).insert(url.clone(), (u.clone(), mime.clone(), now() + link_ttl(&u)));
+                let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+                c.insert(url.clone(), (u.clone(), mime.clone(), now() + link_ttl(&u)));
+                if let Some(f) = links_file(&app) { write_links(&f, &c, now()); }
                 (u, mime)
             }
         };
@@ -556,7 +579,7 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         }
         let bin = ensure(&app)?;
         let tpl = dir.join(format!("{}.%(ext)s", base.replace('%', "%%"))); // "100% Pure Love" is a title, not a template
-        let mut order = tries(&app, false).into_iter();
+        let mut order = tries(&app).into_iter();
         let mut fails = Fails::default();
         loop {
         let t = order.next().unwrap_or(Try { clients: None, login: false });
@@ -608,7 +631,7 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let path = path.filter(|p| Path::new(p).exists()).or_else(|| ok.then(|| finished(&dir, &base)).flatten().map(|p| p.to_string_lossy().into_owned()));
         match path {
             Some(p) if ok => { if let Some(s) = &sess { s.save(); } return Ok(p) }
-            _ if fails.add(msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
+            _ if fails.add(t, msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
             _ => return Err(fails.error()),
         }
         }
@@ -859,7 +882,7 @@ pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String
         let mut results = vec![];
         if test.unwrap_or(false) {
             let bin = ensure(&app)?;
-            for (i, t) in tries(&app, true).into_iter().enumerate() {
+            for (i, t) in tries(&app).into_iter().enumerate() {
                 let started = std::time::Instant::now();
                 let sess = session_for(&app, t);
                 let mut args = yt_args(&app, &BASE, t, sess.as_ref());
@@ -900,22 +923,45 @@ mod bot_tests {
     #[test]
     fn a_block_is_not_hidden_by_the_next_client() {
         let bot = "[youtube] abc: Sign in to confirm you're not a bot";
+        let (anon, login) = (Try { clients: None, login: false }, Try { clients: None, login: true });
         let mut f = Fails::default();
-        assert!(f.add(bot.into()));
-        assert!(f.add("[youtube] abc: Requested format is not available".into())); // the signed-in try comes after this one
-        assert!(f.add("o YouTube demorou para responder (timeout)".into()));
+        assert!(f.add(anon, bot.into()));
+        assert!(f.add(anon, "[youtube] abc: Requested format is not available".into()));
+        assert!(f.add(anon, "o YouTube demorou para responder (timeout)".into()));
         assert_eq!(f.error(), bot);
         // without a block, the first refusal is final: other clients would say the same
         let mut f = Fails::default();
-        assert!(!f.add("Video unavailable. This video is private".into()));
+        assert!(!f.add(anon, "Video unavailable. This video is private".into()));
         assert_eq!(f.error(), "Video unavailable. This video is private");
+        // a session that stopped working never stands in the way of anonymous access
+        assert!(Fails::default().add(login, "Requested format is not available".into()));
     }
     #[test]
-    fn session_goes_last_unless_just_blocked() {
-        assert!(order(false, true).iter().all(|t| !t.login));
-        let calm = order(true, false);
-        assert!(!calm[0].login && calm.last().unwrap().login && calm.len() == CLIENT_TRIES.len() + 1);
-        assert!(order(true, true)[0].login);
+    fn session_goes_first() {
+        assert!(order(false).iter().all(|t| !t.login));
+        let v = order(true);
+        assert!(v[0].login && v[1..].iter().all(|t| !t.login) && v.len() == CLIENT_TRIES.len() + 1);
+    }
+    #[test]
+    fn stream_skips_manifests_in_a_single_argument() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(stream_args(s(&["-x"])), s(&["-x", "--extractor-args", "youtube:skip=hls,dash"]));
+        assert_eq!(stream_args(s(&["--extractor-args", "youtube:player_client=a,b"])), s(&["--extractor-args", "youtube:player_client=a,b;skip=hls,dash"]));
+    }
+    #[test]
+    fn saved_links_are_checked_when_read() {
+        let f = std::env::temp_dir().join(format!("rizetune-links-{}.json", std::process::id()));
+        let e = |u: &str, t: u64| (u.to_string(), "audio/webm".to_string(), t);
+        let good = "https://rr1---sn-x.googlevideo.com/videoplayback?id=1";
+        let l: Links = [("a".into(), e(good, 200)), ("old".into(), e(good, 50)), ("evil".into(), e("https://evil.example/a", 200)), ("lan".into(), e("http://192.168.0.1/", 200))].into();
+        write_links(&f, &l, 100);
+        let r = read_links(&f, 100);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r["a"].0, good);
+        assert!(read_links(&f, 300).is_empty());
+        std::fs::write(&f, b"broken").unwrap();
+        assert!(read_links(&f, 0).is_empty());
+        let _ = std::fs::remove_file(&f);
     }
     #[test]
     fn retries_use_other_clients() {

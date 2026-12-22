@@ -38,6 +38,11 @@ export function localTracks(files) {
   });
 }
 export const isPlaying = () => !audio.paused && !audio._pausing;
+/** Where a song that is still being fetched will start (ms); null once its audio is on the live deck. Meanwhile that
+ *  deck is empty, the clock shows this, and a seek or ▶/❚❚ changes how the song will start. */
+let holdMs = null;
+const fetching = () => holdMs != null;
+const posSec = () => (fetching() ? holdMs / 1000 : audio.currentTime || 0);
 /** Song length in seconds. A song still being fetched by the server streams from a growing file, so the browser's
  *  duration is only "what arrived so far": trust the catalog length unless the file says something close to it. */
 export function durSec(d = audio) {
@@ -51,10 +56,11 @@ let loadPending = 0, ariaOn = null;
 export function syncPlayingClass() {
   const on = isPlaying() || loadPending > 0;
   if (document.body.classList.contains('playing') !== on) document.body.classList.toggle('playing', on);
+  if (document.body.classList.contains('fetching') !== fetching()) document.body.classList.toggle('fetching', fetching());
   if (ariaOn !== on) { ariaOn = on; $$('[data-act="toggle"]').forEach((b) => b.setAttribute('aria-label', on ? 'Pausar' : 'Tocar')); } // screen readers match the icon
 }
 
-export const positionMs = () => Math.round((audio.currentTime || 0) * 1000);
+export const positionMs = () => Math.round(posSec() * 1000);
 
 // ---------------------------------------------------------------- DSP (WebAudio)
 export const EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -375,10 +381,23 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
   const urlP = ready ? null : signedUrl(t.id, fresh); // the link request goes out before anything else this song needs
   urlP?.catch(() => {}); // awaited below
   if (abForTrack(t) && !startMs) startMs = ab.a * 1000; // a remembered A-B loop: start right at A
+  const old = audio;
+  // Not buffered: the new song takes the (emptied) idle deck now and the previous one stops. Left as the live deck, the
+  // old one would keep running under the new title: muted if it was itself just starting, then back to 0:00.
+  const early = !ready && !(crossfade > 0);
+  holdMs = early ? startMs : null;
+  if (early) {
+    if (d.src) { d.pause(); d.removeAttribute('src'); d.load(); }
+    d._track = null;
+    audio = d; d._xfade = false;
+    retire(old, 0.14);
+    warmAhead(); // a quick skip finds the next link ready, or at least on its way
+  }
   paintNowPlaying(t); // optimistic: the UI changes on the first frame (lyrics / waveform wait for the audio, see gate)
   if (autoplay) document.body.classList.add('playing');
   loadPending = autoplay ? seq : 0; // the button stays on "pause" while the next song is being fetched
-  const old = audio;
+  syncPlayingClass(); startLoop();
+  let go = autoplay;
   try {
     if (!ready) {
       const url = await urlP;
@@ -386,27 +405,32 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
       d.preload = 'auto'; d.src = url; d._track = t; d._at = Date.now();
     }
     if (seq !== loadSeq) return;
+    if (early) { startMs = holdMs; go = loadPending === seq; holdMs = null; } // sought or paused while it was being fetched
     audio = d; d._xfade = false;
     if (startMs) d.currentTime = startMs / 1000; else if (d.currentTime) d.currentTime = 0;
     applyDsp(false);
     if (ctx) fade(d, 0, 0);
-    if (autoplay) {
+    if (go) {
       await d.play();
       if (seq !== loadSeq) return;
       if (ctx) fade(d, 1, crossfade || (old.paused ? 0.03 : 0.08), crossfade > 0);
     } else if (ctx) fade(d, 1, 0);
-    retire(old, crossfade || 0.14);
+    if (!early) retire(old, crossfade || 0.14);
     note(window.RM_PLAYER.timings, { via, ready, ms: Math.round(performance.now() - t0) });
   } catch (err) {
-    if (ready && seq === loadSeq && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
-      d.removeAttribute('src'); d._track = null; // the buffered copy went bad (expired link, revoked file): fetch it again
-      return load({ startMs, autoplay, crossfade, fresh: true, via });
+    // the buffered copy or a remembered link went bad (expired, other network, revoked file): fetch it again, once
+    if (!fresh && (ready || err.name === 'NotSupportedError') && seq === loadSeq && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+      d.removeAttribute('src'); d._track = null;
+      return load({ startMs, autoplay: go, crossfade, fresh: true, via });
     }
+    if (seq === loadSeq) holdMs = null;
     if (seq === loadSeq && err.name !== 'AbortError') {
       document.body.classList.remove('playing');
       // a dead song in the middle of a queue (removed video, no version found): say so and keep the music going
-      const more = P.pos < P.order.length - 1 && !P.jam && autoplay;
+      const blocked = /bloqueando esta rede/.test(err.message); // the network, not this song: the next ones would fail too
+      const more = !blocked && P.pos < P.order.length - 1 && !P.jam && autoplay;
       const why = err.status === 404 || /not found/i.test(err.message) ? "não está mais disponível" : err.message;
+      if (blocked) emit('yt-blocked'); // PC app: offers the Google sign-in (js/ytlogin.js)
       toast(`Não deu para tocar “${t.title}”: ${why}${more && failStreak < 2 ? '. Indo para a próxima' : ''}`, 'error');
       if (more && failStreak++ < 2) setTimeout(() => { if (seq === loadSeq) { flushEvent(false); P.pos++; load(); } }, 900);
     }
@@ -438,6 +462,8 @@ export function toggle() {
   if (!current()) { emit('play-default'); return; }
   ensureGraph();
   const d = audio;
+  if (fetching()) { loadPending = loadPending ? 0 : loading; syncPlayingClass(); startLoop(); emit('state'); return; } // starts (or not) when it arrives
+  if (!d.src) { load(); return; } // the last try failed: ▶ tries again
   if (d.paused || d._pausing) {
     document.body.classList.add('playing');
     if (d._pausing) { clearTimeout(d._pausing); d._pausing = 0; fade(d, 1, 0.12); emit('state'); return; }
@@ -451,8 +477,9 @@ export function toggle() {
     emit('state');
   }
 }
-export function play() { if (!isPlaying()) toggle(); }
-export function pause() { if (isPlaying()) toggle(); }
+const willPlay = () => (fetching() ? loadPending > 0 : isPlaying());
+export function play() { if (!willPlay()) toggle(); }
+export function pause() { if (willPlay()) toggle(); }
 export function next() {
   if (P.jam) return P.jam.send('jam.next', { fromTrackId: current()?.id });
   if (P.pos < P.order.length - 1) { flushEvent(false); P.pos++; load({ via: 'next' }); }
@@ -461,18 +488,18 @@ export function next() {
 }
 export function prev() {
   if (P.jam) return P.jam.send('jam.prev');
-  if (audio.currentTime > 3 || P.pos === 0) { seekMs(0); return; }
+  if (posSec() > 3 || P.pos === 0) { seekMs(0); return; }
   flushEvent(false); P.pos--; load({ via: 'prev' });
 }
 export function seekMs(ms) {
   if (P.jam) return P.jam.send('jam.seek', { positionMs: ms });
-  audio.currentTime = Math.max(0, ms / 1000);
+  if (fetching()) { holdMs = Math.max(0, ms); startLoop(); } else audio.currentTime = Math.max(0, ms / 1000);
   emit('seek');
 }
 export function jumpTo(orderPos) { flushEvent(false); P.pos = orderPos; load({ via: 'jump' }); }
 
 onAudio('play', () => { document.body.classList.add('playing'); emit('state'); });
-onAudio('pause', () => { document.body.classList.remove('playing'); emit('state'); });
+onAudio('pause', () => { syncPlayingClass(); emit('state'); });
 // ---------------------------------------------------------------- sleep timer
 /** `at`: when the music fades out (ms epoch), or 0. `endOfTrack`: stop when the current song ends. */
 export const sleep = { at: 0, endOfTrack: false, timer: 0 };
@@ -615,7 +642,7 @@ export function abKeep(keep) {
 /** Park the idle deck at A with the same song, ready to take over at B. */
 function primeLoop() {
   const L = looping() ? abRange() : null, d = idle(), cur = audio;
-  if (!L || !live() || abBusy || !cur.currentSrc || !d.paused) return; // the twin may still be fading out: next timeupdate
+  if (!L || !live() || abBusy || fetching() || !cur.currentSrc || !d.paused) return; // the twin may still be fading out: next timeupdate
   if (d.src !== cur.currentSrc) { clearTimeout(d._retire); d.preload = 'auto'; d.src = cur.currentSrc; d._track = cur._track; d._at = Date.now(); }
   if (!d.seeking && Math.abs(d.currentTime - L.a) > 0.01) d.currentTime = L.a;
 }
@@ -996,7 +1023,7 @@ export function lyricBoxEvents(box) {
 // ---------------------------------------------------------------- progress loop + seek (transform/clip only)
 let raf = 0;
 function tick() {
-  const d = durSec(), ms = audio.currentTime * 1000, p = d ? Math.min(1, audio.currentTime / d) : 0;
+  const d = durSec(), ms = posSec() * 1000, p = d ? Math.min(1, posSec() / d) : 0;
   syncPlayingClass();
   // read every width first, then write (a read after a write forces a layout per bar, every frame)
   const bars = $$('.seek-track').filter((tr) => !tr.closest('.seek').classList.contains('dragging')).map((tr) => [tr, tr.clientWidth]);

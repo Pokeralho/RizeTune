@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------- loading ahead
 /** Start buffering the next song on the idle deck this many seconds into the current one (so Next is instant)… */
-export const PREP_AFTER_S = 2;
+export const PREP_AFTER_S = 0.5;
 /** …or, on a data-saving connection, only this close to the end (enough for a gapless change). */
 export const PREP_LATE_S = 30;
 /** How many upcoming songs get their stream link resolved in advance (internet songs: the slow yt-dlp step). */

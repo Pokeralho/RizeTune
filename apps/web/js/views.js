@@ -6,6 +6,7 @@ import { bindCustomize, customizeCard, renderWeather, weatherSlot } from './extr
 import { appearanceCard, bindAppearance } from './look.js';
 import { bindDiscord, discordCard } from './discord.js';
 import { bindYtDiag, ytDiagCard } from './ytdiag.js';
+import { mountLoginNotice } from './ytlogin.js';
 import { MAX_GRADE, gradeBadge, gradeCell, gradeInfo, gradePicker } from './grades.js';
 import { chatView, peopleView, setupChat, setupPeople } from './social.js';
 import { mountSettings as mountExtensions } from './extensions.js';
@@ -445,6 +446,7 @@ export async function route(opts = {}) {
     if (moving) el.firstElementChild.animate([{ opacity: 0, transform: 'translateX(16px)', clipPath: 'inset(0 55% 0 0)' }, { opacity: 1, transform: 'none', clipPath: 'inset(0 0 0 0)' }], { duration: 260, easing: 'cubic-bezier(.23,1,.32,1)' });
   }
   if (seq !== routeSeq) return;
+  if (view === 'home' || view === 'search' || view === 'playlist') mountLoginNotice(el); // PC app: internet songs need the Google sign-in
   if (view === 'search') setupSearch();
   if (view === 'station') { renderJam(); renderConnect(); loadRewind('month'); }
   if (view === 'settings') { if (!LOCAL) setupSettings(); bindCustomize(() => route({ keepScroll: true })); bindAppearance(); bindDiscord(); bindYtDiag(); mountExtensions($('[data-ext-settings]', el)); }
@@ -829,7 +831,7 @@ export const canImport = () => PC || (!LOCAL && hunt());
 export function openImport(prefill = '') { (PC ? localImportModal : importModal)(prefill); }
 function localImportModal(prefill = '') {
   modal(`<h2>Importar playlist</h2>
-    <p class="dim">Cole o link de uma <b>playlist ou álbum</b> do <b>Spotify</b>, <b>Deezer</b>, <b>Apple Music</b> ou <b>YouTube / YouTube Music</b>. Sem login: só precisa ser pública. O que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa.</p>
+    <p class="dim">Cole o link de uma <b>playlist ou álbum</b> do <b>Spotify</b>, <b>Deezer</b>, <b>Apple Music</b> ou <b>YouTube / YouTube Music</b>. Não precisa de login nesses sites: a playlist só tem que ser pública. O que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa.</p>
     <form id="impForm" class="form">
       <textarea name="url" rows="3" placeholder="https://open.spotify.com/playlist/…  •  https://www.deezer.com/playlist/…  •  https://music.apple.com/…  •  https://music.youtube.com/playlist?list=…" required style="resize:vertical">${esc(prefill)}</textarea>
       <input name="name" placeholder="Nome (opcional — usa o nome original)" maxlength="100">
@@ -1072,7 +1074,7 @@ function localBanner() {
 }
 function localWelcome(inline = false) {
   const folders = LIB().supportsFolders();
-  return `${inline ? '' : chapter({ no: 1, title: 'Início', kanji: '区', kicker: 'Capítulo 01 · Edição local · sem conta · sem servidor', sub: 'Sua rádio, suas músicas. Tudo fica neste aparelho.' })}
+  return `${inline ? '' : chapter({ no: 1, title: 'Início', kanji: '区', kicker: `Capítulo 01 · Edição local${PC ? '' : ' · sem conta'} · sem servidor`, sub: 'Sua rádio, suas músicas. Tudo fica neste aparelho.' })}
     <section class="panel-card local-welcome">
       <h3>Traga suas músicas</h3>
       <p class="dim">${folders

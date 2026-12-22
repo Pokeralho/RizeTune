@@ -42,7 +42,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 | :--- | :--- | :--- |
 | **Server + Web/PWA** | Node/TypeScript API and worker, Postgres 16, Redis 7 and Caddy via Docker Compose. The server also serves the web app, which can be installed as a PWA. | It is the server |
 | **Desktop** (Windows, Linux) | Tauri 2 app that opens your server, with Mini Player, tray and Discord Rich Presence. | Yes |
-| **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet. | No |
+| **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet, for which you sign in with a Google (YouTube) account. | No |
 | **Android** | Native app (Kotlin, Jetpack Compose, Media3) connected to your server, with offline downloads. Android 8.0 or later. | Yes |
 | **Android Local** | Plays the music on the phone, with no login and no server. It can also search, play and download songs from the internet. Android 8.0 or later. | No |
 
