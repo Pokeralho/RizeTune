@@ -95,7 +95,7 @@ fun FolderPicker(first: Boolean, onClose: () -> Unit) {
             val shown = r?.let { rr -> counts?.entries?.sumOf { (d, c) -> if (folderIncluded(d, rr)) c else 0 } } ?: 0
             Row(Modifier.fillMaxWidth().background(Rize.Elevated).padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(plural(shown, "música", "músicas").uppercase(), style = Type.tech.copy(color = Rize.Ok), modifier = Modifier.weight(1f))
+                Text(plural(shown, "música", "músicas"), style = Type.tech.copy(color = Rize.Ok), modifier = Modifier.weight(1f))
                 if (!first) GhostButton("Cancelar") { onClose() }
                 AccentButton(if (first) "Continuar" else "Salvar") { save() }
             }

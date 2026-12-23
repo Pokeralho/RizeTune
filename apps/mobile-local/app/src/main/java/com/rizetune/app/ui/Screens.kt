@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
@@ -70,9 +69,9 @@ fun Loading(r: Result<*>?) {
     }
 }
 
-/** Wordmark: RIZE in the text colour + TUNE in kakugan crimson (Rajdhani Bold, +0.06em). */
-val WordmarkStyle get() = Type.h2.copy(fontFamily = Rajdhani, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 26.sp, letterSpacing = 0.06.em)
-fun wordmark() = buildAnnotatedString { append("RIZE"); withStyle(SpanStyle(color = Rize.Kakugan)) { append("TUNE") } }
+/** Wordmark: RIZE in the text colour + TUNE in the accent; "RizeTune" in Capa. */
+val WordmarkStyle get() = Type.h2.copy(fontSize = Type.big(27))
+fun wordmark() = if (Look.skin == "capa") buildAnnotatedString { append("RizeTune") } else buildAnnotatedString { append("RIZE"); withStyle(SpanStyle(color = Rize.Kakugan)) { append("TUNE") } }
 
 @Composable
 fun gradientTitle(plain: String, accent: String) = buildAnnotatedString {
@@ -101,16 +100,11 @@ fun PermissionScreen() {
         if (res[audioPerm] == true) { permGranted.value = true; app.rescan() } else denied = true
     }
     Box(Modifier.fillMaxSize().background(Rize.Void).statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(24.dp).clip(androidx.compose.ui.graphics.RectangleShape).inkPanel().padding(28.dp),
+        Column(Modifier.padding(24.dp).inkPanel().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxWidth().screentone(alpha = 0.1f)) {
-                VerticalKanji("喰種", Modifier.align(Alignment.CenterEnd), size = 54.sp, color = Rize.Kakugan, alpha = 0.85f)
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("RIZE", style = Type.display.copy(fontSize = 64.sp, lineHeight = 0.86.em))
-                    Text("TUNE", style = Type.display.copy(fontSize = 64.sp, lineHeight = 0.86.em, color = Rize.Kakugan))
-                }
-            }
-            Kicker("edição local • sem conta • sem servidor", Rize.Accent)
+            EyeBars(Modifier.fillMaxWidth(0.7f).height(64.dp), n = 41)
+            Text(wordmark(), style = Type.display.copy(fontSize = Type.big(46)))
+            Kicker("edição local • sem conta • sem servidor")
             Text("Toca as músicas que já estão no seu celular. Nada é enviado para lugar nenhum — curtidas, playlists e histórico ficam só aqui.",
                 style = Type.sub.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
             AccentButton("Permitir acesso às músicas", Modifier.fillMaxWidth()) { ask.launch(perms) }
@@ -155,32 +149,49 @@ fun HomeScreen() {
     val hour = LocalTime.now().hour
     val greet = when { hour < 5 -> "Boa madrugada"; hour < 12 -> "Bom dia"; hour < 18 -> "Boa tarde"; else -> "Boa noite" }
     val all = data?.getOrNull()?.second
+    fun shuffleAll() { all?.let { app.hub.playContext(it, -1, "Biblioteca • aleatório", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
+    // Capa opens with covers: the first shelf of songs leaves the list and becomes the wall
+    val wall = if (Look.skin == "capa") feed?.shelves?.firstOrNull { it.tracks.size >= 3 } else null
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ChapterHeader("01", "Início", listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas"), "区") {
+            val hello = listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas")
+            // Kakugan opens with the song, Sintonia with the dial; the page title gives way to the wordmark
+            val opening = !all.isNullOrEmpty() && (Look.skin == "kakugan" || Look.skin == "sintonia")
+            if (opening) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(wordmark(), style = WordmarkStyle, modifier = Modifier.weight(1f))
+                Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
+            } else ScreenTitle("Início", hello) {
                 Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
-            WeatherCard()
+            if (opening && Look.skin == "kakugan") {
+                val pick = feed?.shelves?.firstOrNull { it.tracks.isNotEmpty() }
+                PosterHero(pick?.tracks?.first() ?: all?.firstOrNull()) { pick?.let { app.hub.playContext(it.tracks, 0, it.title) } ?: all?.let { app.hub.playContext(it, 0, "Biblioteca") } }
+            }
+            if (opening && Look.skin == "sintonia") Dial(listOf(Station("Tudo", "Biblioteca • aleatório") { shuffleAll() }) + feed?.shelves.orEmpty().flatMap { s ->
+                if (s.mixes.isNotEmpty()) s.mixes.map { m -> Station(m.title.removePrefix("Mix de "), mixSource(m)) { playMix(m) } }
+                else listOf(Station(s.title, s.title) { app.hub.playContext(s.tracks, -1, s.title) })
+            })
+            wall?.let { s -> CoverWall(s.tracks) { i -> app.hub.playContext(s.tracks, i, s.title) } }
             // two clear actions: shuffle the whole collection, or a Smart Radio seeded by what is playing
             // (the Smart Shuffle mode is still one tap away on the Now Playing shuffle button)
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccentButton("Aleatório") {
-                    all?.let { app.hub.playContext(it, -1, "BIBLIOTECA • ALEATÓRIO", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
-                }
+                // under Kakugan's poster the main button is the poster's own
+                if (opening && Look.skin == "kakugan") GhostButton("Aleatório") { shuffleAll() } else AccentButton("Aleatório") { shuffleAll() }
                 GhostButton("Smart Radio") { (ui.track ?: all?.randomOrNull())?.let { app.hub.startRadio(it) } }
                 GhostButton("⇣ Importar playlist") { ImportState.open() }
             }
+            WeatherCard()
         }
         val f = feed
         if (f != null && f.firstRun && !all.isNullOrEmpty()) item { FirstRunCard(all) }
-        f?.shelves?.forEach { s ->
+        f?.shelves?.filter { it !== wall }?.forEach { s ->
             val sub = if (s.key == "grades") "Suas notas ${GradeScale.short(4)} para cima" else s.sub
             item(key = "sh-${s.key}") {
-                ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.title.uppercase()) }
+                ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.title) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (s.mixes.isNotEmpty()) items(s.mixes, key = { it.key }) { m -> MixCard(m) { playMix(m) } }
                     else itemsIndexed(s.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-                        ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.title.uppercase()) }
+                        ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.title) }
                     }
                 }
             }
@@ -199,7 +210,8 @@ fun HomeScreen() {
     }
 }
 
-private fun playMix(m: Mix) = App.instance.hub.playContext(m.tracks, -1, "MIX • ${m.title.removePrefix("Mix de ")}".uppercase())
+private fun mixSource(m: Mix) = "Mix • ${m.title.removePrefix("Mix de ")}"
+private fun playMix(m: Mix) = App.instance.hub.playContext(m.tracks, -1, mixSource(m))
 
 /** No history yet: what Início will do, and two ways to start. */
 @Composable
@@ -211,7 +223,7 @@ private fun FirstRunCard(all: List<Track>) {
         Text("Esta página aprende com você", style = Type.h2)
         Text("Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.", style = Type.sub)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentButton("Começar com Smart Shuffle") { app.hub.playContext(all, -1, "BIBLIOTECA • SMART SHUFFLE", shuffle = com.rizetune.app.playback.Shuffle.SMART) }
+            AccentButton("Começar com Smart Shuffle") { app.hub.playContext(all, -1, "Biblioteca • Smart Shuffle", shuffle = com.rizetune.app.playback.Shuffle.SMART) }
             GhostButton("Buscar uma música") { nav.tab(Route.Search) }
         }
     }
@@ -248,12 +260,12 @@ private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -
 private fun MixCard(m: Mix, onPlay: () -> Unit) {
     val haptic = rememberHaptic()
     val covers = remember(m) { com.rizetune.app.data.mosaicCovers(m.tracks) }
-    Column(Modifier.width(152.dp).clip(androidx.compose.ui.graphics.RectangleShape).clickable { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.width(152.dp).clip(Corner).clickable { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight()) } }
             else Cover(covers.firstOrNull(), 512, Modifier.fillMaxSize())
-            Text(if (m.daypart != null) "AGORA" else "MIX", style = Type.tech.copy(color = Rize.OnAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                modifier = Modifier.align(Alignment.TopStart).clip(Notch).background(Rize.KakuganBtn).padding(horizontal = 8.dp, vertical = 3.dp))
+            Text(if (m.daypart != null) "Agora" else "Mix", style = Type.tech.copy(color = Rize.OnAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                modifier = Modifier.align(Alignment.TopStart).clip(Corner).background(Rize.KakuganBtn).padding(horizontal = 8.dp, vertical = 3.dp))
         }
         Column {
             Text(m.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -263,16 +275,16 @@ private fun MixCard(m: Mix, onPlay: () -> Unit) {
 }
 
 @Composable
-fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(androidx.compose.ui.graphics.RectangleShape).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Cover(a.coverHash, 512, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel())
-    Column { Text(a.title, style = Type.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis); Text((a.artist.name + (a.year?.let { " · $it" } ?: "")), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Column { Text(a.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text((a.artist.name + (a.year?.let { " · $it" } ?: "")), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
-fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(androidx.compose.ui.graphics.RectangleShape).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(androidx.compose.ui.graphics.RectangleShape)) {
+fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(Corner)) {
         if (p.cover != null) Cover(null, 512, Modifier.fillMaxSize(), art = p.cover)
-        else if (p.covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight(), 0.dp) } }
+        else if (p.covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight(), androidx.compose.ui.graphics.RectangleShape) } }
         else Cover(p.covers.firstOrNull(), 512, Modifier.fillMaxSize())
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -319,16 +331,16 @@ fun SearchScreen() {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ChapterHeader("02", "Buscar", "Música, artista, álbum ou um link de playlist", "探")
-            OutlinedTextField(q, { q = it }, placeholder = { Text("Música, artista, álbum ou link…") }, singleLine = true, shape = androidx.compose.ui.graphics.RectangleShape, modifier = Modifier.fillMaxWidth(),
+            ScreenTitle("Buscar", "Música, artista, álbum ou um link de playlist")
+            OutlinedTextField(q, { q = it }, placeholder = { Text("Música, artista, álbum ou link…") }, singleLine = true, shape = Corner, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Ico.Search, null, tint = Rize.TextMuted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface))
         }
         val r = local
         val pasted = com.rizetune.app.data.Links.find(q)
         if (pasted != null) item {
-            Column(Modifier.padding(top = 16.dp).fillMaxWidth().border(1.dp, Rize.BorderFocus).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Kicker("Link de playlist · ${com.rizetune.app.data.Links.sourceName(pasted)}", Rize.Accent)
+            Column(Modifier.padding(top = 16.dp).fillMaxWidth().border(1.dp, Rize.BorderFocus, Corner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Kicker("Link de playlist · ${com.rizetune.app.data.Links.sourceName(pasted)}")
                 Text("Importe para o celular: as músicas que você já tem entram direto, as outras tocam pela internet.", style = Type.sub)
                 AccentButton("⇣ Importar playlist") { ImportState.open(pasted) }
             }
@@ -346,9 +358,9 @@ fun SearchScreen() {
             if (it.artists.isNotEmpty()) {
                 item { SectionHeader("Artistas") }
                 items(it.artists) { a ->
-                    Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(Corner).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
-                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns").uppercase(), style = Type.tech) }
+                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns"), style = Type.tech) }
                     }
                 }
             }
@@ -386,22 +398,22 @@ private fun YtPlaylistRow(p: com.rizetune.app.data.YtList) {
             catching { app.api.online.playlistItems(p.url) }
                 .onSuccess { items ->
                     if (items.isEmpty()) app.store.toast.tryEmit("Playlist vazia")
-                    else { app.store.toast.tryEmit("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”"); app.hub.playOnline(items, "YOUTUBE • ${p.title}".uppercase()) }
+                    else { app.store.toast.tryEmit("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”"); app.hub.playOnline(items, "YouTube • ${p.title}") }
                 }
                 .onFailure { app.store.toast.tryEmit("Não abriu a playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}") }
             loading = false
         }
     }
-    Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).clickable { play() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(72.dp).height(46.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated)) {
+    Row(Modifier.fillMaxWidth().clip(Corner).clickable { play() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.width(72.dp).height(46.dp).clip(Corner).background(Rize.Elevated)) {
             AsyncImage(p.thumb, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(26.dp).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(Ico.Queue, null, tint = Bone, modifier = Modifier.size(14.dp)) }
         }
         Column(Modifier.weight(1f)) {
             Text(p.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("PLAYLIST · ${p.channel}" + (if (p.count > 0) " · " + plural(p.count, "música", "músicas") else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Playlist · ${p.channel}" + (if (p.count > 0) " · " + plural(p.count, "música", "músicas") else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(40.dp).clip(androidx.compose.ui.graphics.RectangleShape).border(1.dp, Rize.Border, androidx.compose.ui.graphics.RectangleShape).clickable(enabled = !loading) { play() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(enabled = !loading) { play() }, contentAlignment = Alignment.Center) {
             if (loading) Countdown(compact = true)
             else Icon(Ico.Play, "Tocar playlist", tint = Rize.Text, modifier = Modifier.size(18.dp))
         }
@@ -419,22 +431,22 @@ private fun OnlineRow(cover: String?, title: String, sub: String, durationMs: Lo
     val queued = remember(want.key) { app.api.online.streamTrack(want) }
     val loadingThis = ui.track?.id == queued.id && ui.buffering
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(if (wide) 72.dp else 46.dp).height(46.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated)) { AsyncImage(cover, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.width(if (wide) 72.dp else 46.dp).height(46.dp).clip(Corner).background(Rize.Elevated)) { AsyncImage(cover, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.title, maxLines = if (wide) 2 else 1, overflow = TextOverflow.Ellipsis)
             Text(sub + (if (durationMs > 0) " · " + fmt(durationMs) else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // plays at once: the stream is resolved by the player itself (errors come back as a toast from PlayerHub)
-        Box(Modifier.size(40.dp).clip(androidx.compose.ui.graphics.RectangleShape).border(1.dp, Rize.Border, androidx.compose.ui.graphics.RectangleShape).clickable(enabled = !loadingThis) {
+        Box(Modifier.size(40.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(enabled = !loadingThis) {
             haptic(Haptic.Light); app.hub.playWithRadio(queued)
         }, contentAlignment = Alignment.Center) {
             if (loadingThis) Countdown(compact = true)
             else Icon(Ico.Play, "Ouvir agora", tint = Rize.Text, modifier = Modifier.size(18.dp))
         }
         val savedId = done[want.key]
-        Box(Modifier.size(40.dp).clip(androidx.compose.ui.graphics.RectangleShape).clickable {
+        Box(Modifier.size(40.dp).clip(Corner).clickable {
             when {
-                savedId != null -> app.scope.launch { catching { app.api.track(savedId) }.onSuccess { app.hub.playContext(listOf(it), 0, "NO CELULAR") }.onFailure { app.store.toast.tryEmit("Essa música não está mais no celular") } }
+                savedId != null -> app.scope.launch { catching { app.api.track(savedId) }.onSuccess { app.hub.playContext(listOf(it), 0, "No celular") }.onFailure { app.store.toast.tryEmit("Essa música não está mais no celular") } }
                 want.key !in prog -> { haptic(Haptic.Success); app.api.online.download(want); app.store.toast.tryEmit("Baixando “${want.title}”…") }
             }
         }, contentAlignment = Alignment.Center) {
@@ -457,7 +469,7 @@ fun LibraryScreen(initial: String) {
     val pls by app.store.playlists.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
-        ChapterHeader("03", "Biblioteca", "Álbuns, playlists, curtidas, notas e faixas", "蔵")
+        ScreenTitle("Biblioteca", "Álbuns, playlists, curtidas, notas e faixas")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 10.dp)) {
             item { MChip("Álbuns", tab == "albums") { tab = "albums" } }
             item { MChip("Playlists", tab == "playlists") { tab = "playlists" } }
@@ -485,36 +497,34 @@ fun LibraryScreen(initial: String) {
             "artists" -> { val r by load { app.api.artists() }
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) { items(list) { a ->
-                    Row(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(Corner).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
-                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns").uppercase(), style = Type.tech) }
+                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns"), style = Type.tech) }
                     } } } } }
             "grades" -> GradesTab()
             "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
                     item { Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }; GhostButton("Aleatório") { app.hub.playContext(list, -1, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
-                        Text(plural(list.size, "faixa", "faixas").uppercase(), style = Type.tech) } }
+                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "Curtidas" else "Biblioteca") }; GhostButton("Aleatório") { app.hub.playContext(list, -1, if (tab == "liked") "Curtidas" else "Biblioteca", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
+                        Text(plural(list.size, "faixa", "faixas"), style = Type.tech) } }
                     if (list.isEmpty()) item { EmptyState(if (tab == "liked") "Nenhuma curtida ainda." else "Sem faixas.") }
-                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "CURTIDAS" else "BIBLIOTECA") }) }
+                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "Curtidas" else "Biblioteca") }) }
                 } } }
         }
     }
 }
 
 // ---------------------------------------------------------------- detail screens
-/** Album / playlist page: the cover as a panel with a crimson offset shadow, then a chapter mark whose numeral is the
- *  track count (docs/DESIGN.md §4.1). */
+/** Album / playlist page: the cover, what it is, its title and the actions. */
 @Composable
-private fun DetailHeader(cover: @Composable () -> Unit, count: Int, kicker: String, title: String, sub: String, kanji: String = "盤", actions: @Composable RowScope.() -> Unit) {
+private fun DetailHeader(cover: @Composable () -> Unit, kicker: String, title: String, sub: String, actions: @Composable RowScope.() -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
         Box(Modifier.padding(start = 4.dp).fillMaxWidth(0.6f).aspectRatio(1f)
-            .drawBehind { val o = 6.dp.toPx(); drawRect(Rize.Kakugan, androidx.compose.ui.geometry.Offset(o, o), size) }
-            .background(Rize.Elevated).border(1.5.dp, Rize.Text.copy(alpha = 0.5f))) { cover() }
-        ChapterHeader("%02d".format(count), title, sub, kanji, titleSize = if (title.length > 16) 30.sp else 40.sp) { Kicker(kicker) }
+            .clip(Corner).background(Rize.Elevated)) { cover() }
+        Column { Kicker(kicker); ScreenTitle(title, sub, size = if (title.length > 16) 32 else 42) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
@@ -530,13 +540,13 @@ fun AlbumScreen(id: Int) {
         if (a == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         item {
             val mins = a.tracks.sumOf { it.durationMs } / 60000
-            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize(), 20.dp) }, a.tracks.size, "Álbum" + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.title,
+            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, "Álbum" + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.title,
                 "${a.artist.name}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min") {
-                AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "ÁLBUM • ${a.title}".uppercase()) }
-                GhostButton("Aleatório") { app.hub.playContext(a.tracks, -1, "ÁLBUM • ${a.title}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+                AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "Álbum • ${a.title}") }
+                GhostButton("Aleatório") { app.hub.playContext(a.tracks, -1, "Álbum • ${a.title}", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
             }
         }
-        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, "ÁLBUM • ${a.title}".uppercase()) }, showNo = true) }
+        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, "Álbum • ${a.title}") }, showNo = true) }
     }
 }
 
@@ -579,21 +589,21 @@ fun PlaylistScreen(id: Int) {
         if (p == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         item {
             DetailHeader({
-                Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).then(if (accent != null) Modifier.border(2.dp, accent, androidx.compose.ui.graphics.RectangleShape) else Modifier)) {
+                Box(Modifier.fillMaxSize().clip(Corner).then(if (accent != null) Modifier.border(2.dp, accent, Corner) else Modifier)) {
                     if (p.cover != null) Cover(null, 512, Modifier.fillMaxSize(), art = p.cover)
-                    else if (p.covers.size >= 4) Column { for (rr in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[rr * 2 + c], 256, Modifier.weight(1f).fillMaxHeight(), 0.dp) } }
-                    else Cover(p.covers.firstOrNull(), 512, Modifier.fillMaxSize(), 20.dp)
+                    else if (p.covers.size >= 4) Column { for (rr in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[rr * 2 + c], 256, Modifier.weight(1f).fillMaxHeight(), androidx.compose.ui.graphics.RectangleShape) } }
+                    else Cover(p.covers.firstOrNull(), 512, Modifier.fillMaxSize())
                 }
-            }, p.tracks.size, if (p.collaborative) "Playlist · colaborativa" else "Playlist", p.name, listOfNotNull(p.description ?: p.owner, plural(p.tracks.size, "faixa", "faixas")).joinToString(" · "), kanji = "選") {
+            }, if (p.collaborative) "Playlist · colaborativa" else "Playlist", p.name, listOfNotNull(p.description ?: p.owner, plural(p.tracks.size, "faixa", "faixas")).joinToString(" · ")) {
                 if (p.tracks.isNotEmpty()) {
-                    AccentButton("Tocar") { app.hub.playContext(p.tracks, 0, "PLAYLIST • ${p.name}".uppercase()) }
-                    GhostButton("Aleatório") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
-                    GhostButton("Smart") { app.hub.playContext(p.tracks, -1, "PLAYLIST • ${p.name}".uppercase(), shuffle = com.rizetune.app.playback.Shuffle.SMART) }
+                    AccentButton("Tocar") { app.hub.playContext(p.tracks, 0, "Playlist • ${p.name}") }
+                    GhostButton("Aleatório") { app.hub.playContext(p.tracks, -1, "Playlist • ${p.name}", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+                    GhostButton("Smart") { app.hub.playContext(p.tracks, -1, "Playlist • ${p.name}", shuffle = com.rizetune.app.playback.Shuffle.SMART) }
                 }
                 GhostButton("Editar") { editing = true }
                 if (p.tracks.size > 1) Box {
                     GhostButton("Ordenar") { sortMenu = true }
-                    DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
+                    DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Rize.Elevated, shape = Corner) {
                         for ((by, label) in com.rizetune.app.data.PL_SORTS)
                             DropdownMenuItem({ Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, {
                                 sortMenu = false
@@ -605,7 +615,7 @@ fun PlaylistScreen(id: Int) {
         }
         if (p.tracks.isEmpty()) item { EmptyState("Playlist vazia. Use ⋯ → “Adicionar à playlist” em qualquer faixa.") }
         itemsIndexed(p.tracks) { i, t ->
-            TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(p.tracks, i, "PLAYLIST • ${p.name}".uppercase()) },
+            TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(p.tracks, i, "Playlist • ${p.name}") },
                 extra = if (p.collaborative) t.addedBy?.let { "$it" } else null,
                 onRemove = if (p.canEdit && t.entryId != null) ({ scope.launch { runCatching { app.api.removeFromPlaylist(p.id, t.entryId) }; version++ } }) else null)
         }

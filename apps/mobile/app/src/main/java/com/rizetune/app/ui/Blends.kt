@@ -70,20 +70,20 @@ fun BlendsSection() {
                     PeerAvatar(p, 38)
                     Column(Modifier.weight(1f)) {
                         Text(p.displayName, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("CONVITE ENVIADO · ESPERANDO", style = Type.tech.copy(fontSize = 11.sp), maxLines = 1)
+                        Text("Convite enviado · esperando", style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1)
                     }
                     GhostButton("Cancelar") { act({ app.api.leaveBlend(b.getInt("id")) }, "Convite cancelado") }
                 }
             }
         }
         if (candidates.isNotEmpty()) {
-            Text("CHAMAR PRA UM BLEND", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 4.dp))
+            Text("Chamar pra um Blend", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 4.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(candidates, key = { it.id }) { p ->
                     Column(Modifier.width(76.dp).inkPanel().clickable { act({ app.api.inviteBlend(p.id) }, "Convite de Blend enviado pra ${p.displayName}") }.padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box { PeerAvatar(p, 48); Box(Modifier.align(Alignment.BottomEnd).size(18.dp).background(Rize.Kakugan).border(1.5.dp, Rize.Surface), contentAlignment = Alignment.Center) { Text("+", style = Type.tech.copy(color = Bone, fontSize = 12.sp)) } }
-                        Text(p.displayName.uppercase(), style = Type.tech.copy(fontSize = 11.sp, color = Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Box { PeerAvatar(p, 48); Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(Corner).background(Rize.KakuganBtn).border(1.5.dp, Rize.Surface, Corner), contentAlignment = Alignment.Center) { Text("+", style = Type.tech.copy(color = Bone, fontSize = Type.small(12))) } }
+                        Text(p.displayName, style = Type.tech.copy(fontSize = Type.small(12), color = Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -103,7 +103,6 @@ private fun BlendTile(p: ChatPeer, onClick: () -> Unit) {
             Text("Você + ${p.displayName}", style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             LiveMark("Mistura do dia pronta")
         }
-        Text("混", style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 24.sp, color = Rize.Kakugan))
     }
 }
 
@@ -151,12 +150,12 @@ fun BlendScreen(id: Int) {
         // chapter mark: the numeral is the mix's track count (docs/DESIGN.md §4.1)
         item {
             IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
-            ChapterHeader("%02d".format(mix.size), "Blend", "Você + ${other?.displayName ?: ""} · ${plural(mix.size, "faixa", "faixas")}", "混")
+            ScreenTitle("Blend", "Você + ${other?.displayName ?: ""} · ${plural(mix.size, "faixa", "faixas")}")
         }
         item { BlendHero(d, me, other) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AccentButton("Tocar a mistura", Modifier.weight(1f)) { if (mix.isNotEmpty()) { haptic(Haptic.Light); app.hub.playContext(mix, 0, "BLEND • ${other?.displayName}".uppercase()) } }
+                AccentButton("Tocar a mistura", Modifier.weight(1f)) { if (mix.isNotEmpty()) { haptic(Haptic.Light); app.hub.playContext(mix, 0, "Blend • ${other?.displayName}") } }
                 GhostButton("Salvar") {
                     scope.launch { runCatching { app.api.saveBlend(id) }.onSuccess { j -> haptic(Haptic.Success); app.refresh(); app.store.toast.tryEmit("Salvo: ${j.optString("name")}"); j.optInt("playlistId").takeIf { it > 0 }?.let { nav.go(Route.Playlist(it)) } }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
                 }
@@ -165,14 +164,14 @@ fun BlendScreen(id: Int) {
         item { Breakdown(d.optJSONObject("breakdown") ?: JSONObject()) }
         d.optJSONObject("bridge")?.toTrack()?.let { bridge ->
             item {
-                Column(Modifier.fillMaxWidth().inkPanel().clickable { app.hub.playContext(listOf(bridge), 0, "BLEND • MÚSICA-PONTE") }.padding(14.dp),
+                Column(Modifier.fillMaxWidth().inkPanel().clickable { app.hub.playContext(listOf(bridge), 0, "Blend • música-ponte") }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Kicker("A música-ponte")
                     Text("A que fica bem no meio do som de vocês dois.", style = Type.sub)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Cover(bridge.album.coverHash, 256, Modifier.size(64.dp).border(1.dp, Rize.Kakugan))
-                        Column(Modifier.weight(1f)) { Text(bridge.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(bridge.artist.name.uppercase(), style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        Box(Modifier.size(42.dp).clip(Notch).background(Rize.Kakugan), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(Ico.Play, "Tocar", tint = Rize.OnAccent, modifier = Modifier.size(20.dp)) }
+                        Cover(bridge.album.coverHash, 256, Modifier.size(64.dp).border(1.dp, Rize.Kakugan, Corner))
+                        Column(Modifier.weight(1f)) { Text(bridge.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(bridge.artist.name, style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Box(Modifier.size(42.dp).clip(Corner).background(Rize.KakuganBtn), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(Ico.Play, "Tocar", tint = Rize.OnAccent, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -180,8 +179,8 @@ fun BlendScreen(id: Int) {
         val top = d.optJSONObject("topArtists")
         if (top != null && (top.optString("me").isNotBlank() || top.optString("them").isNotBlank())) item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TopArtist("VOCÊ NÃO PARA DE OUVIR", top.optString("me").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
-                TopArtist("${other?.displayName?.uppercase()} NÃO PARA DE OUVIR", top.optString("them").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
+                TopArtist("Você não para de ouvir", top.optString("me").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
+                TopArtist("${other?.displayName} não para de ouvir", top.optString("them").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
             }
         }
         val shared = d.optJSONArray("sharedArtists")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
@@ -195,8 +194,8 @@ fun BlendScreen(id: Int) {
             Triple("Pra você", "o que ${other?.displayName} ouve e você ainda não", d.tracks("forYou")),
             Triple("Pra ${other?.displayName}", "o que você mostraria", d.tracks("forThem"))).forEach { (title, sub, ts) ->
             if (ts.isNotEmpty()) {
-                item { Column { SectionHeader(title); Text(sub.uppercase(), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.offset(y = (-6).dp)) } }
-                itemsIndexed(ts.take(6), key = { i, t -> "$title-${t.id}-$i" }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(ts, i, "BLEND • ${title.uppercase()}") }) }
+                item { Column { SectionHeader(title); Text(sub, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.offset(y = (-6).dp)) } }
+                itemsIndexed(ts.take(6), key = { i, t -> "$title-${t.id}-$i" }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(ts, i, "Blend • ${title}") }) }
             }
         }
         if (!d.optBoolean("enoughData")) item { Text("Ouçam mais algumas músicas e o Blend fica bem mais certeiro.", style = Type.sub) }
@@ -219,21 +218,21 @@ private fun BlendHero(d: JSONObject, me: ChatPeer?, other: ChatPeer?) {
             PairAvatars(me, other, 48)
             Column(Modifier.weight(1f)) {
                 Text("Você + ${other?.displayName ?: ""}", style = Type.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("MISTURA DE HOJE · MUDA AMANHÃ", style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1)
+                Text("Mistura de hoje · muda amanhã", style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1)
             }
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("${count.value.toInt()}", style = Type.display.copy(fontSize = 84.sp, color = Rize.Text))
-            Text("%", style = Type.display.copy(fontSize = 36.sp, color = Rize.Kakugan), modifier = Modifier.padding(bottom = 14.dp, start = 2.dp))
+            Text("${count.value.toInt()}", style = Type.display.copy(fontSize = Type.big(84), color = Rize.Text))
+            Text("%", style = Type.display.copy(fontSize = Type.big(36), color = Rize.Kakugan), modifier = Modifier.padding(bottom = 14.dp, start = 2.dp))
             Spacer(Modifier.weight(1f))
             vibe?.let { v ->
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 12.dp).widthIn(max = 170.dp)) {
-                    Text(v.optString("label").uppercase(), style = Type.tech.copy(color = Rize.Kakugan, fontSize = 14.sp))
+                    Text(v.optString("label"), style = Type.tech.copy(color = Rize.Kakugan, fontSize = Type.small(14)))
                     Text(v.optString("detail"), style = Type.sub.copy(fontSize = 12.sp), maxLines = 2)
                 }
             }
         }
-        Text("DE COMPATIBILIDADE", style = Type.tech.copy(color = Rize.TextSecondary), modifier = Modifier.offset(y = (-14).dp))
+        Text("de compatibilidade", style = Type.tech.copy(color = Rize.TextSecondary), modifier = Modifier.offset(y = (-14).dp))
     }
 }
 
@@ -241,12 +240,12 @@ private fun BlendHero(d: JSONObject, me: ChatPeer?, other: ChatPeer?) {
 private fun Breakdown(b: JSONObject) {
     val rows = listOf("Artistas" to b.optInt("artists"), "Gêneros" to b.optInt("genres"), "Energia" to b.optInt("energy"), "Ritmo" to b.optInt("tempo"))
     Column(Modifier.fillMaxWidth().inkPanel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("ONDE VOCÊS COMBINAM", style = Type.h2)
+        Text("Onde vocês combinam", style = Type.h2)
         rows.forEachIndexed { i, (label, v) ->
             val p = remember { Animatable(0f) }
             LaunchedEffect(v) { kotlinx.coroutines.delay(60L * i); p.animateTo(v / 100f, tween(700, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label.uppercase(), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.width(76.dp))
+                Text(label, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.width(76.dp))
                 // zipper teeth instead of a filled bar: played teeth crimson (docs/DESIGN.md §4.5)
                 Canvas(Modifier.weight(1f).height(12.dp)) {
                     val pitch = 6.dp.toPx(); val tooth = 2.dp.toPx(); val th = 7.dp.toPx(); val cy = size.height / 2
@@ -257,7 +256,7 @@ private fun Breakdown(b: JSONObject) {
                         drawRect(if (on) Rize.Kakugan else Rize.Text.copy(alpha = 0.22f), Offset(k * pitch + (pitch - tooth) / 2, y), Size(tooth, th))
                     }
                 }
-                Text("${v}%", style = Type.tech.copy(color = Rize.Text, fontSize = 13.sp), modifier = Modifier.width(44.dp).padding(start = 8.dp))
+                Text("${v}%", style = Type.tech.copy(color = Rize.Text, fontSize = Type.small(13)), modifier = Modifier.width(44.dp).padding(start = 8.dp))
             }
         }
     }
@@ -266,7 +265,7 @@ private fun Breakdown(b: JSONObject) {
 @Composable
 private fun TopArtist(label: String, name: String, modifier: Modifier) {
     Column(modifier.inkPanel().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = Type.tech.copy(fontSize = 9.sp, color = Rize.TextMuted), maxLines = 2)
+        Text(label, style = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted), maxLines = 2)
         Text(name, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

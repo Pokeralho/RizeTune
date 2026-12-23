@@ -9,7 +9,7 @@ Third-party code and data included in the repository, with the original licenses
 | [kuromoji.js](https://github.com/takuyaa/kuromoji.js) 0.1.2 (Takuya Asano), browser build | `apps/web/assets/vendor/kuromoji/kuromoji.js` | Apache-2.0 (`LICENSE-2.0.txt`) |
 | mecab-ipadic-2.7.0-20070801 dictionary (NAIST; some entries come from ICOT Free Software), in kuromoji's format | `apps/web/assets/vendor/kuromoji/dict/*.dat.gz` | IPADIC / ICOT license, no warranty (`NOTICE.md`) |
 | Inter and Rajdhani fonts | `apps/web/assets/fonts/`, `packages/brand/fonts/`, `apps/desktop/launcher/fonts/`, `apps/mobile*/app/src/main/res/font/` | SIL Open Font License 1.1 (`OFL-*.txt`) |
-| Archivo, Barlow Condensed and Sofia Sans Extra Condensed fonts | `apps/web/assets/fonts/` | SIL Open Font License 1.1 (`OFL-*.txt`) |
+| Archivo, Barlow Condensed and Sofia Sans Extra Condensed fonts | `apps/web/assets/fonts/`, `packages/brand/fonts/` | SIL Open Font License 1.1 (`OFL-*.txt`) |
 
 kuromoji reads Japanese lyrics to show their romaji. It runs in a worker (`apps/web/js/ja-worker.js`) and is only
 downloaded (about 18 MB, once; after that it stays in the app cache) when the song playing has Japanese lyrics.

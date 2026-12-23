@@ -45,20 +45,20 @@ fun ImportDialog(prefill: String, onDone: (playlistId: Int?) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val link = Links.find(url)
-    AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
-        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f)),
-        title = { Column { Kicker("Spotify · Deezer · Apple Music · YouTube"); Text("IMPORTAR PLAYLIST", style = Type.h2, modifier = Modifier.padding(top = 6.dp)); InkStroke(Modifier.padding(top = 4.dp), width = 40.dp, height = 4.dp) } },
+    AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = Corner,
+        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
+        title = { Column { Kicker("Spotify · Deezer · Apple Music · YouTube"); Text("Importar playlist", style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Cole o link de uma playlist ou álbum. As músicas que já estão no celular entram direto; as outras tocam pela internet e ⇩ guarda no celular.", style = Type.sub)
-                OutlinedTextField(url, { url = it; err = null }, label = { Text("LINK", style = Type.tech) }, maxLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it; err = null }, label = { Text("Link", style = Type.tech) }, maxLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 if (url.isNotBlank() && link == null) Text("Esse link não é de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube.", style = Type.sub.copy(color = Rize.TextMuted))
                 if (link != null && Links.sourceName(link) == "Spotify" && link.contains("playlist")) Text("Playlists grandes do Spotify levam até um minuto: o app lê a lista inteira.", style = Type.sub.copy(color = Rize.TextMuted))
-                OutlinedTextField(name, { name = it }, label = { Text("NOME (OPCIONAL)", style = Type.tech) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text("Nome (opcional)", style = Type.tech) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
                 if (busy) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = Rize.Kakugan, strokeWidth = 2.dp)
-                    Text(progress?.let { (n, t) -> if (t > 0) "LENDO A PLAYLIST… $n DE $t" else "LENDO A PLAYLIST… $n" } ?: "LENDO A PLAYLIST…", style = Type.tech)
+                    Text(progress?.let { (n, t) -> if (t > 0) "Lendo a playlist… $n de $t" else "Lendo a playlist… $n" } ?: "Lendo a playlist…", style = Type.tech)
                 }
             }
         },

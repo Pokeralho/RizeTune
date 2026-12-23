@@ -50,7 +50,7 @@ fun StationScreen() {
     val rewind by load(period) { app.api.rewind(period) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            ChapterHeader("04", "Rize Recap", "Relatório CCG · só neste celular", "録") {
+            ScreenTitle("Rize Recap", "Relatório CCG · só neste celular") {
                 Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
         }
@@ -72,7 +72,7 @@ fun StationScreen() {
                         ProfileStore.profile.value?.displayName?.takeIf { it.isNotBlank() } ?: app.session.user?.username?.takeIf { it.isNotBlank() } ?: "Ouvinte") { export = false }
                 }
                 item { SectionHeader("Top faixas") }
-                itemsIndexed(r.topTracks.take(5)) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(r.topTracks, i, "RIZE RECAP") }) }
+                itemsIndexed(r.topTracks.take(5)) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(r.topTracks, i, "Rize Recap") }) }
                 if (r.discovered.isNotEmpty()) item {
                     SectionHeader("Descobertas")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(r.discovered) { name ->
@@ -94,7 +94,7 @@ fun StationScreen() {
 
 @Composable
 private fun Card(border: Color = Rize.Border, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).inkPanel(borderColor = border.takeIf { it != Rize.Border }).padding(18.dp),
+    Column(Modifier.fillMaxWidth().clip(Corner).inkPanel(borderColor = border.takeIf { it != Rize.Border }).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 
 /** Rize Recap as a CCG investigation report: file number, minutes, a ledger of stats and a rotated RATE stamp. */
@@ -112,21 +112,21 @@ private fun RecapCards(r: Rewind) {
         Column(Modifier.fillMaxWidth().inkPanel().screentone(alpha = 0.05f).padding(18.dp)) {
             Box(Modifier.fillMaxWidth()) {
                 Column {
-                    Text("RELATÓRIO CCG · ARQUIVO Nº $file", style = Type.tech.copy(color = Rize.Kakugan))
-                    Text("INVESTIGAÇÃO DE OUVINTE · 20º DISTRITO", style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp))
-                    Text("%,d".format(r.minutes).replace(',', '.'), style = Type.display.copy(fontSize = 64.sp, lineHeight = 64.sp), modifier = Modifier.padding(top = 10.dp))
-                    Text("MINUTOS OUVIDOS", style = Type.tech)
+                    Text("Relatório CCG · arquivo $file", style = Type.tech.copy(color = Rize.Kakugan))
+                    Text("Investigação de ouvinte", style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)))
+                    Text("%,d".format(r.minutes).replace(',', '.'), style = Type.display.copy(fontSize = Type.big(64)), modifier = Modifier.padding(top = 10.dp))
+                    Text("Minutos ouvidos", style = Type.tech)
                 }
                 RateStamp(ccgRate(r.minutes.toLong()), Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 2.dp))
             }
             Spacer(Modifier.height(12.dp))
-            line("PLAYS", "${r.plays}")
-            line("FAIXAS ÚNICAS", "${r.uniqueTracks}")
-            line("ARTISTAS", "${r.uniqueArtists}")
-            line("ARTISTA Nº 001", r.topArtists.firstOrNull()?.let { "${it.first} · ${it.second} min" } ?: "—")
-            line("PERFIL", type)
-            if (r.jamSessions > 0) line("EM DUPLA (JAM)", "${r.jamMinutes} min · ${plural(r.jamSessions, "sessão", "sessões")}")
-            Text("RELÓGIO · 00–23 H", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            line("Plays", "${r.plays}")
+            line("Faixas únicas", "${r.uniqueTracks}")
+            line("Artistas", "${r.uniqueArtists}")
+            line("Artista nº 1", r.topArtists.firstOrNull()?.let { "${it.first} · ${it.second} min" } ?: "—")
+            line("Perfil", type)
+            if (r.jamSessions > 0) line("Em dupla (Jam)", "${r.jamMinutes} min · ${plural(r.jamSessions, "sessão", "sessões")}")
+            Text("Horas do dia, de 0 a 23", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
             val max = (r.clock.maxOrNull() ?: 1).coerceAtLeast(1)
             Canvas(Modifier.fillMaxWidth().height(40.dp)) {
                 val bw = size.width / 24
@@ -140,9 +140,9 @@ private fun RecapCards(r: Rewind) {
             r.topArtists.take(5).forEachIndexed { i, (name, min, cover) ->
                 Row(Modifier.fillMaxWidth().drawLedgerRule().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LedgerNo(i + 1, false)
-                    Cover(cover, 128, Modifier.size(40.dp).clip(CircleShape), 21.dp)
+                    Cover(cover, 128, Modifier.size(40.dp).clip(CircleShape))
                     Text(name, style = Type.title, modifier = Modifier.weight(1f), maxLines = 1)
-                    Text("$min MIN", style = Type.tech)
+                    Text("$min min", style = Type.tech)
                 }
             }
         }
@@ -185,18 +185,18 @@ fun SettingsScreen() {
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { if (nav.stack.size > 1) IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ChapterHeader("07", "Ajustes", "Sala de controle", "設") }
+        item { if (nav.stack.size > 1) IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; ScreenTitle("Ajustes", "Sala de controle") }
         item {
             Card {
-                Kicker("Acervo do celular")
-                stats?.getOrNull()?.let { (n, al, h) -> Text(listOf(plural(n, "faixa", "faixas"), plural(al, "álbum", "álbuns"), plural(h.toInt(), "hora", "horas")).joinToString(" · ").uppercase(), style = Type.tech.copy(color = Rize.Ok)) }
+                CardTitle("Acervo do celular")
+                stats?.getOrNull()?.let { (n, al, h) -> Text(listOf(plural(n, "faixa", "faixas"), plural(al, "álbum", "álbuns"), plural(h.toInt(), "hora", "horas")).joinToString(" · "), style = Type.tech.copy(color = Rize.Ok)) }
                 Text("As músicas vêm das pastas que você escolheu. Arquivos novos aparecem sozinhos; se algo não apareceu, reescaneie.", style = Type.sub)
                 Row(Modifier.fillMaxWidth().clickable { pickFolders = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Pastas da biblioteca", style = Type.title)
                         Text("Escolha quais pastas do celular entram no acervo.", style = Type.sub)
                     }
-                    Text("ESCOLHER", style = Type.tech.copy(color = Rize.Accent))
+                    Text("Escolher", style = Type.tech.copy(color = Rize.Accent))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -212,7 +212,7 @@ fun SettingsScreen() {
         item { CustomizeCard() }
         item {
             Card {
-                Kicker("Privacidade & dados")
+                CardTitle("Privacidade & dados")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Buscar letras online (LRCLIB)", style = Type.title)
@@ -230,7 +230,7 @@ fun SettingsScreen() {
         }
         item {
             Card {
-                Kicker("Sobre")
+                CardTitle("Sobre")
                 LedgerLine("Versão", "RizeTune ${com.rizetune.app.BuildConfig.VERSION_NAME}")
                 GhostButton("Verificar atualização") { scope.launch { if (Updater.check() == null) app.store.toast.tryEmit("Você já está na versão mais nova") } }
                 LedgerLine("Dispositivo", app.session.deviceName)

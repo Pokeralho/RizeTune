@@ -158,13 +158,13 @@ fun PeopleScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
-            ChapterHeader("05", "Amigos", "Amigos & gestos", "友")
+            ScreenTitle("Amigos", "Amigos e gestos")
         }
         item {
             Panel {
                 Text("Chamar alguém", style = Type.h2)
                 Text("Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.", style = Type.sub)
-                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("NOME", style = Type.tech) },
+                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Nome", style = Type.tech) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { create() }), colors = fieldColors(), modifier = Modifier.fillMaxWidth())
                 AccentButton(if (busy) "Criando…" else "Criar convite", Modifier.fillMaxWidth()) { create() }
@@ -176,7 +176,7 @@ fun PeopleScreen() {
                 Text("Desenhe a letra com DOIS dedos em qualquer tela e a música que está tocando vai direto pra essa pessoa.", style = Type.sub, modifier = Modifier.padding(bottom = 4.dp))
             }
         }
-        if (people.isEmpty()) item { KanjiEmpty("Ninguém por aqui ainda — chame alguém aí em cima.", "友") }
+        if (people.isEmpty()) item { EmptyNote("Ninguém por aqui ainda — chame alguém aí em cima.") }
         itemsIndexed(people, key = { _, it -> it.id }) { i, p ->
             val inv = invitedIds[p.id]
             PersonRow(i + 1, p, inv, Gestures.keyFor(p.id).also { bindings.size },
@@ -198,7 +198,7 @@ fun PeopleScreen() {
 
 @Composable
 private fun Panel(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).inkPanel().padding(18.dp),
+    Column(Modifier.fillMaxWidth().clip(Corner).inkPanel().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
@@ -213,9 +213,9 @@ private fun PersonRow(n: Int, p: ChatPeer, inv: Invite?, gesture: String?, onGes
         Column(Modifier.weight(1f)) {
             Text(p.displayName, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val status = when { inv == null -> "@${p.username}"; inv.joined -> "@${p.username} · convidado por você"; else -> "@${p.username} · ainda não entrou" }
-            Text(status.uppercase(), style = Type.tech.copy(fontSize = 11.sp, color = if (inv != null && !inv.joined) Rize.Kakugan else Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(status, style = Type.tech.copy(fontSize = Type.small(12), color = if (inv != null && !inv.joined) Rize.Kakugan else Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (onReset != null) Text("NOVA SENHA", style = Type.tech.copy(color = Rize.TextMuted, fontSize = 11.sp), maxLines = 1, modifier = Modifier.border(1.dp, Rize.Border).clickable(onClick = onReset).padding(horizontal = 8.dp, vertical = 6.dp))
+        if (onReset != null) Text("Nova senha", style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)), maxLines = 1, modifier = Modifier.border(1.dp, Rize.Border, Corner).clickable(onClick = onReset).padding(horizontal = 8.dp, vertical = 6.dp))
         GestureChip(gesture, onGesture)
     }
 }
@@ -229,7 +229,7 @@ fun GestureChip(key: String?, onClick: () -> Unit) {
     val shape = key?.let { Gestures.shape(it) }
     Box(Modifier.size(44.dp).scale(s)
         .background(if (shape != null) Rize.KakuganDeep else Color.Transparent)
-        .border(1.5.dp, if (shape != null) Rize.Kakugan else Rize.Border)
+        .border(1.5.dp, if (shape != null) Rize.Kakugan else Rize.Border, Corner)
         .clickable(interactionSource = src, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
         if (shape != null) GestureGlyph(shape, Modifier.size(26.dp), Rize.Kakugan, 2.6.dp) else Text("+", style = Type.h2.copy(color = Rize.TextMuted))
     }
@@ -256,10 +256,10 @@ private fun InviteSheet(inv: Invite, onWhatsApp: (Boolean) -> Unit, onCopy: () -
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(20.dp).fillMaxWidth().inkDialog().padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Kicker(if (inv.joined) "Nova senha" else "Convite pronto", Rize.Kakugan)
-            Text(inv.name.uppercase(), style = Type.display.copy(fontSize = 34.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Column(Modifier.fillMaxWidth().background(Rize.Void).border(1.dp, Rize.Border).screentone(alpha = 0.05f).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Cred("USUÁRIO", inv.username); Cred("SENHA", inv.password ?: "—")
+            Kicker(if (inv.joined) "Nova senha" else "Convite pronto")
+            Text(inv.name, style = Type.display.copy(fontSize = Type.big(34)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().clip(Corner).background(Rize.Void).border(1.dp, Rize.Border, Corner).screentone(alpha = 0.05f).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Cred("Usuário", inv.username); Cred("Senha", inv.password ?: "—")
             }
             Text("A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.", style = Type.sub)
             AccentButton("Enviar no WhatsApp", Modifier.fillMaxWidth()) { onWhatsApp(false) }
@@ -279,16 +279,16 @@ private fun InviteSheet(inv: Invite, onWhatsApp: (Boolean) -> Unit, onCopy: () -
 @Composable
 private fun Cred(label: String, value: String) = Row(Modifier.fillMaxWidth().drawLedgerRule().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(label, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.width(78.dp))
-    Text(value, style = Type.tech.copy(fontSize = 18.sp, color = Rize.Text, letterSpacing = 0.8.sp), maxLines = 1)
+    Text(value, style = Type.tech.copy(fontSize = Type.small(18), color = Rize.Text, letterSpacing = 0.8.sp), maxLines = 1)
 }
 
 @Composable
 private fun SoftButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    Box(modifier.graphicsLayer { if (pressed) { translationX = 1.dp.toPx(); translationY = 1.dp.toPx() } }.height(44.dp).border(1.5.dp, if (pressed) Rize.Text.copy(alpha = 0.6f) else Rize.Border)
+    Box(modifier.graphicsLayer { if (pressed) { translationX = 1.dp.toPx(); translationY = 1.dp.toPx() } }.height(44.dp).border(1.5.dp, if (pressed) Rize.Text.copy(alpha = 0.6f) else Rize.Border, Corner)
         .clickable(interactionSource = src, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(text.uppercase(), style = Type.tech.copy(color = Rize.Text, fontSize = 13.sp), maxLines = 1)
+        Text(text, style = Type.tech.copy(color = Rize.Text, fontSize = Type.small(13)), maxLines = 1)
     }
 }
 
@@ -311,8 +311,8 @@ private fun GesturePicker(p: ChatPeer, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(16.dp).fillMaxWidth().inkDialog().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Kicker("Gesto", Rize.Kakugan)
-            Text("PRA ${p.displayName.uppercase()}", style = Type.h2.copy(fontSize = 24.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Kicker("Gesto")
+            Text("Pra ${p.displayName}", style = Type.h2.copy(fontSize = Type.big(24)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!drawing) {
                 Text("Escolha uma letra. O ponto mostra por onde começar.", style = Type.sub)
                 val letters = Gestures.LETTERS.keys.toList()
@@ -359,10 +359,10 @@ private fun LetterTile(k: String, selected: Boolean, owner: String?, modifier: M
     val tint = when { selected -> Rize.Kakugan; owner != null -> Rize.TextMuted; else -> Rize.Text }
     Box(modifier.aspectRatio(0.86f).scale(s)
         .background(if (selected) Rize.KakuganDeep else Rize.Void)
-        .border(1.5.dp, if (selected) Rize.Kakugan else Rize.Border)
+        .border(1.5.dp, if (selected) Rize.Kakugan else Rize.Border, Corner)
         .clickable(interactionSource = src, indication = null, onClick = onClick)) {
         GestureGlyph(Gestures.LETTERS[k]!!, Modifier.align(Alignment.Center).padding(bottom = 10.dp).size(24.dp), tint, 2.2.dp)
-        Text((owner?.take(6) ?: k).uppercase(), style = Type.tech.copy(fontSize = 9.sp, color = if (selected) Rize.Kakugan else Rize.TextMuted), maxLines = 1,
+        Text((owner?.take(6) ?: k), style = Type.tech.copy(fontSize = Type.small(12), color = if (selected) Rize.Kakugan else Rize.TextMuted), maxLines = 1,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
     }
 }
@@ -371,7 +371,7 @@ private fun LetterTile(k: String, selected: Boolean, owner: String?, modifier: M
 private fun DrawPad(stroke: List<Offset>, onStroke: (List<Offset>) -> Unit) {
     var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val shown = live.ifEmpty { stroke }
-    Box(Modifier.fillMaxWidth().aspectRatio(1.3f).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Void).screentone(alpha = 0.06f).border(1.5.dp, Rize.Border)
+    Box(Modifier.fillMaxWidth().aspectRatio(1.3f).clip(Corner).background(Rize.Void).screentone(alpha = 0.06f).border(1.5.dp, Rize.Border, Corner)
         .pointerInput(Unit) {
             detectDragGestures(
                 onDragStart = { live = listOf(it) },
@@ -380,7 +380,7 @@ private fun DrawPad(stroke: List<Offset>, onStroke: (List<Offset>) -> Unit) {
                 onDragCancel = { live = emptyList() },
             )
         }, contentAlignment = Alignment.Center) {
-        AnimatedVisibility(shown.isEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) { Text("DESENHE AQUI", style = Type.tech.copy(color = Rize.TextMuted)) }
+        AnimatedVisibility(shown.isEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) { Text("Desenhe aqui", style = Type.tech.copy(color = Rize.TextMuted)) }
         Canvas(Modifier.fillMaxSize()) {
             if (shown.size > 1) {
                 val path = Path().apply { moveTo(shown[0].x, shown[0].y); shown.drop(1).forEach { lineTo(it.x, it.y) } }
@@ -402,13 +402,12 @@ fun PeopleEntry(modifier: Modifier = Modifier) {
         .clickable(interactionSource = src, indication = null) { nav.go(Route.People) }.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width((34 + 18 * (people.take(3).size - 1).coerceAtLeast(0)).dp).height(34.dp)) {
-            if (people.isEmpty()) Box(Modifier.size(34.dp).border(1.5.dp, Rize.Kakugan), contentAlignment = Alignment.Center) { Text("+", style = Type.h2.copy(color = Rize.Kakugan)) }
+            if (people.isEmpty()) Box(Modifier.size(34.dp).border(1.5.dp, Rize.Kakugan, Corner), contentAlignment = Alignment.Center) { Text("+", style = Type.h2.copy(color = Rize.Kakugan)) }
             people.take(3).forEachIndexed { i, p -> Box(Modifier.offset(x = (18 * i).dp).border(2.dp, Rize.Surface, CircleShape)) { PeerAvatar(p, 34) } }
         }
         Column(Modifier.weight(1f)) {
-            Text("AMIGOS & GESTOS", style = Type.h2.copy(fontSize = 18.sp))
-            Text("Convide pelo WhatsApp · uma letra pra cada pessoa".uppercase(), style = Type.tech.copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Amigos e gestos", style = Type.h2.copy(fontSize = Type.big(18)))
+            Text("Convide pelo WhatsApp · uma letra pra cada pessoa", style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text("友", style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 26.sp, color = Rize.Kakugan))
     }
 }

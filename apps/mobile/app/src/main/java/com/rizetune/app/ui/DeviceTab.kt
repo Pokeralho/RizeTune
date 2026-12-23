@@ -35,7 +35,7 @@ fun DeviceMusicTab() {
 
     if (!granted) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            KanjiEmpty("Toque as músicas que já estão no seu celular — sem enviar nada para o servidor.", "蔵")
+            EmptyNote("Toque as músicas que já estão no seu celular — sem enviar nada para o servidor.")
             AccentButton("Permitir acesso") { ask.launch(perm) }
         }
         return
@@ -44,7 +44,7 @@ fun DeviceMusicTab() {
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (list.isNotEmpty()) AccentButton("Tocar tudo") { app.hub.playContext(list, 0, "NO APARELHO") }
+                if (list.isNotEmpty()) AccentButton("Tocar tudo") { app.hub.playContext(list, 0, "No aparelho") }
                 if (list.isNotEmpty()) GhostButton(uploading?.let { "Enviando ${it.first}/${it.second}" } ?: "Enviar todas", color = Rize.Ok) {
                     if (uploading != null) return@GhostButton
                     app.scope.launch {
@@ -62,7 +62,7 @@ fun DeviceMusicTab() {
             }
             LiveMark("${plural(list.size, "música", "músicas")} no aparelho · tocam sem internet", Modifier.padding(bottom = 8.dp), color = Rize.Ok)
         }
-        if (list.isEmpty()) item { KanjiEmpty("Nenhuma música encontrada no aparelho.") }
-        itemsIndexed(list, key = { _, t -> t.id }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, "NO APARELHO") }) }
+        if (list.isEmpty()) item { EmptyNote("Nenhuma música encontrada no aparelho.") }
+        itemsIndexed(list, key = { _, t -> t.id }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, "No aparelho") }) }
     }
 }

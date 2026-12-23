@@ -28,7 +28,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 - **Blends, Smart Radio and Smart Shuffle.** A playlist that mixes two people's taste, endless radio from a seed song, and a taste-weighted shuffle, all computed from your own library.
 - **Discovery (Desktop Local).** Endless songs you don't have yet, from artists close to what you play in the app and on your YouTube account, or from a style you pick. The list read from YouTube stays on the PC and can be turned off in Settings.
 - **Synced lyrics** (LRC and word-by-word Enhanced LRC, tap a line to jump) from [LRCLIB](https://lrclib.net), with romaji for Japanese lyrics.
-- **Four styles (web and desktop).** Original, Kakugan, Sintonia and Capa, chosen the first time the app opens and changed any time in Settings.
+- **Four styles.** Original, Kakugan, Sintonia and Capa, chosen the first time the app opens and changed any time in Settings.
 - **Waveseek.** A seek bar drawn from the track's real waveform.
 - **Visualizers.** MilkDrop (butterchurn) and **Kagune** on web and desktop; Kagune, spectrum, vinyl and warp on Android.
 - **Sound.** 10-band EQ with presets (including "Anteiku Warm"), preamp, ReplayGain, gapless playback and crossfade on web and desktop; system equalizer, ReplayGain and Skip Silence on Android.
@@ -213,7 +213,7 @@ RizeTune is free software under the [GNU General Public License v3.0](LICENSE) o
 
 ## Credits
 
-- **Rajdhani**, **Inter**, **Archivo**, **Barlow Condensed** and **Sofia Sans Extra Condensed** fonts, under the SIL Open Font License 1.1 (`apps/web/assets/fonts/OFL-*.txt`).
+- **Rajdhani**, **Inter**, **Archivo**, **Barlow Condensed** and **Sofia Sans Extra Condensed** fonts, under the SIL Open Font License 1.1 (`packages/brand/fonts/OFL-*.txt`).
 - [butterchurn](https://github.com/jberg/butterchurn) (MilkDrop in the browser) and the community MilkDrop presets.
 - [LRCLIB](https://lrclib.net) for synced lyrics.
 - [kuromoji.js](https://github.com/takuyaa/kuromoji.js) (Apache-2.0) and the IPADIC dictionary, for romaji in Japanese lyrics.

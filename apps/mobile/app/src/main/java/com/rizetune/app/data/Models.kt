@@ -20,7 +20,7 @@ data class Track(
         get() {
             val codec = (audio.codec ?: audio.container ?: "AUDIO").split(' ', '(').first().uppercase().replace("MPEG", "MP3")
             val q = if (audio.lossless && audio.bitDepth != null && audio.sampleRate != null) "${audio.bitDepth}B/${String.format(java.util.Locale.US, "%.1f", audio.sampleRate / 1000.0).removeSuffix(".0")}KHZ"
-            else audio.bitrate?.let { "${it / 1000}KBPS" }
+            else audio.bitrate?.let { "${it / 1000} kbps" }
             return listOfNotNull(codec, q, bpm?.let { "${it.toInt()} BPM" }).joinToString(" • ")
         }
 }

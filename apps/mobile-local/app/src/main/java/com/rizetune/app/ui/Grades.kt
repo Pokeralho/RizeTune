@@ -21,7 +21,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +59,7 @@ fun GradeBadge(g: Int, modifier: Modifier = Modifier, big: Boolean = false) {
         5 -> Triple(Rize.OnAccent, Rize.KakuganBtn, Rize.KakuganBtn)
         else -> Triple(Rize.OnAccent, Rize.Kakugan, Rize.Kakugan)
     }
-    val shape = if (big) Notch else RectangleShape
+    val shape = Corner
     val ink = Rize.Text
     Box(modifier.clip(shape).background(fill).border(1.5.dp, line, shape)
         .drawWithContent { drawContent(); if (g >= MAX_GRADE) drawRect(ink.copy(alpha = 0.35f), Offset(0f, size.height - 3.dp.toPx()), Size(size.width, 3.dp.toPx())) }
@@ -70,7 +69,7 @@ fun GradeBadge(g: Int, modifier: Modifier = Modifier, big: Boolean = false) {
     }
 }
 
-/** Now Playing's grade control: the badge, or a faint "NOTA" until the song is graded. */
+/** Now Playing's grade control: the badge, or a faint "Nota" until the song is graded. */
 @Composable
 fun GradeButton(t: Track) {
     val app = App.instance
@@ -80,8 +79,8 @@ fun GradeButton(t: Track) {
     val g = grades[t.id]
     Box(Modifier.size(40.dp).clickable { haptic(Haptic.Light); open = true }, contentAlignment = Alignment.Center) {
         if (g != null) GradeBadge(g)
-        else Text("NOTA", style = Type.tech.copy(color = Rize.TextSecondary, fontSize = 10.sp),
-            modifier = Modifier.border(1.5.dp, Rize.Border).padding(horizontal = 4.dp, vertical = 2.dp), maxLines = 1, softWrap = false)
+        else Text("Nota", style = Type.tech.copy(color = Rize.TextSecondary, fontSize = Type.small(12)),
+            modifier = Modifier.border(1.5.dp, Rize.Border, Corner).padding(horizontal = 4.dp, vertical = 2.dp), maxLines = 1, softWrap = false)
     }
     if (open) GradePicker(t) { open = false }
 }
@@ -100,11 +99,11 @@ fun GradePicker(t: Track, onDone: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (g in MAX_GRADE downTo 1) {
                         val on = g == cur
-                        Column(Modifier.width(76.dp).background(if (on) Rize.KakuganDeep else Color.Transparent).border(1.5.dp, if (on) Rize.Kakugan else Rize.Border)
+                        Column(Modifier.width(76.dp).clip(Corner).background(if (on) Rize.KakuganDeep else Color.Transparent).border(1.5.dp, if (on) Rize.Kakugan else Rize.Border, Corner)
                             .clickable { haptic(Haptic.Tick); app.setGrade(t, g); onDone() }.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             GradeBadge(g, big = true)
-                            Text(if (on) "ATUAL" else GradeScale.info(g).hint.uppercase(), style = Type.tech.copy(color = if (on) Rize.Text else Rize.TextMuted, fontSize = 9.sp),
+                            Text(if (on) "Atual" else GradeScale.info(g).hint, style = Type.tech.copy(color = if (on) Rize.Text else Rize.TextMuted, fontSize = Type.small(12)),
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                         }
                     }
@@ -131,20 +130,20 @@ fun GradesTab() {
         item {
             val best = all.filter { it.second >= minOf(MAX_GRADE, levels.first()) - 1 }.map { it.first }
             Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AccentButton("Tocar as melhores") { app.hub.playContext(best, 0, "NOTAS • AS MELHORES") }
-                Text("${plural(all.size, "faixa", "faixas")} com nota".uppercase(), style = Type.tech)
+                AccentButton("Tocar as melhores") { app.hub.playContext(best, 0, "Notas • as melhores") }
+                Text("${plural(all.size, "faixa", "faixas")} com nota", style = Type.tech)
             }
         }
         for (g in levels) {
             val list = all.filter { it.second == g }.map { it.first }
-            val ctx = GradeScale.name(g).uppercase()
+            val ctx = GradeScale.name(g)
             item(key = "h$g") {
                 Column(Modifier.padding(top = 24.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GradeBadge(g, big = true)
                         Column {
-                            Text(GradeScale.name(g).uppercase(), style = Type.h2, maxLines = 1)
-                            Text(GradeScale.info(g).hint.uppercase(), style = Type.tech.copy(color = Rize.TextMuted))
+                            Text(GradeScale.name(g), style = Type.h2, maxLines = 1)
+                            Text(GradeScale.info(g).hint, style = Type.tech.copy(color = Rize.TextMuted))
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

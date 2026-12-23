@@ -72,6 +72,8 @@ val LocalNav = staticCompositionLocalOf { Nav() }
 @Composable
 fun Root() {
     val app = App.instance
+    if (!Look.skinChosen) { SkinChooser(); return }
+    CoverColour()
     val loggedIn by app.session.loggedIn.collectAsState()
     if (!loggedIn) { LoginScreen(); return }
     val nav = remember { Nav() }
@@ -95,7 +97,7 @@ fun Root() {
         app.store.sharedVideo.value = null
         if (!com.rizetune.app.data.ServerFeatures.ingest) { app.store.toast.tryEmit(com.rizetune.app.data.ServerFeatures.DISABLED); return@LaunchedEffect }
         app.store.toast.tryEmit("Preparando a música…")
-        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, "DO YOUTUBE"); nav.nowPlaying = true }
+        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, "Do YouTube"); nav.nowPlaying = true }
             .onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") }
     }
 
@@ -136,7 +138,7 @@ fun Root() {
             FullscreenVisualizer()
             TutorialOverlay()
             AnimatedVisibility(toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn(RizeMotion.tween(150)) + slideInVertically(RizeMotion.sheet()) { it / 2 }, exit = fadeOut(RizeMotion.tween(110))) {
-                Row(Modifier.padding(horizontal = 16.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated).border(1.dp, Rize.BorderFocus, androidx.compose.ui.graphics.RectangleShape).padding(horizontal = 16.dp, vertical = 10.dp),
+                Row(Modifier.padding(horizontal = 16.dp).clip(Corner).background(Rize.Elevated).border(1.dp, Rize.BorderFocus, Corner).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mark(Rize.Kakugan, 7.dp); Text(toast ?: "", style = Type.tech.copy(color = Rize.Text))
                 }
@@ -170,11 +172,11 @@ private fun RowScope.NavTab(label: String, icon: androidx.compose.ui.graphics.ve
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 Icon(icon, null, Modifier.size(22.dp).graphicsLayer { scaleX = sc; scaleY = sc }, tint = ic)
-                if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp).size(16.dp).background(Ink.Accent2), contentAlignment = Alignment.Center) {
-                    Text(if (badge > 9) "9+" else "$badge", style = Type.tech.copy(fontSize = 10.sp, letterSpacing = 0.sp, color = com.rizetune.app.ui.theme.Bone))
+                if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp).size(16.dp).background(Ink.KakuganBtn), contentAlignment = Alignment.Center) {
+                    Text(if (badge > 9) "9+" else "$badge", style = Type.tech.copy(fontSize = Type.small(12), letterSpacing = 0.sp, color = Ink.OnAccent))
                 }
             }
-            Text(label, style = Type.tech.copy(fontSize = 11.sp, letterSpacing = 0.02.em, color = if (on) Ink.Text else Ink.TextMuted), maxLines = 1, softWrap = false)
+            Text(label, style = Type.tech.copy(fontSize = Type.small(12), letterSpacing = 0.02.em, color = if (on) Ink.Text else Ink.TextMuted), maxLines = 1, softWrap = false)
         }
     }
 }
@@ -240,12 +242,12 @@ private fun MiniPlayer(open: () -> Unit) {
                     .togetherWith(androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(160)) { w -> -from * w / 4 } + fadeOut(androidx.compose.animation.core.tween(120)))
             }) { shown ->
             Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 6.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Cover(shown.album.coverHash, 128, Modifier.size(42.dp).border(1.dp, Ink.Kakugan))
+                Cover(shown.album.coverHash, 128, Modifier.size(42.dp))
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = Type.title.copy(color = Ink.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (jam != null) "● ON AIR • JAM ${jam!!.code}" else shown.artist.name, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (jam != null) "● No ar • Jam ${jam!!.code}" else shown.artist.name, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                KakuganIris(ui.playing, 44.dp) { app.hub.toggle() }
+                PlayButton(ui.playing, 44.dp, palette = Ink) { app.hub.toggle() }
                 IconBtn(Ico.Next, "Próxima", tint = Ink.Text, iconSize = 22.dp) { haptic(Haptic.Tick); dir = -1; app.hub.next() }
             }
         }

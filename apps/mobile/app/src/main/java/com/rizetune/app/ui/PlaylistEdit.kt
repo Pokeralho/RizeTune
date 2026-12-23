@@ -55,20 +55,20 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
         }
     }
 
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
-        modifier = Modifier.border(1.5.dp, Rize.Kakugan),
-        title = { Text("EXCLUIR “${p.name.uppercase()}”?", style = Type.h2) },
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = Rize.Surface, shape = Corner,
+        modifier = Modifier.border(1.5.dp, Rize.Kakugan, Corner),
+        title = { Text("Excluir “${p.name}”?", style = Type.h2) },
         text = { Text("A playlist some para todo mundo. As músicas continuam no acervo.", style = Type.sub) },
         confirmButton = { AccentButton("Excluir") { confirmDelete = false; scope.launch { runCatching { app.api.deletePlaylist(p.id) }.onSuccess { app.store.toast.tryEmit("Playlist excluída"); onDone(true) }.onFailure { err = it.message } } } },
         dismissButton = { GhostButton("Cancelar") { confirmDelete = false } })
 
-    AlertDialog(onDismissRequest = { if (!busy) onDone(false) }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
-        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f)),
-        title = { Column { Kicker("Playlist"); Text("EDITAR", style = Type.h2, modifier = Modifier.padding(top = 6.dp)); InkStroke(Modifier.padding(top = 4.dp), width = 40.dp, height = 4.dp) } },
+    AlertDialog(onDismissRequest = { if (!busy) onDone(false) }, containerColor = Rize.Surface, shape = Corner,
+        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
+        title = { Column { Kicker("Playlist"); Text("Editar", style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(92.dp).border(1.5.dp, Rize.Border).clickable(enabled = !coverBusy) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(92.dp).border(1.5.dp, Rize.Border, Corner).clickable(enabled = !coverBusy) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
                         val shown = cover ?: p.covers.firstOrNull()
                         Cover(shown, 512, Modifier.fillMaxSize())
                         if (coverBusy) Countdown(compact = true, modifier = Modifier.background(Rize.Void).padding(4.dp))
@@ -80,16 +80,16 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
                         }
                     }
                 }
-                OutlinedTextField(name, { name = it.take(100) }, label = { Text("NOME", style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(about, { about = it.take(500) }, label = { Text("DESCRIÇÃO", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it.take(100) }, label = { Text("Nome", style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(about, { about = it.take(500) }, label = { Text("Descrição", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("COR", style = Type.tech.copy(color = Rize.TextMuted))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in SWATCHES) {
                         val col = if (c.isEmpty()) Rize.Surface else Color(android.graphics.Color.parseColor(c))
                         Box(Modifier.size(34.dp).background(col)
-                            .border(if (color == c) 3.dp else 1.5.dp, if (color == c) Rize.Text else Rize.Border)
+                            .border(if (color == c) 3.dp else 1.5.dp, if (color == c) Rize.Text else Rize.Border, Corner)
                             .clickable { haptic(Haptic.Tick); color = c }, contentAlignment = Alignment.Center) {
-                            if (c.isEmpty()) Text("SEM", style = Type.tech.copy(fontSize = 9.sp, color = Rize.TextMuted))
+                            if (c.isEmpty()) Text("Sem", style = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted))
                         }
                     }
                 }

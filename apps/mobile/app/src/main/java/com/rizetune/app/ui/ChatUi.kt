@@ -104,7 +104,7 @@ fun ChatHome() {
     val c = current
     if (c != null) { ChatScreen(c, back = if (peers.count { it.username != "admin" } > 1) ({ current = null }) else null); return }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(bottom = 170.dp)) {
-        item { Column(Modifier.padding(top = 18.dp, bottom = 8.dp)) { ChapterHeader("04", "Conversa", "Sua turma", "話") } }
+        item { Column(Modifier.padding(top = 18.dp, bottom = 8.dp)) { ScreenTitle("Conversa", "Sua turma") } }
         item { PeopleEntry(Modifier.padding(bottom = 8.dp)) }
         if (convs.isNotEmpty()) item { SectionHeader("Conversas") }
         itemsIndexed(convs, key = { _, it -> it.id }) { i, cv ->
@@ -116,9 +116,9 @@ fun ChatHome() {
                     Text(cv.last?.let { (if (it.mine) "Você: " else "") + Chat.preview(it) } ?: "Diga oi", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    cv.last?.let { Text(hhmm(it.createdAt), style = Type.tech.copy(fontSize = 10.sp, color = Rize.TextMuted)) }
-                    if (cv.unread > 0) Box(Modifier.defaultMinSize(minWidth = 22.dp).height(20.dp).background(Rize.Kakugan).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                        Text("${cv.unread}", style = Type.tech.copy(color = Bone, fontSize = 11.sp))
+                    cv.last?.let { Text(hhmm(it.createdAt), style = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted)) }
+                    if (cv.unread > 0) Box(Modifier.defaultMinSize(minWidth = 22.dp).height(20.dp).background(Rize.KakuganBtn).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                        Text("${cv.unread}", style = Type.tech.copy(color = Rize.OnAccent, fontSize = Type.small(12)))
                     }
                 }
             }
@@ -130,16 +130,16 @@ fun ChatHome() {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PeerAvatar(p, 40)
                 Text(p.displayName, style = Type.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("ESCREVER", style = Type.tech.copy(color = Rize.Kakugan))
+                Text("Escrever", style = Type.tech.copy(color = Rize.Kakugan))
             }
         }
-        if (convs.isEmpty() && without.isEmpty()) item { KanjiEmpty("Ninguém para conversar ainda. Chame sua turma em Amigos.", "話") }
+        if (convs.isEmpty() && without.isEmpty()) item { EmptyNote("Ninguém para conversar ainda. Chame sua turma em Amigos.") }
     }
 }
 
 @Composable
 fun PeerAvatar(p: ChatPeer?, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Rize.Kakugan), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Rize.KakuganBtn), contentAlignment = Alignment.Center) {
         if (p?.avatarHash != null) AsyncImage(App.instance.api.base + "/api/avatars/" + p.avatarHash, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         else Text((p?.displayName ?: "?").take(1).uppercase(), style = Type.h2.copy(color = Rize.OnAccent, fontSize = (size / 2.4).sp))
     }
@@ -161,7 +161,7 @@ internal fun Modifier.ledgerTap(onClick: () -> Unit): Modifier = composed {
 
 /** A dialog drawn as a selected manga panel: sheet, ink border, hard crimson offset shadow (keep 4 dp of room around it). */
 internal fun Modifier.inkDialog(): Modifier =
-    drawBehind { val o = 4.dp.toPx(); drawRect(Rize.Kakugan, Offset(o, o), size) }.background(Rize.Surface).border(1.5.dp, Rize.Text.copy(alpha = 0.6f))
+    clip(CornerLg).background(Rize.Surface).border(1.dp, Rize.Border, CornerLg)
 
 // ============================================================================ conversation
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
@@ -223,11 +223,11 @@ fun ChatScreen(convId: Int, back: (() -> Unit)?) {
             if (back != null) IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { back() } else Spacer(Modifier.width(6.dp))
             PeerAvatar(peer, 40)
             Column(Modifier.weight(1f)) {
-                Text((conv?.title ?: "Conversa").uppercase(), style = Type.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text((conv?.title ?: "Conversa"), style = Type.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val isTyping = (typing[convId] ?: 0L) > now - 4000
                 val g = peer?.let { com.rizetune.app.data.Gestures.keyFor(it.id) }?.takeIf { it.length == 1 } ?: "L"
                 if (isTyping) LiveMark("Digitando…")
-                else Text("DESENHE $g COM 2 DEDOS PARA MANDAR A MÚSICA", style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Text("Desenhe $g com 2 dedos para mandar a música", style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val nav = LocalNav.current
             IconBtn(Ico.Plus, "Amigos e gestos", tint = Rize.Kakugan) { nav.go(Route.People) }
@@ -243,7 +243,7 @@ fun ChatScreen(convId: Int, back: (() -> Unit)?) {
         val ime = WindowInsets.isImeVisible
         val playing = App.instance.hub.ui.collectAsState().value.track != null
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (ime) 8.dp else if (playing) 160.dp else 92.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.weight(1f).background(Rize.Surface).border(1.5.dp, if (text.isNotEmpty()) Rize.Text.copy(alpha = 0.6f) else Rize.Border).padding(horizontal = 4.dp),
+            Row(Modifier.weight(1f).clip(Corner).background(Rize.Surface).border(1.5.dp, if (text.isNotEmpty()) Rize.Text.copy(alpha = 0.6f) else Rize.Border, Corner).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(Ico.Smile, "Figurinhas", tint = if (stickersOpen) Rize.Kakugan else Rize.TextSecondary) {
                     if (!stickersOpen) { focus.clearFocus(); keyboard?.hide() }   // the panel replaces the keyboard
@@ -255,7 +255,7 @@ fun ChatScreen(convId: Int, back: (() -> Unit)?) {
                 }
                 IconBtn(Ico.Image, "Foto ou vídeo", tint = Rize.TextSecondary) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             }
-            if (text.isNotBlank()) Box(Modifier.size(48.dp).clip(Notch).background(Rize.Kakugan).clickable { haptic(Haptic.Light); Chat.sendText(convId, text.trim()); text = "" }, contentAlignment = Alignment.Center) {
+            if (text.isNotBlank()) Box(Modifier.size(48.dp).clip(Corner).background(Rize.KakuganBtn).clickable { haptic(Haptic.Light); Chat.sendText(convId, text.trim()); text = "" }, contentAlignment = Alignment.Center) {
                 Icon(Ico.Send, "Enviar", tint = Rize.OnAccent, modifier = Modifier.size(22.dp))
             } else VoiceButton(convId)
         }
@@ -285,20 +285,20 @@ private fun Bubble(m: ChatMessage, read: Boolean, onOpen: (ChatMedia, Boolean) -
     val bare = (m.kind == "sticker" || ((m.kind == "image" || m.kind == "video") && !m.viewOnce)) && !m.deleted
     Column(Modifier.fillMaxWidth(), horizontalAlignment = align) {
         Box {
-            Column(Modifier.widthIn(max = 290.dp).then(if (bare) Modifier else Modifier.background(bg).border(1.5.dp, if (m.mine) Rize.Text.copy(alpha = 0.32f) else Rize.Border)
+            Column(Modifier.widthIn(max = 290.dp).then(if (bare) Modifier else Modifier.clip(Corner).background(bg).border(1.5.dp, if (m.mine) Rize.Text.copy(alpha = 0.32f) else Rize.Border, Corner)
                     .drawWithContent { drawContent(); if (m.mine) drawRect(Rize.Kakugan, Offset(size.width - 2.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) })
                 .combinedClickable(onClick = {
                     when {
                         m.failed -> Chat.retry(ctx, m)
                         m.viewOnce && m.canOpen -> scope.launch { runCatching { Chat.openOnce(m.id) }.onSuccess { onOpen(it, true) }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
                         m.media != null && (m.kind == "image" || m.kind == "video") -> onOpen(m.media, false)
-                        m.kind == "track" && m.track != null -> app.hub.playContext(listOf(m.track), 0, "DA CONVERSA")
+                        m.kind == "track" && m.track != null -> app.hub.playContext(listOf(m.track), 0, "Da conversa")
                         m.kind == "playlist" && m.playlist != null -> nav.go(Route.Playlist(m.playlist.id))
                     }
                 }, onLongClick = { haptic(Haptic.Detent); menu = true })
                 .padding(start = if (bare) 0.dp else 12.dp, end = if (bare) 0.dp else 14.dp, top = if (bare) 0.dp else 10.dp, bottom = if (bare) 0.dp else 10.dp)) {
                 when {
-                    m.deleted -> Text("MENSAGEM APAGADA", style = Type.tech.copy(color = Rize.TextMuted))
+                    m.deleted -> Text("Mensagem apagada", style = Type.tech.copy(color = Rize.TextMuted))
                     m.viewOnce -> OnceBody(m)
                     m.kind == "text" -> Text(m.body ?: "", style = Type.body)
                     m.kind == "sticker" -> AsyncImage(m.media?.url ?: m.localUri, "Figurinha", Modifier.size(150.dp))
@@ -310,7 +310,7 @@ private fun Bubble(m: ChatMessage, read: Boolean, onOpen: (ChatMedia, Boolean) -
                 }
                 if (!m.deleted && m.body != null && m.kind != "text") Text(m.body, style = Type.body, modifier = Modifier.padding(top = 6.dp, start = if (bare) 4.dp else 0.dp))
             }
-            DropdownMenu(menu, { menu = false }, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) {
+            DropdownMenu(menu, { menu = false }, containerColor = Rize.Elevated, shape = Corner) {
                 if (!m.mine && (m.kind == "sticker" || (m.kind == "image" && !m.viewOnce)) && !m.deleted)
                     DropdownMenuItem({ Text("Salvar como figurinha") }, { menu = false; scope.launch { runCatching { Chat.stickerFromMessage(m.id) }.onSuccess { app.store.toast.tryEmit("Figurinha salva") } } })
                 if (m.kind == "text" && m.body != null) DropdownMenuItem({ Text("Copiar") }, {
@@ -321,13 +321,13 @@ private fun Bubble(m: ChatMessage, read: Boolean, onOpen: (ChatMedia, Boolean) -
             }
         }
         Row(Modifier.padding(horizontal = 2.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val meta = Type.tech.copy(fontSize = 10.sp, color = Rize.TextMuted)
+            val meta = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted)
             when {
-                m.failed -> Text("NÃO ENVIOU · TOQUE PARA TENTAR DE NOVO", style = meta.copy(color = Rize.Error))
-                m.pending -> Text(m.progress?.let { "ENVIANDO ${(it * 100).toInt()}%" } ?: "ENVIANDO…", style = meta)
+                m.failed -> Text("Não enviou · toque para tentar de novo", style = meta.copy(color = Rize.Error))
+                m.pending -> Text(m.progress?.let { "Enviando ${(it * 100).toInt()}%" } ?: "Enviando…", style = meta)
                 else -> {
                     Text(hhmm(m.createdAt), style = meta)
-                    if (m.mine) Text(if (read) "· LIDA" else "· ENVIADA", style = meta.copy(color = if (read) Rize.Kakugan else Rize.TextMuted))
+                    if (m.mine) Text(if (read) "· lida" else "· enviada", style = meta.copy(color = if (read) Rize.Kakugan else Rize.TextMuted))
                 }
             }
         }
@@ -338,17 +338,17 @@ private fun Bubble(m: ChatMessage, read: Boolean, onOpen: (ChatMedia, Boolean) -
 private fun OnceBody(m: ChatMessage) {
     val video = m.kind == "video"
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-        Box(Modifier.size(34.dp).background(if (m.canOpen) Rize.Kakugan else Rize.Void).border(1.5.dp, if (m.canOpen) Rize.Kakugan else Rize.Border), contentAlignment = Alignment.Center) {
-            Icon(Ico.Once, null, tint = if (m.canOpen) Bone else Rize.TextMuted, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(34.dp).clip(Corner).background(if (m.canOpen) Rize.KakuganBtn else Rize.Void).border(1.5.dp, if (m.canOpen) Rize.Kakugan else Rize.Border, Corner), contentAlignment = Alignment.Center) {
+            Icon(Ico.Once, null, tint = if (m.canOpen) Rize.OnAccent else Rize.TextMuted, modifier = Modifier.size(20.dp))
         }
         Column {
             Text(if (video) "Vídeo" else "Foto", style = Type.title)
             Text(when {
-                m.pending -> "VISUALIZAÇÃO ÚNICA"
-                m.canOpen -> "TOQUE PARA ABRIR · SÓ UMA VEZ"
-                m.mine -> if (m.opened) "ABERTA" else "VISUALIZAÇÃO ÚNICA · ENVIADA"
-                else -> "ABERTA"
-            }, style = Type.tech.copy(color = if (m.canOpen) Rize.Kakugan else Rize.TextMuted, fontSize = 11.sp))
+                m.pending -> "Visualização única"
+                m.canOpen -> "Toque para abrir · só uma vez"
+                m.mine -> if (m.opened) "Aberta" else "Visualização única · enviada"
+                else -> "Aberta"
+            }, style = Type.tech.copy(color = if (m.canOpen) Rize.Kakugan else Rize.TextMuted, fontSize = Type.small(12)))
         }
     }
 }
@@ -357,14 +357,14 @@ private fun OnceBody(m: ChatMessage) {
 private fun MediaThumb(m: ChatMessage, video: Boolean) {
     val md = m.media
     val ratio = (md?.w ?: 4).toFloat() / (md?.h ?: 3).coerceAtLeast(1)
-    Box(Modifier.width(240.dp).aspectRatio(ratio.coerceIn(0.56f, 1.8f)).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated).border(1.5.dp, Rize.Border), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(240.dp).aspectRatio(ratio.coerceIn(0.56f, 1.8f)).clip(Corner).background(Rize.Elevated).border(1.5.dp, Rize.Border, Corner), contentAlignment = Alignment.Center) {
         AsyncImage(if (video) md?.posterUrl ?: m.localUri else md?.url ?: m.localUri, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        if (video) Box(Modifier.size(52.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Icon(Ico.Play, "Assistir", tint = Bone, modifier = Modifier.size(26.dp)) }
+        if (video) Box(Modifier.size(52.dp).clip(Corner).background(Color(0x99000000)), contentAlignment = Alignment.Center) { Icon(Ico.Play, "Assistir", tint = Bone, modifier = Modifier.size(26.dp)) }
         if (video && md?.durationMs != null) Text(fmt(md.durationMs), style = Type.tech.copy(color = Bone), modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
         m.progress?.let { p ->
             // upload progress: a crimson rule along the bottom edge + the percentage in Rajdhani (no spinner)
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0f, 1f)).height(3.dp).background(Rize.Kakugan))
-            Text("${(p * 100).toInt()}%", style = Type.tech.copy(color = Bone, fontSize = 13.sp), modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 4.dp))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0f, 1f)).height(3.dp).background(Rize.KakuganBtn))
+            Text("${(p * 100).toInt()}%", style = Type.tech.copy(color = Bone, fontSize = Type.small(13)), modifier = Modifier.background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
     }
 }
@@ -374,16 +374,16 @@ private fun TrackCard(m: ChatMessage) {
     val t = m.track ?: return Text("Música indisponível", style = Type.sub)
     val ui by App.instance.hub.ui.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Cover(t.album.coverHash, 512, Modifier.size(60.dp).border(1.dp, Rize.Kakugan))
+        Cover(t.album.coverHash, 512, Modifier.size(60.dp).border(1.dp, Rize.Kakugan, Corner))
         Column(Modifier.widthIn(max = 170.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Mark(Rize.Kakugan, 6.dp)
-                Text(if (m.mine) "VOCÊ MANDOU" else "OUVE ESSA", style = Type.tech.copy(color = Rize.Kakugan, fontSize = 10.sp))
+                Text(if (m.mine) "Você mandou" else "Ouve essa", style = Type.tech.copy(color = Rize.Kakugan, fontSize = Type.small(12)))
             }
             Text(t.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(t.artist.name.uppercase(), style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.artist.name, style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(40.dp).clip(Notch).background(Rize.Kakugan), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(Corner).background(Rize.KakuganBtn), contentAlignment = Alignment.Center) {
             Icon(if (ui.track?.id == t.id && ui.playing) Ico.Pause else Ico.Play, "Tocar", tint = Rize.OnAccent, modifier = Modifier.size(20.dp))
         }
     }
@@ -397,17 +397,17 @@ private fun PlaylistCard(m: ChatMessage) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(64.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Surface).border(1.dp, Rize.Border)) {
-                if (p.covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight(), 0.dp) } }
-                else Cover(p.covers.firstOrNull(), 512, Modifier.matchParentSize(), 0.dp)
+            Box(Modifier.size(64.dp).clip(Corner).background(Rize.Surface).border(1.dp, Rize.Border, Corner)) {
+                if (p.covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight(), androidx.compose.ui.graphics.RectangleShape) } }
+                else Cover(p.covers.firstOrNull(), 512, Modifier.matchParentSize(), androidx.compose.ui.graphics.RectangleShape)
             }
             Column(Modifier.widthIn(max = 180.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Mark(Rize.Kakugan, 6.dp)
-                    Text("PLAYLIST", style = Type.tech.copy(color = Rize.Kakugan, fontSize = 10.sp))
+                    Text("Playlist", style = Type.tech.copy(color = Rize.Kakugan, fontSize = Type.small(12)))
                 }
                 Text(p.name, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${plural(p.trackCount, "faixa", "faixas")} · de ${p.owner}".uppercase(), style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${plural(p.trackCount, "faixa", "faixas")} · de ${p.owner}", style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -450,8 +450,8 @@ private fun VoiceBubble(m: ChatMessage) {
     val prog by VoicePlayer.progress
     val mine = cur == m.id
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(230.dp)) {
-        Box(Modifier.size(40.dp).clip(Notch).background(Rize.Kakugan).clickable(enabled = m.media != null) { m.media?.let { VoicePlayer.toggle(m.id, it.url) } }, contentAlignment = Alignment.Center) {
-            if (m.pending) Countdown(compact = true, color = Bone)
+        Box(Modifier.size(40.dp).clip(Corner).background(Rize.KakuganBtn).clickable(enabled = m.media != null) { m.media?.let { VoicePlayer.toggle(m.id, it.url) } }, contentAlignment = Alignment.Center) {
+            if (m.pending) Countdown(compact = true, color = Rize.OnAccent)
             else Icon(if (mine && playing) Ico.Pause else Ico.Play, "Ouvir", tint = Rize.OnAccent, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -463,7 +463,7 @@ private fun VoiceBubble(m: ChatMessage) {
                     Box(Modifier.weight(1f).fillMaxHeight(h).background(if (mine && i < prog * n) Rize.Kakugan else Rize.Text.copy(alpha = 0.22f)))
                 }
             }
-            Text(m.media?.durationMs?.let { fmt(it) } ?: "ÁUDIO", style = Type.tech.copy(fontSize = 10.sp))
+            Text(m.media?.durationMs?.let { fmt(it) } ?: "Áudio", style = Type.tech.copy(fontSize = Type.small(12)))
         }
     }
 }
@@ -482,12 +482,12 @@ private fun VoiceButton(convId: Int) {
     LaunchedEffect(recording) { while (recording) { elapsed = System.currentTimeMillis() - startedAt; delay(100) } }
     val scale by animateFloatAsState(if (recording) 1.35f else 1f, label = "mic")
     Box(contentAlignment = Alignment.CenterEnd) {
-        if (recording) Row(Modifier.offset(x = (-64).dp).background(Rize.Elevated).border(1.5.dp, Rize.Border).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (recording) Row(Modifier.offset(x = (-64).dp).clip(Corner).background(Rize.Elevated).border(1.5.dp, Rize.Border, Corner).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(8.dp).background(if (cancelling) Rize.TextMuted else Rize.Kakugan))
             Text(fmt(elapsed), style = Type.tech.copy(color = Rize.Text))
-            Text(if (cancelling) "SOLTE PARA CANCELAR" else "‹ DESLIZE PARA CANCELAR", style = Type.tech.copy(color = Rize.TextMuted), maxLines = 1)
+            Text(if (cancelling) "Solte para cancelar" else "‹ Deslize para cancelar", style = Type.tech.copy(color = Rize.TextMuted), maxLines = 1)
         }
-        Box(Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(Notch).background(Rize.Kakugan)
+        Box(Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(Corner).background(Rize.KakuganBtn)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown()
@@ -519,7 +519,7 @@ private fun VoiceButton(convId: Int) {
                     }
                 }
             }, contentAlignment = Alignment.Center) {
-            Icon(Ico.Mic, "Segure para gravar", tint = if (recording) Bone else Rize.OnAccent, modifier = Modifier.size(22.dp))
+            Icon(Ico.Mic, "Segure para gravar", tint = Rize.OnAccent, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -569,22 +569,22 @@ private fun StickerPanel(onPick: (Sticker) -> Unit) {
     }
     val fromGallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { importMany(it) }
     Column(Modifier.fillMaxWidth().height(560.dp).padding(bottom = 150.dp).background(Rize.Surface)
-        .border(1.5.dp, Rize.Text.copy(alpha = 0.6f)).clickable(enabled = false) {}.padding(12.dp)) {
+        .border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner).clickable(enabled = false) {}.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MChip("Minhas", tab == "mine") { tab = "mine" }
             MChip("WhatsApp", tab == "wa", Rize.Ok) { tab = "wa" }
             Spacer(Modifier.weight(1f))
-            if (adding > 0) Text("SALVANDO $adding…", style = Type.tech.copy(color = Rize.Kakugan))
+            if (adding > 0) Text("Salvando $adding…", style = Type.tech.copy(color = Rize.Kakugan))
             else if (tab == "mine") GhostButton("Da galeria", color = Rize.Kakugan) { fromGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         if (tab == "mine") {
-            if (list.isEmpty()) KanjiEmpty("Suas figurinhas ficam aqui, salvas no servidor. Na aba WhatsApp, as que você mandar entram aqui sozinhas.")
+            if (list.isEmpty()) EmptyNote("Suas figurinhas ficam aqui, salvas no servidor. Na aba WhatsApp, as que você mandar entram aqui sozinhas.")
             LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.fillMaxSize().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(list, key = { it.id }) { s ->
                     var menu by remember { mutableStateOf(false) }
-                    Box(Modifier.aspectRatio(1f).clip(androidx.compose.ui.graphics.RectangleShape).combinedClickable(onClick = { onPick(s) }, onLongClick = { menu = true })) {
+                    Box(Modifier.aspectRatio(1f).clip(Corner).combinedClickable(onClick = { onPick(s) }, onLongClick = { menu = true })) {
                         AsyncImage(s.url, "Figurinha", Modifier.fillMaxSize().padding(4.dp))
-                        DropdownMenu(menu, { menu = false }, containerColor = Rize.Elevated, shape = androidx.compose.ui.graphics.RectangleShape) { DropdownMenuItem({ Text("Remover figurinha") }, { menu = false; scope.launch { runCatching { Chat.deleteSticker(s.id) } } }) }
+                        DropdownMenu(menu, { menu = false }, containerColor = Rize.Elevated, shape = Corner) { DropdownMenuItem({ Text("Remover figurinha") }, { menu = false; scope.launch { runCatching { Chat.deleteSticker(s.id) } } }) }
                     }
                 }
             }
@@ -599,13 +599,13 @@ private fun StickerPanel(onPick: (Sticker) -> Unit) {
         } else {
             val files = wa
             if (files == null) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Countdown() }
-            else if (files.isEmpty()) KanjiEmpty("Nenhuma figurinha encontrada no WhatsApp deste celular.")
+            else if (files.isEmpty()) EmptyNote("Nenhuma figurinha encontrada no WhatsApp deste celular.")
             else {
-                Text("${plural(files.size, "figurinha", "figurinhas")} · toque para mandar".uppercase(), style = Type.tech, modifier = Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${plural(files.size, "figurinha", "figurinhas")} · toque para mandar", style = Type.tech, modifier = Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.fillMaxSize().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(files, key = { it.absolutePath }) { f ->
                         var busy by remember { mutableStateOf(false) }
-                        Box(Modifier.aspectRatio(1f).clip(androidx.compose.ui.graphics.RectangleShape).clickable(enabled = !busy) {
+                        Box(Modifier.aspectRatio(1f).clip(Corner).clickable(enabled = !busy) {
                             busy = true
                             scope.launch {
                                 runCatching { Chat.addSticker(ctx, Uri.fromFile(f)) }.onSuccess { onPick(it) }.onFailure { app.store.toast.tryEmit("Não consegui: ${it.message}") }
@@ -632,22 +632,22 @@ private fun AttachDialog(uri: Uri, video: Boolean, onDismiss: () -> Unit, onSend
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(Ico.Close, "Cancelar", tint = Bone) { onDismiss() }
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.clickable { once = !once }.background(if (once) Rize.Kakugan else Color.Transparent).border(1.5.dp, if (once) Rize.Kakugan else Bone.copy(alpha = 0.3f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                Row(Modifier.clickable { once = !once }.clip(Corner).background(if (once) Rize.KakuganBtn else Color.Transparent).border(1.5.dp, if (once) Rize.Kakugan else Bone.copy(alpha = 0.3f), Corner).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Ico.Once, null, tint = Bone, modifier = Modifier.size(18.dp))
-                    Text(if (once) "VISUALIZAÇÃO ÚNICA" else "VER UMA VEZ?", style = Type.tech.copy(color = Bone), maxLines = 1)
+                    Icon(Ico.Once, null, tint = if (once) Rize.OnAccent else Bone, modifier = Modifier.size(18.dp))
+                    Text(if (once) "Visualização única" else "Ver uma vez?", style = Type.tech.copy(color = if (once) Rize.OnAccent else Bone), maxLines = 1)
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (video) VideoPlayer(uri.toString(), autoplay = false) else AsyncImage(uri, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
-            if (once) Text("SÓ PODE SER ABERTA UMA VEZ. DEPOIS SOME DO SERVIDOR.", style = Type.tech.copy(color = Ink.Kakugan), modifier = Modifier.padding(horizontal = 16.dp))
+            if (once) Text("Só pode ser aberta uma vez. Depois some do servidor.", style = Type.tech.copy(color = Ink.Kakugan), modifier = Modifier.padding(horizontal = 16.dp))
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).background(Color(0x22FFFFFF)).border(1.5.dp, Bone.copy(alpha = 0.22f)).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Box(Modifier.weight(1f).clip(Corner).background(Color(0x22FFFFFF)).border(1.5.dp, Bone.copy(alpha = 0.22f), Corner).padding(horizontal = 16.dp, vertical = 14.dp)) {
                     if (caption.isEmpty()) Text("Legenda…", style = Type.body.copy(color = Color(0x88FFFFFF)))
-                    BasicTextField(caption, { caption = it }, textStyle = Type.body.copy(color = Bone), cursorBrush = SolidColor(Ink.Kakugan), maxLines = 3)
+                    BasicTextField(caption, { caption = it }, textStyle = Type.body.copy(color = Bone), cursorBrush = SolidColor(Bone), maxLines = 3)
                 }
-                Box(Modifier.size(52.dp).clip(Notch).background(Ink.Kakugan).clickable { onSend(once, caption.ifBlank { null }) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(52.dp).clip(Corner).background(Ink.Kakugan).clickable { onSend(once, caption.ifBlank { null }) }, contentAlignment = Alignment.Center) {
                     Icon(Ico.Send, "Enviar", tint = Rize.OnAccent, modifier = Modifier.size(24.dp))
                 }
             }

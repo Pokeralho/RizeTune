@@ -155,3 +155,8 @@ navigation stays the same.
 - The sides apply to Original and Kakugan. A chosen accent colour applies to every style; Capa's player keeps the cover's
   colour.
 - `infra/tests/skins.test.mjs` checks the contrast of the palettes and of the cover colours.
+
+**Android.** Both apps share the same files: `ui/theme/Skins.kt` (palettes, type and corners of each style, and
+`coverPaint()` in Kotlin) and `ui/Skins.kt` (the chooser, Kakugan's poster, Sintonia's dial, Capa's covers). The choice is
+in **Ajustes > Personalizar > Estilo**, kept in `rt_skin`. In Kakugan and Sintonia, Início opens with the song or the dial;
+in Capa, the dock and Now Playing take the colour of the cover. `SkinTest.kt` checks the contrast.

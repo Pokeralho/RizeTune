@@ -100,8 +100,8 @@ fun FullscreenVisualizer() {
         ctl?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         ctl?.hide(WindowInsetsCompat.Type.systemBars())
         view.keepScreenOn = true
-        Rize.masked++   // the visualizer is always on the ink side
-        onDispose { Rize.masked--; ctl?.show(WindowInsetsCompat.Type.systemBars()); view.keepScreenOn = false }
+        Rize.masked++; Rize.blackout = true   // the visualizer always draws on black
+        onDispose { Rize.masked--; Rize.blackout = false; ctl?.show(WindowInsetsCompat.Type.systemBars()); view.keepScreenOn = false }
     }
     BackHandler { VisualState.open = false }
     val haptic = rememberHaptic()
@@ -125,20 +125,20 @@ fun FullscreenVisualizer() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBtn(Ico.Down, "Sair da tela cheia", tint = Bone) { VisualState.open = false }
                         Spacer(Modifier.weight(1f))
-                        Text("TOQUE DUPLO OU DESLIZE PARA TROCAR", style = Type.tech.copy(color = Bone.copy(alpha = 0.6f)))
+                        Text("Toque duplo ou deslize para trocar", style = Type.tech.copy(color = Bone.copy(alpha = 0.6f)))
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 6.dp)) {
                         items(VIZ_MODES) { (k, l) -> MChip(l, VisualState.mode == k, Rize.Kakugan) { haptic(Haptic.Light); VisualState.choose(k); poke++ } }
                     }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 18.dp)) {
-                    Text(t.title, style = Type.display.copy(fontSize = 24.sp, color = Bone), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = Type.display.copy(fontSize = Type.big(24), color = Bone), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(t.artist.name, style = Type.body.copy(color = Bone.copy(alpha = 0.75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(14.dp))
                     MiniSeek { poke++ }
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconBtn(Ico.Prev, "Anterior", tint = Bone, size = 56.dp, iconSize = 30.dp) { haptic(Haptic.Light); app.hub.prev(); poke++ }
-                        KakuganIris(ui.playing, 76.dp) { app.hub.toggle(); poke++ }
+                        PlayButton(ui.playing, 76.dp) { app.hub.toggle(); poke++ }
                         IconBtn(Ico.Next, "Próxima", tint = Bone, size = 56.dp, iconSize = 30.dp) { haptic(Haptic.Light); app.hub.next(); poke++ }
                     }
                 }
@@ -158,8 +158,8 @@ private fun MiniSeek(onTouch: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
             detectTapGestures { o -> onTouch(); app.hub.seekTo(((o.x / size.width).coerceIn(0f, 1f) * app.hub.durationMs()).toLong()) }
         }, contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Bone.copy(alpha = 0.25f)))
-            Box(Modifier.fillMaxWidth(p).height(3.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.AccentGradient))
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(Corner).background(Bone.copy(alpha = 0.25f)))
+            Box(Modifier.fillMaxWidth(p).height(3.dp).clip(Corner).background(Rize.AccentGradient))
         }
         Row { Text(fmt(pos), style = Type.tech.copy(color = Bone.copy(alpha = 0.7f))); Spacer(Modifier.weight(1f)); Text(fmt(dur), style = Type.tech.copy(color = Bone.copy(alpha = 0.7f))) }
     }

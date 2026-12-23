@@ -34,17 +34,17 @@ fun ImportDialog(prefill: String = "", onDone: (playlistId: Int?) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf("") }
     val ctx = LocalContext.current
-    AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = androidx.compose.ui.graphics.RectangleShape,
-        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f)),
-        title = { Column { Kicker("Spotify · YouTube"); Text("IMPORTAR PLAYLIST", style = Type.h2, modifier = Modifier.padding(top = 6.dp)); InkStroke(Modifier.padding(top = 4.dp), width = 40.dp, height = 4.dp) } },
+    AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = Corner,
+        modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
+        title = { Column { Kicker("Spotify · YouTube"); Text("Importar playlist", style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Cole o link de uma playlist ou álbum do Spotify, ou de uma playlist do YouTube. As músicas aparecem na hora e já dá para ouvir.", style = Type.sub)
-                OutlinedTextField(url, { url = it }, label = { Text("LINK", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it }, label = { Text("Link", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 if (SpotifyReader.playlistId(url) != null) Text("Playlist do Spotify: o app lê a lista inteira (sem limite de 100) — pode levar ~1 min em playlists grandes.", style = Type.sub.copy(color = Rize.TextMuted))
-                OutlinedTextField(name, { name = it }, label = { Text("NOME (OPCIONAL)", style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text("Nome (opcional)", style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Column(Modifier.weight(1f)) { Text("Colaborativa", style = Type.title); Text("QUEM USA O SERVIDOR PODE ADICIONAR", style = Type.tech.copy(fontSize = 10.sp), maxLines = 1) }
+                    Column(Modifier.weight(1f)) { Text("Colaborativa", style = Type.title); Text("Quem usa o servidor pode adicionar", style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1) }
                     InkSwitch(collab, { collab = it })
                 }
                 err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
@@ -88,10 +88,10 @@ fun ImportCard(i: ImportStatus, onChanged: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LiveMark("${if (i.done) "Importada" else "Importando"} do $src", color = color)
         Text(buildString {
-            append("${i.ready}/${i.total} PRONTAS")
-            if (i.running > 0) append(" · ${i.running} BAIXANDO")
-            if (i.pending - i.running > 0) append(" · ${i.pending - i.running} NA FILA")
-            if (i.failed > 0) append(" · ${i.failed} ${if (i.failed == 1) "FALHOU" else "FALHARAM"}")
+            append("${i.ready}/${i.total} prontas")
+            if (i.running > 0) append(" · ${i.running} baixando")
+            if (i.pending - i.running > 0) append(" · ${i.pending - i.running} na fila")
+            if (i.failed > 0) append(" · ${i.failed} ${if (i.failed == 1) "falhou" else "falharam"}")
         }, style = Type.tech)
         // progress as zipper teeth: ready teeth turn crimson (green once the import is done)
         Canvas(Modifier.fillMaxWidth().height(10.dp)) {
@@ -123,7 +123,7 @@ fun ImportCard(i: ImportStatus, onChanged: () -> Unit) {
             GhostButton("Abrir original") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(i.url))) } }
         }
         if (i.failedItems.isNotEmpty()) Column {
-            Text("FALHARAM", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(bottom = 2.dp))
+            Text("falharam", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(bottom = 2.dp))
             i.failedItems.take(5).forEachIndexed { k, (title, artist) ->
                 Row(Modifier.fillMaxWidth().drawLedgerRule().padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     LedgerNo(k + 1, current = false)

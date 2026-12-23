@@ -127,10 +127,10 @@ fun LGestureLayer(content: @Composable () -> Unit) {
             drawPath(path, SolidColor(Rize.Kakugan), alpha = a, style = Stroke(9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         AnimatedVisibility(burst != null, Modifier.align(Alignment.Center), enter = scaleIn(spring(0.5f, 400f)) + fadeIn(), exit = fadeOut()) {
-            Column(Modifier.padding(32.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Color(0xF0131111)).border(1.5.dp, Rize.Kakugan)
+            Column(Modifier.padding(32.dp).clip(Corner).background(Rize.Elevated).border(1.5.dp, Rize.Kakugan, Corner)
                 .padding(horizontal = 24.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(glyph, style = Type.display.copy(fontSize = 54.sp, color = Rize.Accent))
-                Text(burst ?: "", style = Type.title.copy(color = Bone, textAlign = TextAlign.Center), maxLines = 3)
+                Text(glyph, style = Type.display.copy(fontSize = Type.big(54), color = Rize.Accent))
+                Text(burst ?: "", style = Type.title.copy(color = Rize.Text, textAlign = TextAlign.Center), maxLines = 3)
             }
         }
     }
@@ -153,19 +153,19 @@ fun TutorialOverlay() {
     val pages = 4
     LaunchedEffect(page) { Tutorial.practicing = page == 2 ; if (page == 2) Tutorial.practiced = false }
     LaunchedEffect(Tutorial.practiced) { if (Tutorial.practiced && page == 2) { delay(900); page = 3 } }
-    Box(Modifier.fillMaxSize().background(Color(0xF20B0A0A)).clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Rize.Void).clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()) {
         AnimatedContent(page, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "tut", modifier = Modifier.fillMaxSize()) { p ->
             Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 when (p) {
-                    0 -> TutPage("◆", "Bem-vindo à RizeTune", "Início é sua home · Buscar acha qualquer música (até as raras, direto do YouTube) · Biblioteca guarda tudo · Conversa é só de vocês dois · Anteiku tem a Jam.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.")
-                    1 -> TutPage("話", "Conversas com a sua turma", "Mande fotos, vídeos, áudios (segure o microfone), figurinhas do WhatsApp (botão de figurinhas → Adicionar → Do WhatsApp) e playlists.\n\nFotos e vídeos podem ser de visualização única: abrem uma vez e somem.")
-                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(null, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com DOIS dedos, deslize para BAIXO e depois para a DIREITA, formando um L.\nA música que está tocando vai na hora para a outra pessoa.\n\nTente agora, em qualquer lugar da tela:") }
-                    else -> TutPage("始", "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
+                    0 -> TutPage(true, "Bem-vindo à RizeTune", "Início é sua home · Buscar acha qualquer música (até as raras, direto do YouTube) · Biblioteca guarda tudo · Conversa é só de vocês dois · Anteiku tem a Jam.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.")
+                    1 -> TutPage(true, "Conversas com a sua turma", "Mande fotos, vídeos, áudios (segure o microfone), figurinhas do WhatsApp (botão de figurinhas → Adicionar → Do WhatsApp) e playlists.\n\nFotos e vídeos podem ser de visualização única: abrem uma vez e somem.")
+                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai na hora para a outra pessoa.\n\nTente agora, em qualquer lugar da tela:") }
+                    else -> TutPage(true, "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
                 }
             }
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) { repeat(pages) { Box(Modifier.size(if (it == page) 22.dp else 8.dp, 8.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(if (it == page) Rize.Accent else Rize.TextMuted)) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) { repeat(pages) { Box(Modifier.size(if (it == page) 22.dp else 8.dp, 8.dp).clip(Corner).background(if (it == page) Rize.Accent else Rize.TextMuted)) } }
             if (page < pages - 1) GhostButton("Pular") { Tutorial.done() }
             Spacer(Modifier.width(10.dp))
             AccentButton(if (page == pages - 1) "Começar" else if (page == 2 && !Tutorial.practiced) "Depois" else "Próximo") { if (page == pages - 1) Tutorial.done() else page++ }
@@ -174,10 +174,10 @@ fun TutorialOverlay() {
 }
 
 @Composable
-private fun TutPage(icon: String?, title: String, body: String) {
-    icon?.let { if (it == "◆") Mark(Rize.Kakugan, 20.dp) else Text(it, style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 64.sp, color = Rize.Kakugan)) }
+private fun TutPage(bars: Boolean, title: String, body: String) {
+    if (bars) EyeBars(Modifier.size(168.dp, 60.dp), n = 31)
     Spacer(Modifier.height(14.dp))
-    Text(title, style = Type.display.copy(fontSize = 30.sp, textAlign = TextAlign.Center))
+    Text(title, style = Type.display.copy(fontSize = Type.big(30), textAlign = TextAlign.Center))
     Spacer(Modifier.height(14.dp))
     Text(body, style = Type.body.copy(color = Rize.TextSecondary, textAlign = TextAlign.Center, lineHeight = 22.sp))
 }
@@ -193,11 +193,11 @@ private fun LDemo() {
         val k = (t / 0.85f).coerceAtMost(1f)
         val pos = if (k < 0.55f) top + (corner - top) * (k / 0.55f) else corner + (end - corner) * ((k - 0.55f) / 0.45f)
         val path = Path().apply { moveTo(top.x, top.y); if (k < 0.55f) lineTo(pos.x, pos.y) else { lineTo(corner.x, corner.y); lineTo(pos.x, pos.y) } }
-        drawPath(Path().apply { moveTo(top.x, top.y); lineTo(corner.x, corner.y); lineTo(end.x, end.y) }, Bone.copy(alpha = 0.08f), style = Stroke(with(d) { 18.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(Path().apply { moveTo(top.x, top.y); lineTo(corner.x, corner.y); lineTo(end.x, end.y) }, Rize.Text.copy(alpha = 0.08f), style = Stroke(with(d) { 18.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawPath(path, Rize.Accent, style = Stroke(with(d) { 6.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round))
         val gap = with(d) { 16.dp.toPx() }
         val alpha = if (t > 0.92f) 0f else 1f
-        drawCircle(Bone.copy(alpha = 0.9f * alpha), with(d) { 13.dp.toPx() }, pos + Offset(-gap, 0f))
-        drawCircle(Bone.copy(alpha = 0.9f * alpha), with(d) { 13.dp.toPx() }, pos + Offset(gap, 0f))
+        drawCircle(Rize.Text.copy(alpha = 0.9f * alpha), with(d) { 13.dp.toPx() }, pos + Offset(-gap, 0f))
+        drawCircle(Rize.Text.copy(alpha = 0.9f * alpha), with(d) { 13.dp.toPx() }, pos + Offset(gap, 0f))
     }
 }

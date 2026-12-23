@@ -425,7 +425,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     fun addToQueue(list: List<Track>, next: Boolean) {
         jamSend?.let { send -> list.forEach { send("jam.enqueue", JSONObject().put("trackId", it.id)) }; return }
-        if (exo.mediaItemCount == 0) return playContext(list, 0, "FILA")
+        if (exo.mediaItemCount == 0) return playContext(list, 0, "Fila")
         val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
         exo.addMediaItems(at, list.map(::item))
         tracks = tracks.toMutableList().apply { addAll(at.coerceAtMost(size), list) }
@@ -472,8 +472,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private var radioLoading = false
     /** Played from search: this track now, and a never-ending tail of similar songs after it. */
     fun playWithRadio(t: Track) {
-        if (jamSend != null) return playContext(listOf(t), 0, "BUSCA")
-        playContext(listOf(t), 0, "RÁDIO • ${t.title}".uppercase(), radio = true)
+        if (jamSend != null) return playContext(listOf(t), 0, "Busca")
+        playContext(listOf(t), 0, "Rádio • ${t.title}", radio = true)
         topUpRadio(force = true, seed = t)
     }
     private fun topUpRadio(force: Boolean = false, seed: Track? = null) {
@@ -504,7 +504,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         runCatching { api.radio(seed.id) }.onSuccess { list ->
             // the user picked something else while the radio loaded
             if (list.isEmpty() || inJam() || gen != queueGen) return@onSuccess
-            playContext(list, 0, "RÁDIO • ${seed.title}".uppercase(), order = Shuffle.OFF)
+            playContext(list, 0, "Rádio • ${seed.title}", order = Shuffle.OFF)
         }
     }
 
@@ -604,7 +604,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             if (!isActive || loadingJamTrack != tid) return@launch
             loadingJamTrack = null
             val now = jam.value?.takeIf { it.trackId == tid } ?: return@launch
-            if (t != null) loadExternal(listOf(t), 0, expected(now).coerceAtLeast(0), now.playing && !jamHold, "JAM • ${now.code}")
+            if (t != null) loadExternal(listOf(t), 0, expected(now).coerceAtLeast(0), now.playing && !jamHold, "Jam • ${now.code}")
         }
     }
     private fun expected(j: JamState) = if (j.playing) j.positionMs + (serverNow() - j.anchor) else j.positionMs

@@ -28,7 +28,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 - **Blends, Smart Radio e Smart Shuffle.** Uma playlist que mistura o gosto de duas pessoas, uma rádio infinita a partir de uma música e um embaralhamento guiado pelo seu gosto, tudo calculado sobre a sua própria biblioteca.
 - **Descoberta (Desktop Local).** Músicas sem fim que você ainda não tem, de artistas próximos do que você ouve no app e na sua conta do YouTube, ou de um estilo que você escolher. A lista lida do YouTube fica só no PC e pode ser desligada em Ajustes.
 - **Letras sincronizadas** (LRC e Enhanced LRC palavra por palavra, toque num verso para pular) via [LRCLIB](https://lrclib.net), com romaji nas letras em japonês.
-- **Quatro estilos (web e desktop).** Original, Kakugan, Sintonia e Capa, escolhidos na primeira vez que o app abre e trocados quando quiser em Ajustes.
+- **Quatro estilos.** Original, Kakugan, Sintonia e Capa, escolhidos na primeira vez que o app abre e trocados quando quiser em Ajustes.
 - **Waveseek.** Uma barra de progresso desenhada com a forma de onda real da faixa.
 - **Visualizers.** MilkDrop (butterchurn) e **Kagune** na web e no desktop; Kagune, Espectro, Vinil e Warp no Android.
 - **Som.** EQ de 10 bandas com presets (incluindo "Anteiku Warm"), preamp, ReplayGain, reprodução sem pausas e crossfade na web e no desktop; equalizador do sistema, ReplayGain e Skip Silence no Android.
@@ -213,7 +213,7 @@ O RizeTune é software livre sob a [GNU General Public License v3.0](LICENSE) ou
 
 ## Créditos
 
-- Fontes **Rajdhani**, **Inter**, **Archivo**, **Barlow Condensed** e **Sofia Sans Extra Condensed**, sob a SIL Open Font License 1.1 (`apps/web/assets/fonts/OFL-*.txt`).
+- Fontes **Rajdhani**, **Inter**, **Archivo**, **Barlow Condensed** e **Sofia Sans Extra Condensed**, sob a SIL Open Font License 1.1 (`packages/brand/fonts/OFL-*.txt`).
 - [butterchurn](https://github.com/jberg/butterchurn) (MilkDrop no navegador) e os presets MilkDrop da comunidade.
 - [LRCLIB](https://lrclib.net) pelas letras sincronizadas.
 - [kuromoji.js](https://github.com/takuyaa/kuromoji.js) (Apache-2.0) e o dicionário IPADIC, para o romaji das letras em japonês.

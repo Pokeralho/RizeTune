@@ -537,7 +537,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** Played from search: this song now, then similar ones (YouTube Mix; the phone's own library when offline), refilled as it plays. */
     fun playWithRadio(t: Track) {
         radioPool.clear()
-        playContext(listOf(t), 0, "RÁDIO • ${t.title}".uppercase())
+        playContext(listOf(t), 0, "Rádio • ${t.title}")
         radioOn = true
         radioSeed = t
     }
@@ -592,7 +592,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     fun addToQueue(list: List<Track>, next: Boolean) {
         jamSend?.let { send -> list.forEach { send("jam.enqueue", JSONObject().put("trackId", it.id)) }; return }
-        if (exo.mediaItemCount == 0) return playContext(list, 0, "FILA")
+        if (exo.mediaItemCount == 0) return playContext(list, 0, "Fila")
         val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
         exo.addMediaItems(at, list.map(::item))
         // the context order gets them too (right after the current song for "next"), so turning shuffle off keeps them
@@ -645,7 +645,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         catching { api.radio(seed.id) }.onSuccess { list ->
             if (list.isEmpty()) return@onSuccess
             // the radio is already in order (most similar first): played as is, the shuffle setting stays
-            load(list, 0, "RÁDIO • ${seed.title}".uppercase(), Shuffle.OFF)
+            load(list, 0, "Rádio • ${seed.title}", Shuffle.OFF)
         }
     }
 
@@ -724,7 +724,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         if (current()?.id != tid && loadingJamTrack != tid) {
             loadingJamTrack = tid
             scope.launch {
-                runCatching { resolve(tid) }.onSuccess { t -> loadExternal(listOf(t), 0, expected(state).coerceAtLeast(0), state.playing, "JAM • ${state.code}") }
+                runCatching { resolve(tid) }.onSuccess { t -> loadExternal(listOf(t), 0, expected(state).coerceAtLeast(0), state.playing, "Jam • ${state.code}") }
                 loadingJamTrack = null
             }
         } else jamTick(hard = true)

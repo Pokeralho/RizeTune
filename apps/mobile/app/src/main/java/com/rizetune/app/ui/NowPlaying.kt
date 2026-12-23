@@ -136,18 +136,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
             drawRect(Rize.Void)
-            drawRect(Brush.verticalGradient(listOf(c1.copy(alpha = 0.18f), Color.Transparent), endY = h * 0.7f))   // --dyn-1 at 18 %
+            if (Look.skin != "capa") drawRect(Brush.verticalGradient(listOf(c1.copy(alpha = 0.18f), Color.Transparent), endY = h * 0.7f))   // --dyn-1 at 18 %
         }
         Box(Modifier.fillMaxSize().screentone(alpha = 0.09f, fade = 0.85f))
-        VerticalKanji("喰種", Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), size = 150.sp, alpha = 0.05f)
+        if (Look.skin.isEmpty()) VerticalKanji("喰種", Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), size = 150.sp, alpha = 0.05f)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                 IconBtn(Ico.Down, "Fechar", tint = Rize.Text) { onClose() }
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(Bone.copy(alpha = 0.07f)).padding(3.dp)) {
+                Row(Modifier.clip(Corner).background(Rize.Text.copy(alpha = 0.07f)).padding(3.dp)) {
                     listOf("cinema" to "Capa", "lyrics" to "Letra", "visual" to "Visual").forEach { (k, l) ->
-                        Text(l.uppercase(), style = Type.tech.copy(color = if (mode == k) Rize.OnAccent else Rize.TextSecondary),
-                            modifier = Modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(if (mode == k) Rize.Kakugan else Color.Transparent).clickable { haptic(Haptic.Light); if (k == "visual") VisualState.open = true else mode = k }.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(l, style = Type.tech.copy(color = if (mode == k) Rize.OnAccent else Rize.TextSecondary),
+                            modifier = Modifier.clip(Corner).background(if (mode == k) Rize.KakuganBtn else Color.Transparent).clickable { haptic(Haptic.Light); if (k == "visual") VisualState.open = true else mode = k }.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                 }
                 Box { IconBtn(Ico.More, "Mais opções", tint = Rize.Text) { showMenu = true }; TrackMenu(t, showMenu, { showMenu = false }) }
@@ -155,26 +155,26 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // where the music comes from: its own full-width line, so it never gets cut by the mode tabs
             if (ui.source.isNotBlank()) Row(Modifier.fillMaxWidth().zIndex(1f).padding(start = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Mark(Rize.Kakugan, 6.dp)
-                Text("TOCANDO DE · " + ui.source.uppercase(), style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Tocando de " + ui.source, style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val stage: @Composable (Modifier) -> Unit = { mod ->
                 Box(mod, contentAlignment = Alignment.Center) {
                     if (mode != "lyrics") {
-                        Box((if (land) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth(0.88f)).aspectRatio(1f).scale(coverScale).drawBehind { inkSplatter(Rize.Elevated, t.id); val o = 8.dp.toPx(); drawRect(Rize.Kakugan, Offset(o, o), size) }.border(1.5.dp, Rize.Text.copy(alpha = 0.5f))
+                        Box((if (land) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth(0.88f)).aspectRatio(1f).scale(coverScale).shadow(if (Look.skin == "capa") 0.dp else 18.dp, CornerLg)
                             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { haptic(Haptic.Light); VisualState.open = true }) }) {   // double-tap the cover → visualizer
-                            Cover(t.album.coverHash, 1024, Modifier.fillMaxSize(), art = t.localArt)
+                            Cover(t.album.coverHash, 1024, Modifier.fillMaxSize(), CornerLg, art = t.localArt)
                         }
                     } else LyricsView(lyrics, ui.playing, c1) { app.hub.seekTo(it) }
                 }
             }
             val controls: @Composable ColumnScope.() -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.clip(androidx.compose.ui.graphics.RectangleShape).clickable { showDsp = true }) { TechBadge(t.techBadge + if (t.id in offlineEntries) " • NO CELULAR" else "", t.audio.lossless || t.id in offlineEntries) }
+                Box(Modifier.clip(Corner).clickable { showDsp = true }) { TechBadge(t.techBadge + if (t.id in offlineEntries) " • No celular" else "", t.audio.lossless || t.id in offlineEntries) }
                 jam?.let { LiveMark("Jam ao vivo · ±${kotlin.math.abs(drift)} ms") }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.title.uppercase(), style = Type.display.copy(fontSize = 34.sp, lineHeight = 0.95.em), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = Type.display.copy(fontSize = Type.big(36)), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${t.artist.name} · ${t.album.title}", style = Type.sub.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { onClose(); nav.go(Route.Artist(t.artist.id)) })
                 }
@@ -200,7 +200,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     if (ui.shuffle != Shuffle.OFF) Mark(shuffleTint, 5.dp)
                 }
                 IconBtn(Ico.Prev, "Anterior", tint = Rize.Text, size = 52.dp, iconSize = 28.dp) { app.hub.prev() }
-                KakuganIris(ui.playing, 78.dp) { app.hub.toggle() }
+                PlayButton(ui.playing, 78.dp) { app.hub.toggle() }
                 IconBtn(Ico.Next, "Próxima", tint = Rize.Text, size = 52.dp, iconSize = 28.dp) { app.hub.next() }
                 IconBtn(Ico.Queue, "Fila", tint = Rize.Text, size = 46.dp, iconSize = 24.dp) { showQueue = true }
             }
@@ -216,7 +216,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 if (t.id > 0) GradeCell(t, showEmpty = true, Modifier.height(40.dp))
                 IconBtn(Ico.Devices, "Ouvir junto / outros aparelhos", tint = if (jam != null) Rize.Accent2 else Rize.TextSecondary) { onClose(); nav.tab(Route.Station) }
             }
-            Text(when (ui.shuffle) { Shuffle.OFF -> "EM ORDEM"; Shuffle.REAL -> "ALEATÓRIO"; Shuffle.SMART -> "SMART SHUFFLE" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = 10.sp),
+            Text(when (ui.shuffle) { Shuffle.OFF -> "Em ordem"; Shuffle.REAL -> "Aleatório"; Shuffle.SMART -> "Smart Shuffle" }, style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)),
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp))
             }
             if (land) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -239,13 +239,13 @@ private class LyricTheme(val key: String, val label: String, val on: (Color) -> 
                          val center: Boolean = false, val blur: Boolean = true, val size: Int = 30, val weight: androidx.compose.ui.text.font.FontWeight? = null,
                          val italic: Boolean = false)
 private val LYRIC_THEMES = listOf(
-    LyricTheme("ouro", "Acento", { Bone }, { Bone.copy(alpha = 0.42f) }, { Rize.Accent.copy(alpha = 0.45f) }),
-    LyricTheme("capa", "Cor da capa", { androidx.compose.ui.graphics.lerp(it, Bone, 0.35f) }, { Bone.copy(alpha = 0.38f) }, { it.copy(alpha = 0.6f) }),
-    LyricTheme("karaoke", "Karaokê", { Bone }, { Bone }, { null }, center = true, blur = false, size = 28,
+    LyricTheme("ouro", "Acento", { Rize.Text }, { Rize.Text.copy(alpha = 0.42f) }, { Rize.Accent.copy(alpha = 0.45f) }),
+    LyricTheme("capa", "Cor da capa", { if (Look.skin == "capa") Rize.Text else androidx.compose.ui.graphics.lerp(it, Rize.Text, 0.35f) }, { Rize.Text.copy(alpha = 0.38f) }, { it.copy(alpha = 0.6f) }),
+    LyricTheme("karaoke", "Karaokê", { Rize.Text }, { Rize.Text }, { null }, center = true, blur = false, size = 28,
         weight = androidx.compose.ui.text.font.FontWeight.Black),
-    LyricTheme("kakugan", "Kakugan", { Rize.Kakugan }, { Bone.copy(alpha = 0.4f) }, { Rize.Kakugan.copy(alpha = 0.7f) },
+    LyricTheme("kakugan", "Kakugan", { Rize.Kakugan }, { Rize.Text.copy(alpha = 0.4f) }, { Rize.Kakugan.copy(alpha = 0.7f) },
         weight = androidx.compose.ui.text.font.FontWeight.Black),
-    LyricTheme("clean", "Clean", { Bone }, { Bone.copy(alpha = 0.3f) }, { null }, blur = false, size = 26),
+    LyricTheme("clean", "Clean", { Rize.Text }, { Rize.Text.copy(alpha = 0.3f) }, { null }, blur = false, size = 26),
 )
 
 /** SpiceLyrics-style: karaoke fill on the active verse, glow, depth blur by distance, faded edges,
@@ -319,7 +319,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
             // an instrumental break fills its "• • •" across the whole gap, so you can see the next verse coming
             val span = (if (gap) next - l.t - 400 else (next - l.t).coerceAtMost(maxOf(2500L, l.text.length * 160L))).coerceAtLeast(1)
             val sweep = if (active && l.words == null) ((pos - l.t).toFloat() / span).coerceIn(0f, 1f) else -1f
-            val restColor = when { active && l.words != null -> Color.Unspecified; active -> offC; d == 0 && !lyrics.synced -> onC; else -> if (th.key == "karaoke") Bone else onC }
+            val restColor = when { active && l.words != null -> Color.Unspecified; active -> offC; d == 0 && !lyrics.synced -> onC; else -> if (th.key == "karaoke") Rize.Text else onC }
             Box(Modifier.fillMaxWidth().padding(start = 2.dp, end = 28.dp) // room for the 1.04× active-line scale
                 .graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (th.center) 0.5f else 0f, 0.5f) }
                 .then(if (blur > 0.05f) Modifier.blur(blur.dp) else Modifier)
@@ -352,21 +352,21 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
         enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)), initialScale = 0.92f),
         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) {
         val scope = rememberCoroutineScope()
-        Row(Modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated.copy(alpha = 0.92f)).border(1.dp, Rize.Accent.copy(alpha = 0.35f), androidx.compose.ui.graphics.RectangleShape)
+        Row(Modifier.clip(Corner).background(Rize.Elevated.copy(alpha = 0.92f)).border(1.dp, Rize.Accent.copy(alpha = 0.35f), Corner)
             .clickable { haptic(Haptic.Tick); userUntil = 0; scope.launch { if (idx >= 0) state.animateScrollToItem(idx, (padTopPx - state.layoutInfo.viewportSize.height * 0.3f).toInt()) } }
             .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Mark(Rize.Kakugan, 7.dp); Text("AO VIVO", style = Type.tech.copy(color = Rize.Text))
+            Mark(Rize.Kakugan, 7.dp); Text("Ao vivo", style = Type.tech.copy(color = Rize.Text))
         }
     }
     // theme picker: grows out of its button
     Column(Modifier.align(Alignment.TopEnd).padding(top = 6.dp), horizontalAlignment = Alignment.End) {
-        val bg by androidx.compose.animation.animateColorAsState(if (picking) Rize.Accent else Bone.copy(alpha = 0.1f), androidx.compose.animation.core.tween(160), label = "aa")
+        val bg by androidx.compose.animation.animateColorAsState(if (picking) Rize.Accent else Rize.Text.copy(alpha = 0.1f), androidx.compose.animation.core.tween(160), label = "aa")
         Text("Aa", style = Type.title.copy(color = if (picking) Rize.OnAccent else Rize.Text),
-            modifier = Modifier.clip(androidx.compose.ui.graphics.RectangleShape).background(bg).clickable { haptic(Haptic.Light); picking = !picking }.padding(horizontal = 12.dp, vertical = 6.dp))
+            modifier = Modifier.clip(Corner).background(bg).clickable { haptic(Haptic.Light); picking = !picking }.padding(horizontal = 12.dp, vertical = 6.dp))
         androidx.compose.animation.AnimatedVisibility(picking,
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)), initialScale = 0.94f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(110), targetScale = 0.96f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f))) {
-            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp).clip(androidx.compose.ui.graphics.RectangleShape).background(Rize.Elevated.copy(alpha = 0.95f)).border(1.dp, Rize.Border, androidx.compose.ui.graphics.RectangleShape).padding(10.dp),
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp).clip(Corner).background(Rize.Elevated.copy(alpha = 0.95f)).border(1.dp, Rize.Border, Corner).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LYRIC_THEMES.forEach { t -> MChip(t.label, t.key == themeKey) { haptic(Haptic.Tick); themeKey = t.key; prefs.edit().putString("lyricTheme", t.key).apply() } }
             }
@@ -381,12 +381,12 @@ private fun DspSheet(onDismiss: () -> Unit) {
     val dsp = App.instance.hub.dsp
     val s by dsp.state.collectAsState()
     val haptic = rememberHaptic()
-    ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { InkStroke(Modifier.padding(vertical = 12.dp), width = 40.dp, height = 4.dp, color = Rize.TextMuted) }) {
+    ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { SheetGrip() }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("DSP · EQ", style = Type.display.copy(fontSize = 30.sp))
-                    Text(plural(s.bands.size, "banda", "bandas").uppercase() + if (s.enabled) " · LIGADO" else " · DESLIGADO", style = Type.tech.copy(color = if (s.enabled) Rize.Kakugan else Rize.TextMuted))
+                    Text("DSP · EQ", style = Type.display.copy(fontSize = Type.big(30)))
+                    Text(plural(s.bands.size, "banda", "bandas") + if (s.enabled) " · ligado" else " · desligado", style = Type.tech.copy(color = if (s.enabled) Rize.Kakugan else Rize.TextMuted))
                 }
                 InkSwitch(s.enabled, { dsp.update(enabled = it) })
             }
@@ -402,12 +402,12 @@ private fun DspSheet(onDismiss: () -> Unit) {
                         val snapped = if (kotlin.math.abs(v) < 0.4f) 0f else v
                         if ((snapped == 0f) != (b.levelDb == 0f)) haptic(Haptic.Detent); dsp.setBand(i, snapped) },
                         valueRange = s.rangeDb.first.coerceAtLeast(-12f)..s.rangeDb.second.coerceAtMost(12f), modifier = Modifier.weight(1f), centered = true)
-                    Text("%+.1f".format(b.levelDb), style = Type.tech.copy(color = if (b.levelDb != 0f) Rize.Text else Rize.TextMuted, fontSize = 13.sp), modifier = Modifier.width(64.dp),
+                    Text("%+.1f".format(b.levelDb), style = Type.tech.copy(color = if (b.levelDb != 0f) Rize.Text else Rize.TextMuted, fontSize = Type.small(13)), modifier = Modifier.width(64.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
-            LabeledSlider("PREAMP", s.preampDb, -12f..6f, "%+.1f dB") { dsp.update(preampDb = it) }
-            LabeledSlider("TEMPO", s.speed, 0.5f..2f, "%.2f×") { dsp.update(speed = it) }
+            LabeledSlider("Preamp", s.preampDb, -12f..6f, "%+.1f dB") { dsp.update(preampDb = it) }
+            LabeledSlider("Velocidade", s.speed, 0.5f..2f, "%.2f×") { dsp.update(speed = it) }
             LabeledSlider("TOM", s.pitch, 0.5f..2f, "%.2f×") { dsp.update(pitch = it) }
             ToggleRow("ReplayGain (EBU R128)", s.replayGain) { dsp.update(replayGain = it) }
             ToggleRow("Pular silêncio (Skip Silence)", s.skipSilence) { dsp.update(skipSilence = it) }
@@ -434,16 +434,16 @@ private fun AbSheet(t: Track, onDismiss: () -> Unit) {
     LaunchedEffect(mine, ab.a) { fa = ab.a?.takeIf { mine }?.let { AbLoop.clock(it, true) } ?: fa; err = null }
     LaunchedEffect(mine, ab.b) { fb = ab.b?.takeIf { mine }?.let { AbLoop.clock(it, true) } ?: fb; err = null }
     val range = ab.range.takeIf { mine }
-    ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { InkStroke(Modifier.padding(vertical = 12.dp), width = 40.dp, height = 4.dp, color = Rize.TextMuted) }) {
+    ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { SheetGrip() }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
-                Text("LOOP A-B", style = Type.display.copy(fontSize = 30.sp))
+                Text("Loop A-B", style = Type.display.copy(fontSize = Type.big(30)))
                 Text(when {
-                    jam != null -> "DESLIGADO DURANTE O JAM"
-                    range != null -> "REPETINDO ${AbLoop.clock(range.a)} A ${AbLoop.clock(range.b)}"
-                    mine && ab.a != null -> "INÍCIO EM ${AbLoop.clock(ab.a!!)} · FALTA O FIM (B)"
-                    mine && ab.b != null -> "FIM EM ${AbLoop.clock(ab.b!!)} · FALTA O INÍCIO (A)"
-                    else -> "REPETIR UM TRECHO"
+                    jam != null -> "Desligado durante o Jam"
+                    range != null -> "Repetindo ${AbLoop.clock(range.a)} a ${AbLoop.clock(range.b)}"
+                    mine && ab.a != null -> "Início em ${AbLoop.clock(ab.a!!)} · falta o fim (B)"
+                    mine && ab.b != null -> "Fim em ${AbLoop.clock(ab.b!!)} · falta o início (A)"
+                    else -> "Repetir um trecho"
                 }, style = Type.tech.copy(color = if (range != null && jam == null) Rize.Kakugan else Rize.TextMuted))
             }
             Text("${t.title} · ${AbLoop.clock(dur)}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -451,10 +451,10 @@ private fun AbSheet(t: Track, onDismiss: () -> Unit) {
                 GhostButton("Marcar A · ${AbLoop.clock(now)}", Modifier.weight(1f), color = Rize.Text) { app.hub.abMark('a') }
                 GhostButton("Marcar B · ${AbLoop.clock(now)}", Modifier.weight(1f), color = Rize.Text) { app.hub.abMark('b') }
             }
-            Text("OU DIGITE OS TEMPOS (M:SS)", style = Type.tech.copy(color = Rize.TextMuted))
+            Text("Ou digite os tempos (m:ss)", style = Type.tech.copy(color = Rize.TextMuted))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AbField("INÍCIO (A)", fa, "1:20", err?.first == 'a', Modifier.weight(1f)) { fa = it; err = null }
-                AbField("FIM (B)", fb, "1:40", err?.first == 'b', Modifier.weight(1f)) { fb = it; err = null }
+                AbField("Início (A)", fa, "1:20", err?.first == 'a', Modifier.weight(1f)) { fa = it; err = null }
+                AbField("Fim (B)", fb, "1:40", err?.first == 'b', Modifier.weight(1f)) { fb = it; err = null }
             }
             err?.let { Text(it.second, style = Type.sub.copy(color = Rize.Error)) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -475,7 +475,7 @@ private fun AbSheet(t: Track, onDismiss: () -> Unit) {
 private fun AbField(label: String, value: String, hint: String, bad: Boolean, modifier: Modifier, onChange: (String) -> Unit) =
     OutlinedTextField(value, { v -> onChange(v.filter { it.isDigit() || it == ':' || it == '.' || it == ',' }.take(10)) }, modifier = modifier,
         label = { Text(label, style = Type.tech) }, placeholder = { Text(hint, style = Type.tech.copy(color = Rize.TextMuted)) },
-        singleLine = true, isError = bad, shape = androidx.compose.ui.graphics.RectangleShape, textStyle = Type.title.copy(fontFeatureSettings = "tnum"),
+        singleLine = true, isError = bad, shape = Corner, textStyle = Type.title.copy(fontFeatureSettings = "tnum"),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface,
             errorBorderColor = Rize.Error, errorContainerColor = Rize.Surface))
@@ -492,8 +492,8 @@ private fun SleepRow() {
     val left = if (sl.endsAt > 0) ((sl.endsAt - now + 59_999) / 60_000).coerceAtLeast(0) else 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("TIMER", style = Type.tech, modifier = Modifier.weight(1f))
-            Text(if (sl.endOfTrack) "FIM DA FAIXA" else if (sl.endsAt > 0) "$left MIN" else "DESLIGADO",
+            Text("Timer", style = Type.tech, modifier = Modifier.weight(1f))
+            Text(if (sl.endOfTrack) "Fim da faixa" else if (sl.endsAt > 0) "$left min" else "Desligado",
                 style = Type.tech.copy(color = if (sl.endOfTrack || sl.endsAt > 0) Rize.Ok else Rize.TextSecondary))
         }
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -514,7 +514,7 @@ private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPoin
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.width(58.dp))
         InkSlider(value, onChange, Modifier.weight(1f), valueRange = range)
-        Text(fmt.format(value).uppercase(), style = Type.tech.copy(color = Rize.Text, fontSize = 13.sp), modifier = Modifier.width(64.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text(fmt.format(value), style = Type.tech.copy(color = Rize.Text, fontSize = Type.small(13)), modifier = Modifier.width(64.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 
 @Composable
@@ -529,8 +529,8 @@ private fun QueueSheet(onDismiss: () -> Unit) {
     val app = App.instance
     val ui by app.hub.ui.collectAsState()
     ModalBottomSheet(onDismiss, containerColor = Rize.Surface) {
-        Text("次 · PRÓXIMAS", style = Type.display.copy(fontSize = 30.sp), modifier = Modifier.padding(horizontal = 20.dp))
-        Text(plural((ui.queue.size - ui.index).coerceAtLeast(0), "faixa", "faixas").uppercase() + " NA FILA", style = Type.tech, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text("Próximas", style = Type.display.copy(fontSize = Type.big(30)), modifier = Modifier.padding(horizontal = 20.dp))
+        Text(plural((ui.queue.size - ui.index).coerceAtLeast(0), "faixa", "faixas") + " na fila", style = Type.tech, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         LazyColumn(Modifier.fillMaxHeight(0.7f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
             itemsIndexed(ui.queue.drop(ui.index.coerceAtLeast(0))) { k, t ->
                 val i = ui.index.coerceAtLeast(0) + k

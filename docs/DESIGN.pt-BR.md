@@ -161,3 +161,9 @@ e seu Início; a navegação continua a mesma.
 - Os lados valem no Original e no Kakugan. Uma cor de destaque escolhida vale em todos os estilos; o player do Capa
   continua na cor da capa.
 - `infra/tests/skins.test.mjs` confere o contraste das paletas e das cores de capa.
+
+**Android.** Os dois apps usam os mesmos arquivos: `ui/theme/Skins.kt` (paletas, tipografia e cantos de cada estilo, e o
+`coverPaint()` em Kotlin) e `ui/Skins.kt` (a tela de escolha, o cartaz do Kakugan, o mostrador do Sintonia, as capas do
+Capa). A escolha fica em **Ajustes > Personalizar > Estilo**, guardada em `rt_skin`. No Kakugan e no Sintonia, o Início abre
+com a música ou com o mostrador; no Capa, a barra de baixo e o Tocando agora ficam da cor da capa. `SkinTest.kt` confere o
+contraste.

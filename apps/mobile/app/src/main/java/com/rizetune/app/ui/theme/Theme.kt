@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -46,6 +45,8 @@ class Side(
     /** Crimson behind bone text (primary buttons, 4.5:1) and the text drawn on it. */
     val btn: Color = kakugan, val onKakugan: Color = Color(0xFFECE4D8),
 ) {
+    /** Dark text on a light page. */
+    val light get() = contrast(ink, Color.White) > contrast(ink, Color.Black)
     fun accent(k: Color, deep: Color, b: Color) = Side(page, sheet, sheet2, ink, ink2, ink3, rule, k, deep, ok, warn, b, Color(0xFFECE4D8))
 }
 val GHOUL = Side(Color(0xFF0B0A0A), Color(0xFF131111), Color(0xFF1C1919), Color(0xFFECE4D8), Color(0xFFA69E93), Color(0xFF8A8279),
@@ -79,6 +80,7 @@ val Bone = Color(0xFFECE4D8)
 /** Shared token names; the values follow the side picked in Ajustes ("Lado: Ghoul / Humano"). */
 abstract class Palette {
     protected abstract val s: Side
+    val light get() = s.light
     val Void get() = s.page
     val Surface get() = s.sheet
     val Elevated get() = s.sheet2
@@ -125,15 +127,27 @@ object Rize : Palette() {
     fun pickAccent(v: String) { accent = if (v in ACCENTS) v else ""; prefs.edit().putString("rt_accent", accent).apply() }
     /** Now Playing and the visualizer wear the mask: while one is open the whole app renders on the ink side. */
     var masked by mutableIntStateOf(0)
-    /** A paper page (Humano or CCG) and nothing masked on top. */
-    val isHuman get() = side != "ghoul" && masked == 0
+    /** The visualizer is open: it draws on black. */
+    var blackout by mutableStateOf(false)
+    /** Capa: the colour of the cover that plays (ui/Skins.kt keeps it current). */
+    var cover by mutableStateOf(NO_COVER)
+    /** Ghoul / Humano / CCG belong to Original and Kakugan; Sintonia and Capa have one palette each. */
+    val hasSides get() = Look.skin != "sintonia" && Look.skin != "capa"
+    /** A light page and nothing masked on top. */
+    val isHuman get() = masked == 0 && (if (hasSides) side != "ghoul" else Look.skin == "capa")
     override val s: Side get() = when {
+        Look.skin == "sintonia" -> SINTONIA.tinted(accent, false)
         !isHuman -> mask
+        Look.skin == "capa" -> cover.page.tinted(accent, true)
         side == "ccg" -> CCG.tinted(accent, true)
         else -> HUMAN.tinted(accent, true)
     }
     /** The mask of the current theme: ink, or CCG's steel case. */
-    val mask: Side get() = (if (side == "ccg") CCG_CASE else GHOUL).tinted(accent, false)
+    val mask: Side get() = when (Look.skin) {
+        "sintonia" -> SINTONIA_DOCK.tinted(accent, false)
+        "capa" -> if (blackout) CAPA_NIGHT else cover.mask
+        else -> (if (side == "ccg") CCG_CASE else GHOUL).tinted(accent, false)
+    }
     /** Old builds let the user pick an accent colour; there is a single accent now. */
     @Suppress("UNUSED_PARAMETER") fun applyAccent(hex: String) {}
 }
@@ -142,7 +156,7 @@ object Rize : Palette() {
 object Ink : Palette() { override val s: Side get() = Rize.mask }
 
 // ---------------------------------------------------------------- type (bundled OFL fonts — nothing loaded at runtime)
-/** Chapter titles, labels, timecodes (uppercase, tracked). */
+/** The Original's titles, labels and timecodes. */
 val Rajdhani = FontFamily(
     Font(R.font.rajdhani_medium, FontWeight.Medium),
     Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
@@ -160,20 +174,26 @@ val Mincho = FontFamily.Serif
 
 object Type {
     // getters: the colours follow the side, so the styles are rebuilt on read
-    val display get() = TextStyle(fontFamily = Rajdhani, letterSpacing = (-0.01).em, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 0.95.em, color = Rize.Text,
+    private val k get() = Look.spec
+    /** A title size given for the Original, set for the current style's face. */
+    fun big(sp: Int) = (sp * k.scale).sp
+    val display get() = TextStyle(fontFamily = k.display, letterSpacing = k.tracking.em, fontWeight = k.heavy, fontSize = big(40), lineHeight = k.leading.em, color = Rize.Text,
         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both))
-    val h2 get() = TextStyle(fontFamily = Rajdhani, fontWeight = FontWeight.Bold, fontSize = 22.sp, letterSpacing = 0.02.em, color = Rize.Text, platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
-    val body get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, color = Rize.Text)
-    val title get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Rize.Text)
-    val sub get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 13.sp, color = Rize.TextSecondary)
-    /** Rajdhani SemiBold, +0.12em, tabular figures so timecodes don't jitter. */
-    val tech get() = TextStyle(fontFamily = Rajdhani, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.12.em, fontFeatureSettings = "tnum", color = Rize.TextSecondary)
-    val lyric get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp)
+    val h2 get() = TextStyle(fontFamily = k.display, fontWeight = k.heavy, fontSize = big(24), lineHeight = maxOf(k.leading, 0.92f).em, letterSpacing = k.tracking.em, color = Rize.Text, platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+    val body get() = TextStyle(fontFamily = k.text, fontWeight = FontWeight.Normal, fontSize = 15.sp, color = Rize.Text)
+    val title get() = TextStyle(fontFamily = k.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Rize.Text)
+    val sub get() = TextStyle(fontFamily = k.text, fontWeight = FontWeight.Normal, fontSize = 13.sp, color = Rize.TextSecondary)
+    /** Labels, badges and timecodes: sentence case, tabular figures so the time doesn't jitter. */
+    val tech get() = TextStyle(fontFamily = k.label, fontWeight = k.labelWeight, fontSize = small(14), letterSpacing = 0.01.em, fontFeatureSettings = "tnum", color = Rize.TextSecondary)
+    /** A label size given for the Original, set for the current style's face. */
+    fun small(sp: Int) = (sp * k.labelScale).sp
+    val lyric get() = TextStyle(fontFamily = k.text, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp)
 }
 
-/** Primary buttons: one clipped corner, like a CCG ID tag. */
-val Notch = CutCornerShape(topEnd = 8.dp)
+/** The style's corners: [Corner] for covers, buttons and rows, [CornerLg] for cards, sheets and dialogs. */
+val Corner get() = Look.spec.corner
+val CornerLg get() = Look.spec.cornerLg
 
 /** Motion tokens: cut-like (docs/DESIGN.md §5). "Reduzir animações" turns every one into a cut. */
 object RizeMotion {
@@ -188,7 +208,7 @@ object RizeMotion {
 
 @Composable
 fun RizeTheme(content: @Composable () -> Unit) {
-    val human = Rize.isHuman
+    val human = Rize.light
     val base = if (human) lightColorScheme() else darkColorScheme()
     val scheme = base.copy(
         primary = Rize.Kakugan, onPrimary = Rize.OnAccent, primaryContainer = Rize.KakuganDeep, onPrimaryContainer = Rize.Text,
@@ -212,9 +232,7 @@ fun RizeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = scheme,
         typography = Typography(bodyLarge = Type.body, bodyMedium = Type.body, labelLarge = Type.title, titleMedium = Type.title),
-        shapes = androidx.compose.material3.Shapes(
-            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), small = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-            medium = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), large = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)),
+        shapes = androidx.compose.material3.Shapes(extraSmall = Corner, small = Corner, medium = CornerLg, large = CornerLg, extraLarge = CornerLg),
         content = content,
     )
     }
@@ -234,6 +252,7 @@ object Ico {
             else addPath(nodes, stroke = SolidColor(Color.Black), strokeLineWidth = 1.75f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         }
     }.build()
+    private const val CLOUD = "M7 Ya4 4 0 0 1-.6-8 6 6 0 0 1 11.4 1.5A3.5 3.5 0 0 1 17.5 Yz"
     val Play = icon("play", "M8 5v14l11-7z", fill = setOf(0))
     val Pause = icon("pause", "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z", fill = setOf(0))
     val Next = icon("next", "M18 5v14", "M5 5l10 7-10 7z", fill = setOf(1))
@@ -276,5 +295,12 @@ object Ico {
     val NavCafe = icon("ncafe", "M5 9h11v4.5A5.5 5.5 0 0 1 10.5 19h0A5.5 5.5 0 0 1 5 13.5zM16 10.5h1.25a2.75 2.75 0 0 1 0 5.5H15.5M8.5 3.5v2.5M12 3.5v2.5")
     val NavRecap = icon("nrecap", "M5 20v-8M10 20V5M15 20v-6M20 20V9")
     val NavSettings = icon("nset", "M4 7h9M17 7h3M4 17h3M11 17h9", "M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0", "M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0")
+    val Sun = icon("sun", "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0", "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4")
+    val Moon = icon("moon", "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z")
+    val Clouds = icon("clouds", CLOUD.replace("Y", "18"))
+    val Fog = icon("fog", CLOUD.replace("Y", "14"), "M6 17.5h12M8 20.5h8")
+    val Rain = icon("rain", CLOUD.replace("Y", "14"), "M8.5 17l-1 3M12.5 17l-1 3M16.5 17l-1 3")
+    val Snow = icon("snow", CLOUD.replace("Y", "14"), "M8 18h.01M12 18h.01M16 18h.01M10 21h.01M14 21h.01")
+    val Storm = icon("storm", CLOUD.replace("Y", "14"), "m12.5 15-2.5 3.5h3.5L11 22")
     val Settings = icon("set", "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
 }

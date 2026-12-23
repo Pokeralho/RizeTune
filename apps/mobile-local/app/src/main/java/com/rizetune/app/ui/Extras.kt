@@ -121,9 +121,9 @@ fun CustomizeCard() {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { runCatching { ProfileStore.uploadAvatar(ctx, uri) }.onSuccess { app.store.toast.tryEmit("Foto atualizada") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
     }
-    Column(Modifier.fillMaxWidth().clip(androidx.compose.ui.graphics.RectangleShape).inkPanel().padding(18.dp),
+    Column(Modifier.fillMaxWidth().inkPanel().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Kicker("Personalizar")
+        CardTitle("Personalizar")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Avatar(72) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -132,7 +132,10 @@ fun CustomizeCard() {
             }
         }
         AccentButton("Salvar nome") { scope.launch { runCatching { ProfileStore.save(displayName = name.trim()) }.onSuccess { app.store.toast.tryEmit("Salvo") } } }
-        Text("TEMA", style = Type.tech.copy(color = Rize.TextMuted))
+        Kicker("Estilo")
+        SkinCards()
+        if (Rize.hasSides) {
+        Kicker("Tema")
         Text("O player e o visualizer ficam sempre escuros.", style = Type.sub)
         // the iris grows from the option that was tapped
         val at = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Offset>() }
@@ -140,11 +143,12 @@ fun CustomizeCard() {
             for ((k, n) in listOf("ghoul" to "Ghoul · escuro", "human" to "Humano · claro", "ccg" to "CCG · azul"))
                 Box(Modifier.onGloballyPositioned { at[k] = it.boundsInRoot().center }) { MChip(n, Rize.side == k) { SideFlip.to(k, at[k] ?: androidx.compose.ui.geometry.Offset.Zero) } }
         }
-        Text("COR DE DESTAQUE", style = Type.tech.copy(color = Rize.TextMuted))
+        }
+        Kicker("Cor de destaque")
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((k, n) in listOf("" to "Do tema", "crimson" to "Carmesim", "steel" to "Aço", "amber" to "Âmbar", "violet" to "Violeta", "green" to "Verde")) {
+            for ((k, n) in listOf("" to if (Look.skin == "capa") "Da capa" else if (Rize.hasSides) "Do tema" else "Do estilo", "crimson" to "Carmesim", "steel" to "Aço", "amber" to "Âmbar", "violet" to "Violeta", "green" to "Verde")) {
                 val sw = com.rizetune.app.ui.theme.ACCENTS[k]?.let { if (Rize.isHuman) it.second.first else it.first.first }
-                Row(Modifier.background(if (Rize.accent == k) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (Rize.accent == k) Rize.Kakugan else Rize.Border)
+                Row(Modifier.clip(Corner).background(if (Rize.accent == k) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (Rize.accent == k) Rize.Kakugan else Rize.Border, Corner)
                     .clickable { Rize.pickAccent(k) }.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Rize.accent == k }
                     .padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(12.dp).background(sw ?: Rize.Kakugan))
@@ -159,11 +163,11 @@ fun CustomizeCard() {
 /** Ajustes → Aparência, under Tema / Cor de destaque: text size, list density, reduced motion. Applied live. */
 @Composable
 private fun AppearanceControls() {
-    Text("TAMANHO DO TEXTO", style = Type.tech.copy(color = Rize.TextMuted))
+    Kicker("Tamanho do texto")
     androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Tamanho do texto" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((k, n) in Look.TEXT) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.text == k }) { MChip(n, Look.text == k) { Look.pickText(k) } }
     }
-    Text("LISTAS DE MÚSICAS", style = Type.tech.copy(color = Rize.TextMuted))
+    Kicker("Listas de músicas")
     androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Densidade das listas" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((k, n) in Look.DENSITY) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.density == k }) { MChip(n, Look.density == k) { Look.pickDensity(k) } }
     }
@@ -181,17 +185,17 @@ private fun AppearanceControls() {
 // ======================================================================= weather (Open-Meteo, no key)
 data class Weather(val city: String, val temp: Int, val feels: Int, val code: Int, val isDay: Boolean, val hum: Int, val wind: Int, val days: List<Triple<String, Int, Pair<Int, Int>>>)
 
-/** WMO weather code -> (kanji, label). Kanji ornaments instead of emoji (docs/DESIGN.md §3). */
-private fun wmo(code: Int, day: Boolean): Pair<String, String> = when (code) {
-    0 -> (if (day) "晴" else "月") to "Céu limpo"
-    1, 2 -> "薄" to "Poucas nuvens"
-    3 -> "曇" to "Nublado"
-    45, 48 -> "霧" to "Neblina"
-    in 51..57 -> "霖" to "Garoa"
-    in 61..67, in 80..82 -> "雨" to "Chuva"
-    in 71..77, 85, 86 -> "雪" to "Neve"
-    in 95..99 -> "雷" to "Tempestade"
-    else -> "天" to "—"
+/** WMO weather code -> (icon, label). */
+private fun wmo(code: Int, day: Boolean): Pair<androidx.compose.ui.graphics.vector.ImageVector, String> = when (code) {
+    0 -> (if (day) Ico.Sun else Ico.Moon) to "Céu limpo"
+    1, 2 -> Ico.Clouds to "Poucas nuvens"
+    3 -> Ico.Clouds to "Nublado"
+    45, 48 -> Ico.Fog to "Neblina"
+    in 51..57 -> Ico.Rain to "Garoa"
+    in 61..67, in 80..82 -> Ico.Rain to "Chuva"
+    in 71..77, 85, 86 -> Ico.Snow to "Neve"
+    in 95..99 -> Ico.Storm to "Tempestade"
+    else -> Ico.Clouds to "—"
 }
 
 object WeatherStore {
@@ -249,41 +253,41 @@ fun WeatherCard() {
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) scope.launch { if (!WeatherStore.useLocation(ctx)) editing = true }
     }
-    val card = Modifier.fillMaxWidth().padding(top = 18.dp).clip(androidx.compose.ui.graphics.RectangleShape)
-        .screentone(alpha = 0.06f).background(Rize.Surface).border(1.dp, Rize.Border, androidx.compose.ui.graphics.RectangleShape)
+    val card = Modifier.fillMaxWidth().padding(top = 18.dp).clip(CornerLg)
+        .background(Rize.Surface).border(1.dp, Rize.Border, CornerLg)
         .clickable { editing = true }.padding(16.dp)
     if (needs && w == null) {
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("天", style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 30.sp, color = Rize.Text))
+                androidx.compose.material3.Icon(Ico.Sun, null, tint = Rize.Text, modifier = Modifier.size(28.dp))
                 Column {
-                    Text("CLIMA NA SUA RÁDIO", style = Type.tech.copy(color = Rize.Text))
+                    Text("Clima na sua rádio", style = Type.tech.copy(color = Rize.Text))
                     Text("Mostre a previsão do tempo aqui na home.", style = Type.sub)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccentButton("Localização", Modifier.weight(1f)) { locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                GhostButton("Localização", Modifier.weight(1f)) { locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
                 GhostButton("Cidade", Modifier.weight(1f)) { editing = true }
             }
         }
     } else w?.let { x ->
-        val (kanji, label) = wmo(x.code, x.isDay)
+        val (icon, label) = wmo(x.code, x.isDay)
         Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(kanji, style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 40.sp, color = Rize.Text))
+                androidx.compose.material3.Icon(icon, null, tint = Rize.Text, modifier = Modifier.size(38.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${x.temp}°", style = Type.display.copy(fontSize = 38.sp))
+                    Text("${x.temp}°", style = Type.display.copy(fontSize = Type.big(38)))
                     Text("$label • sensação ${x.feels}°", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(x.city.uppercase(), style = Type.tech.copy(color = Rize.Accent), maxLines = 1)
-                    Text("UMIDADE ${x.hum}% · VENTO ${x.wind} KM/H", style = Type.tech, maxLines = 1)
+                    Text(x.city, style = Type.tech.copy(color = Rize.Accent), maxLines = 1)
+                    Text("Umidade ${x.hum}% · vento ${x.wind} km/h", style = Type.tech, maxLines = 1)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 x.days.forEach { (d, code, mm) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(d.uppercase(), style = Type.tech); Text(wmo(code, true).first, style = androidx.compose.ui.text.TextStyle(fontFamily = Mincho, fontSize = 18.sp, color = Rize.TextSecondary)); Text("${mm.first}° / ${mm.second}°", style = Type.sub)
+                        Text(d, style = Type.tech); androidx.compose.material3.Icon(wmo(code, true).first, wmo(code, true).second, tint = Rize.TextSecondary, modifier = Modifier.padding(vertical = 3.dp).size(18.dp)); Text("${mm.first}° / ${mm.second}°", style = Type.sub)
                     }
                 }
             }

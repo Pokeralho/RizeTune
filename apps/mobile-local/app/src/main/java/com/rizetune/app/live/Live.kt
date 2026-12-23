@@ -156,7 +156,7 @@ class Live(private val api: Api, private val session: Session, private val hub: 
             "load" -> {
                 val ids = cmd.getJSONArray("trackIds")
                 val list = (0 until ids.length()).map { track(ids.getInt(it)) }
-                hub.loadExternal(list, cmd.optInt("index"), cmd.optLong("positionMs"), cmd.optBoolean("play", true), "CONNECT • $from".uppercase())
+                hub.loadExternal(list, cmd.optInt("index"), cmd.optLong("positionMs"), cmd.optBoolean("play", true), "Connect • $from")
                 toasts.tryEmit("Tocando aqui — transferido de $from")
             }
         }
