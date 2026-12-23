@@ -7,8 +7,8 @@ import { P, load } from './player.js';
 const T = window.__TAURI__;
 const DESKTOP = LOCAL && !!T?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
 const ASKED = 'rt_ytlogin_asked';
-let logged = null, closeModal = null, blockedSong = null;
-const status = async () => { try { logged = !!(await T.core.invoke('yt_login_status')).loggedIn; } catch { logged = null; } return logged; };
+let logged = null, ended = false, closeModal = null, blockedSong = null;
+const status = async () => { try { const s = await T.core.invoke('yt_login_status'); logged = !!s.loggedIn; ended = !!s.ended; } catch { logged = null; } return logged; };
 
 async function open() {
   try { await T.core.invoke('yt_login_open'); toast('Entre na janela do Google que abriu'); } catch (e) { toast(String(e?.message ?? e), 'error'); }
@@ -18,8 +18,8 @@ function ask(refused) {
   if (closeModal || document.querySelector('.modal-wrap')) return;
   localStorage.setItem(ASKED, '1');
   const close = modal(`<p class="modal-kicker rt-tech">${refused ? 'O YouTube recusou a música' : 'Antes de começar'}</p>
-    <h2>Entre com o Google</h2>
-    <p>Para tocar músicas da internet, o RizeTune precisa da sua conta do Google (YouTube). Sem ela, o YouTube costuma bloquear as músicas ou demorar para liberar.</p>
+    <h2>${ended ? 'Entre de novo com o Google' : 'Entre com o Google'}</h2>
+    <p>${ended ? 'O YouTube encerrou a sessão da sua conta neste app. Entre de novo para as músicas da internet voltarem a tocar.' : 'Para tocar músicas da internet, o RizeTune precisa da sua conta do Google (YouTube). Sem ela, o YouTube costuma bloquear as músicas ou demorar para liberar.'}</p>
     <p class="dim small">O login é na página do próprio Google, numa janela separada: o RizeTune não vê sua senha. Se preferir, use uma conta secundária, porque o YouTube pode pedir confirmações nela.</p>
     <p class="dim small">O que você ouve e curte no YouTube também serve para as sugestões do Início. Essa lista fica só neste PC, e dá para desligar em Ajustes.</p>
     <p class="dim small">Músicas em arquivos do seu PC tocam sem conta.</p>
@@ -36,17 +36,19 @@ export async function mountLoginNotice(root) {
   if (!DESKTOP || (logged ?? (await status())) !== false) return;
   const head = $('.chapter, .album-hero', root);
   if (!head || $('.ytlogin-notice', root)) return;
-  head.insertAdjacentHTML('afterend', `<section class="ytlogin-notice" role="note"><p><b>Entre com o Google para ouvir músicas da internet.</b> Sem a conta, o YouTube costuma bloquear.</p>
+  head.insertAdjacentHTML('afterend', `<section class="ytlogin-notice" role="note"><p>${ended ? '<b>O YouTube encerrou a sessão da sua conta.</b> Entre de novo para ouvir músicas da internet.' : '<b>Entre com o Google para ouvir músicas da internet.</b> Sem a conta, o YouTube costuma bloquear.'}</p>
     <button class="btn-primary" data-ytlogin-go>Entrar com o Google</button></section>`);
   $('.ytlogin-notice [data-ytlogin-go]', root).addEventListener('click', open);
 }
 
 if (DESKTOP) {
   status().then((ok) => { if (ok === false && !localStorage.getItem(ASKED)) setTimeout(() => { if (logged === false) ask(false); }, 1200); });
-  on('yt-blocked', () => { blockedSong = P.list[P.order[P.pos]] ?? null; if (logged === false) ask(true); });
+  on('yt-blocked', async () => { blockedSong = P.list[P.order[P.pos]] ?? null; if ((await status()) === false) ask(true); });
+  addEventListener('rm-yt-session', async () => { // YouTube refused the account while its history was being read
+    const v = $('#view .view-inner'); if ((await status()) === false && ended && v) mountLoginNotice(v); });
   T.event?.listen('yt-login', async (ev) => {
     const was = logged;
-    if (!(await status()) || was === true || !ev.payload?.ok) return;
+    if (!(await status()) || !ev.payload?.ok || (was === true && ev.payload.closed)) return; // closed = the window going away after a sign-in
     closeModal?.();
     document.querySelectorAll('.ytlogin-notice').forEach((n) => n.remove());
     (await import('/local/online.js').catch(() => null))?.unblock?.();

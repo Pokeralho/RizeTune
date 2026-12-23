@@ -52,13 +52,15 @@ export function artistsFrom(songs) {
   return [...m.values()].sort((a, b) => b.w - a.w);
 }
 
-/** App favourites (ordered names) + YouTube artists → one weighted seed list; an artist in both counts more. */
-export function seedArtists(appNames = [], yt = [], max = 24) {
+/** App favourites (ordered names) + YouTube artists + artists saved in playlists and likes → one weighted seed list; an
+ *  artist in more than one counts more. */
+export function seedArtists(appNames = [], yt = [], saved = [], max = 32) {
   const m = new Map();
   const add = (name, w) => { const k = plain(name); if (!k) return; const a = m.get(k); if (a) a.w += w; else m.set(k, { name, w }); };
   appNames.forEach((n, i) => add(n, 1 / (1 + i * 0.25)));
   const top = yt[0]?.w || 1;
   yt.slice(0, max).forEach((a) => add(a.name, a.w / top));
+  saved.slice(0, max).forEach((a) => add(a.name, a.w * 0.8));
   return [...m.values()].sort((a, b) => b.w - a.w).slice(0, max);
 }
 

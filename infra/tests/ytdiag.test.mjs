@@ -36,3 +36,12 @@ test('bloqueio reconhecido mesmo quando os outros modos falham com outro erro', 
   assert.equal(verdict({ ...mixed, loggedIn: true })[1], 'ok');
   assert.equal(verdict({ ...mixed, lastErrorAgo: 7200 })[1], 'ok');
 });
+
+test('a session YouTube ended asks for a new sign-in, not for another network', () => {
+  const d = { ytdlp: '2026.12.12', engine: 'node', loggedIn: false, ended: true, lastError: 'Sign in to confirm you’re not a bot', lastErrorAgo: 5,
+    tries: [{ n: 1, clients: 'sua conta do YouTube', ok: false, error: 'Sign in to confirm you’re not a bot', ms: 2000 }] };
+  assert.match(verdict(d)[0], /Entre de novo/);
+  assert.match(verdict({ ...d, tries: [] })[0], /Entre de novo/);
+  assert.match(diagText(d), /sessão encerrada pelo YouTube/);
+  assert.match(verdict({ ...d, ended: false, loggedIn: true })[0], /mesmo com sua conta/);
+});

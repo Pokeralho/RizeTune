@@ -63,11 +63,13 @@ export function rank(want, list) {
 }
 
 /** yt-dlp / network errors → one short Portuguese sentence. `retry` = worth trying another upload of the same song. */
-export function friendly(err) {
+export function friendly(err, account = '') { // account: 'ok' = signed in, 'ended' = YouTube closed the session
   const m = String(err?.message ?? err ?? '');
   const say = (text, retry = false) => ({ text, retry });
   if (/confirm your age|age.?restricted|inappropriate for some users/i.test(m)) return say('vídeo com restrição de idade', true);
   // the app already retried with other YouTube clients; one more upload is worth a try, then it's the network
+  if (/not a bot|sign in to confirm/i.test(m) && account === 'ended') return say('o YouTube está bloqueando esta rede e encerrou a sessão da sua conta. Entre de novo com o Google', true);
+  if (/not a bot|sign in to confirm/i.test(m) && account === 'ok') return say('o YouTube está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet', true);
   if (/not a bot|sign in to confirm/i.test(m)) return say('o YouTube está bloqueando esta rede. Entre com sua conta do Google em Ajustes → Diagnóstico do YouTube, ou desligue a VPN', true);
   if (/private video|vídeo privado/i.test(m)) return say('vídeo privado', true);
   if (/not available in your country|blocked it in your country|geo.?restrict/i.test(m)) return say('vídeo bloqueado no Brasil', true);

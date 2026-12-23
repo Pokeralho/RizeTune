@@ -65,6 +65,10 @@ test('yt-dlp errors become Portuguese', () => {
   assert.equal(friendly('[youtube] abc: Sign in to confirm you’re not a bot').retry, true); // one more upload, then the network message
   assert.match(friendly('Sign in to confirm you’re not a bot').text, /VPN/);
   assert.match(friendly('Sign in to confirm you’re not a bot').text, /Entre com sua conta/);
+  for (const [acc, re] of [['ok', /mesmo com sua conta/], ['ended', /Entre de novo/]]) {
+    const t = friendly('Sign in to confirm you’re not a bot', acc).text;
+    assert.match(t, re); assert.match(t, /bloqueando esta rede/); // the player looks for these words
+  }
   assert.equal(friendly('ERROR: [youtube] x: Video unavailable').text, 'vídeo indisponível');
   assert.equal(friendly('getaddrinfo failed').text, 'sem internet');
   assert.equal(friendly('weird english error').text, 'não consegui tocar esta música');

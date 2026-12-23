@@ -256,8 +256,11 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] .dock .ctl.play { width: 64px; height: 64px; }
   [data-skin="capa"] .dock-right { justify-content: space-between; gap: 2px; }
   [data-skin="capa"] .dock-right .tech-badge, [data-skin="capa"] .dock-badge { display: none !important; }
-  [data-skin="capa"] .view-inner { max-width: 1200px; }
+  [data-skin="capa"] .view-inner { max-width: 1840px; }
 }
+/* nine songs, the first one worth four: 3 x 4, 4 x 3 or 6 x 2 places, always a full rectangle */
+@container view (min-width: 1040px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container view (min-width: 1360px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @media (max-width: 860px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-skin="capa"] .dock .mini-progress { height: 4px; top: 0; } [data-skin="capa"] .dock .mini-progress::before, [data-skin="capa"] .dock .mini-progress .seek-fill { background: currentColor; }
   [data-skin="sintonia"] .dsc-by { padding: 18px 18px 10px; } }
 [data-motion="reduce"] :is(.eye-b i, .dial-needle, .ink-scope) { transition: none; }

@@ -198,6 +198,18 @@ fn yt_args(app: &AppHandle, base: &[&str], t: Try, sess: Option<&crate::ytlogin:
     a
 }
 
+/// One run of a try. A signed-in one keeps yt-dlp's warnings, because that is where it says that YouTube ended the session;
+/// it saves the refreshed cookies when the run worked and the session is still good.
+fn run_try(bin: &Path, args: &[String], sess: Option<&crate::ytlogin::Session>, secs: u64) -> Result<std::process::Output, String> {
+    let out = run(bin, &for_try(args, sess.is_some()), secs)?;
+    if let Some(s) = sess { note_session(s, &out.stderr, out.status.success()); }
+    Ok(out)
+}
+fn for_try(args: &[String], login: bool) -> Vec<&str> { args.iter().map(String::as_str).filter(|a| !login || *a != "--no-warnings").collect() }
+fn note_session(s: &crate::ytlogin::Session, stderr: &[u8], ok: bool) {
+    if crate::ytlogin::session_ended(stderr) { s.ended() } else if ok { s.save() }
+}
+
 /// Run yt-dlp and collect its output, killing it after `secs` (a hung extraction must not leave ▶ spinning forever).
 fn run(bin: &Path, args: &[&str], secs: u64) -> Result<std::process::Output, String> {
     let mut child = cmd(bin).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
@@ -352,9 +364,8 @@ fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
         let sess = session_for(app, t);
         let mut all = yt_args(app, &["--ignore-config", "--socket-timeout", "10"], t, sess.as_ref());
         all.extend(args.iter().map(|x| x.to_string()));
-        let all: Vec<&str> = all.iter().map(String::as_str).collect();
-        let err = match run(&bin, &all, 45) {
-            Ok(out) if out.status.success() => { if let Some(s) = &sess { s.save(); } return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
+        let err = match run_try(&bin, &all, sess.as_ref(), 45) {
+            Ok(out) if out.status.success() => { return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
             Ok(out) => last_error(&out.stderr, "falhou"),
             Err(e) => e,
         };
@@ -480,10 +491,8 @@ pub async fn yt_taste(app: AppHandle) -> Result<Value, String> {
             let s = session_for(&app, t).ok_or("entre com sua conta do Google primeiro")?;
             let mut a = yt_args(&app, &["--ignore-config", "--socket-timeout", "10"], t, Some(&s));
             a.extend(["--flat-playlist", "-J", "--no-warnings", "--playlist-end", "200", "--", url].map(String::from));
-            let a: Vec<&str> = a.iter().map(String::as_str).collect();
-            let out = run(&bin, &a, 60)?;
-            if !out.status.success() { return Err(last_error(&out.stderr, "falhou")); }
-            s.save();
+            let out = run_try(&bin, &a, Some(&s), 60)?;
+            if !out.status.success() || crate::ytlogin::session_ended(&out.stderr) { return Err(last_error(&out.stderr, "o YouTube encerrou a sessão")); }
             let j: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
             Ok(j["entries"].as_array().map(|l| l.iter().filter(|e| e["id"].as_str().is_some_and(|i| i.len() == 11) && e["title"].is_string()).map(item).collect()).unwrap_or(json!([])))
         };
@@ -550,11 +559,10 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                     let sess = session_for(&app, t);
                     let mut args = stream_args(yt_args(&app, &BASE, t, sess.as_ref()));
                     args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(url)s", "--", &url].iter().map(|x| x.to_string()));
-                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                    let err = match run(&bin, &args, 30) {
+                    let err = match run_try(&bin, &args, sess.as_ref(), 30) {
                         Ok(out) => {
                             let text = String::from_utf8_lossy(&out.stdout).into_owned();
-                            if let Some(l) = text.lines().find(|l| l.contains("http")) { if let Some(s) = &sess { s.save(); } found = Some(l.to_string()); break; }
+                            if let Some(l) = text.lines().find(|l| l.contains("http")) { found = Some(l.to_string()); break; }
                             last_error(&out.stderr, "sem áudio disponível")
                         }
                         Err(e) => e,
@@ -610,8 +618,9 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         loop {
         let t = order.next().unwrap_or(Try { clients: None, login: false });
         let sess = session_for(&app, t);
+        let base_args = yt_args(&app, &BASE, t, sess.as_ref());
         let mut child = cmd(&bin)
-            .args(yt_args(&app, &BASE, t, sess.as_ref()))
+            .args(for_try(&base_args, t.login))
             // the same best audio as streaming: Opus ~130-160 kb/s (itag 251) on Windows, AAC 128 kb/s (140) elsewhere
             .args(["-f", STREAM_FMT, "--encoding", "utf-8", "--newline", "--no-mtime", "--retries", "3", "--fragment-retries", "3",
                    "--progress", "--progress-template", "download:P %(progress._percent_str)s", "--print", "after_move:filepath",
@@ -643,6 +652,7 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let ok = !timed_out && child.get().wait().map(|s| s.success()).unwrap_or(false);
         // after a timeout the reader is left behind: a grandchild (the JS engine) may still hold the pipe open
         let err = if timed_out { String::new() } else { String::from_utf8_lossy(&errs.join().unwrap_or_default()).into_owned() };
+        if let Some(s) = &sess { note_session(s, err.as_bytes(), ok); }
         if !save { prune_cache(&dir); }
         if !ok { // never leave half a song behind
             if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -656,7 +666,7 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         // the printed path is the reliable answer; if it got mangled on the way, the file is still <base>.<ext>
         let path = path.filter(|p| Path::new(p).exists()).or_else(|| ok.then(|| finished(&dir, &base)).flatten().map(|p| p.to_string_lossy().into_owned()));
         match path {
-            Some(p) if ok => { if let Some(s) = &sess { s.save(); } return Ok(p) }
+            Some(p) if ok => return Ok(p),
             _ if fails.add(t, msg) && order.len() > 0 => { ensure_qjs(&app); continue; } // YouTube challenged this network: other clients
             _ => return Err(fails.error()),
         }
@@ -913,13 +923,11 @@ pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String
                 let sess = session_for(&app, t);
                 let mut args = yt_args(&app, &BASE, t, sess.as_ref());
                 args.extend(["-f", STREAM_FMT, "--print", "%(ext)s", "--", DIAG_VIDEO].iter().map(|x| x.to_string()));
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                let (ok, error) = match run(&bin, &args, 30) {
+                let (ok, error) = match run_try(&bin, &args, sess.as_ref(), 30) {
                     Ok(out) if out.status.success() && !out.stdout.is_empty() => (true, String::new()),
                     Ok(out) => (false, last_error(&out.stderr, "falhou")),
                     Err(e) => (false, e),
                 };
-                if ok { if let Some(s) = &sess { s.save(); } }
                 let label = if t.login { "sua conta do YouTube" } else { t.clients.map(|c| c.trim_start_matches("youtube:player_client=")).unwrap_or("padrão") };
                 results.push(json!({ "n": i + 1, "clients": label, "login": t.login,
                                    "ok": ok, "error": error, "ms": started.elapsed().as_millis() as u64 }));
@@ -931,7 +939,7 @@ pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String
             "ytdlp": installed.then(|| std::fs::read_to_string(dir.join("ytdlp.version")).unwrap_or_default().trim().to_string()),
             "engine": engine, "deno": deno, "node": node, "quickjs": qjs,
             "lastError": last.as_ref().map(|l| l.1.clone()), "lastErrorAgo": last.map(|l| now().saturating_sub(l.0)),
-            "tries": results, "loggedIn": crate::ytlogin::cookie_file(&app).is_some(),
+            "tries": results, "loggedIn": crate::ytlogin::cookie_file(&app).is_some(), "ended": crate::ytlogin::ended(&app),
         }))
     }).await.map_err(|e| e.to_string())?
 }
@@ -945,6 +953,12 @@ mod bot_tests {
         assert!(bot_blocked("Sign in to confirm you're not a bot"));
         assert!(!bot_blocked("Video unavailable. This video is private"));
         assert!(!bot_blocked("Requested format is not available"));
+    }
+    #[test]
+    fn signed_in_runs_keep_the_warnings() {
+        let a: Vec<String> = ["--ignore-config", "--no-warnings", "-J"].map(String::from).to_vec();
+        assert_eq!(for_try(&a, true), ["--ignore-config", "-J"]);
+        assert_eq!(for_try(&a, false).len(), 3);
     }
     #[test]
     fn a_block_is_not_hidden_by_the_next_client() {

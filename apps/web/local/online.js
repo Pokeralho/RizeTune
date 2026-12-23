@@ -123,7 +123,8 @@ export function prefetch(w, fresh = false) {
         if (!friendly(e).retry || w.key.startsWith('yt:')) break;
       }
     }
-    throw new Error(friendly(last).text);
+    const acc = BOT.test(String(last?.message ?? last)) ? await inv('yt_login_status').catch(() => null) : null;
+    throw new Error(friendly(last, acc?.ended ? 'ended' : acc?.loggedIn ? 'ok' : '').text);
   })();
   st.s = { p, at: Date.now() };
   p.catch(() => { if (st.s?.p === p) st.s = null; failed.set(w.key, Date.now()); });
@@ -313,7 +314,7 @@ export async function ytTaste() {
       if (!useYtTaste()) return null; // switched off meanwhile
       await kv.set('ytTaste', t);
       return t;
-    } catch (e) { tasteFail = Date.now(); console.warn('gosto do YouTube', e); return kept; }
+    } catch (e) { tasteFail = Date.now(); console.warn('gosto do YouTube', e); dispatchEvent(new Event('rm-yt-session')); return kept; }
     finally { tasteRun = null; }
   })();
   return tasteRun;

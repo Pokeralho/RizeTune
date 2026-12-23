@@ -31,12 +31,13 @@ export function diagText(d) {
     `Motor JavaScript em uso: ${ENGINE[d.engine] || d.engine}`,
     `Deno: ${d.deno || 'não'} · Node: ${d.node || 'não'} · QuickJS: ${d.quickjs ? 'sim' : 'não'}`,
     `Último erro: ${d.lastError ? `${d.lastError} (${ago(d.lastErrorAgo)})` : 'nenhum'}`,
-    `Conta do YouTube: ${d.loggedIn ? 'conectada' : 'não conectada'}`,
+    `Conta do YouTube: ${d.ended ? 'sessão encerrada pelo YouTube' : d.loggedIn ? 'conectada' : 'não conectada'}`,
   ];
   for (const t of d.tries || []) lines.push(`Teste ${t.n} (${t.clients}): ${t.ok ? 'funcionou' : `falhou — ${t.error}`} [${(t.ms / 1000).toFixed(1)} s]`);
   return lines.join('\n');
 }
 
+const ENDED = 'O YouTube encerrou a sessão da sua conta. Entre de novo com o Google (botão abaixo).';
 /** One sentence a lay user can act on. */
 export function verdict(d) {
   if (!d.ytdlp) return ['O motor do YouTube ainda não foi baixado. Confira a internet e abra o app de novo.', 'bad'];
@@ -47,6 +48,7 @@ export function verdict(d) {
     if (ok?.n === 1 && !d.loggedIn && blocked(d.lastError) && d.lastErrorAgo < 3600) return ['O teste passou, mas o YouTube bloqueou músicas nesta rede há pouco. Entre com sua conta do YouTube (botão abaixo) ou tente outra internet.', 'warn'];
     if (ok) return [ok.n === 1 ? 'O YouTube está funcionando neste PC.' : `O YouTube funcionou na forma de acesso ${ok.n}. O app já usa essa forma sozinho quando a primeira falha.`, 'ok'];
     if (t.some((x) => blocked(x.error))) { // the other forms of access often fail with something else ("format not available")
+      if (d.ended) return [ENDED, 'bad'];
       return d.loggedIn
         ? ['O YouTube está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet (outro Wi-Fi, cabo, dados do celular).', 'bad']
         : ['O YouTube está bloqueando esta rede. Entre com sua conta do YouTube (botão abaixo); se não resolver, desligue a VPN ou tente outra internet.', 'bad'];
@@ -54,6 +56,7 @@ export function verdict(d) {
     return ['O YouTube não respondeu. Veja o erro abaixo e copie o diagnóstico para pedir ajuda.', 'bad'];
   }
   if (d.engine === 'none') return ['Falta o motor JavaScript. Toque em “Testar o YouTube agora” para o app instalá-lo.', 'warn'];
+  if (d.ended) return [ENDED, 'bad'];
   if (blocked(d.lastError)) return [d.loggedIn ? 'O YouTube bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.' : 'O YouTube bloqueou esta rede há pouco. Entrar com sua conta do YouTube costuma resolver (botão abaixo).', 'warn'];
   return ['Tudo pronto. Use o teste se alguma música não tocar.', 'ok'];
 }
@@ -65,7 +68,7 @@ function paint(card, d) {
     ['Motor do YouTube', esc(d.ytdlp ? `yt-dlp ${d.ytdlp}` : 'não instalado')],
     ['Motor JavaScript', esc(ENGINE[d.engine] || d.engine)],
     ['Último erro', d.lastError ? `${esc(d.lastError)} <span class="dim">(${ago(d.lastErrorAgo)})</span>` : 'nenhum'],
-    ['Conta do YouTube', d.loggedIn ? '<b class="ytdiag-ok">Conectada</b>' : 'Não conectada'],
+    ['Conta do YouTube', d.ended ? '<b class="ytdiag-bad">Sessão encerrada pelo YouTube</b>' : d.loggedIn ? '<b class="ytdiag-ok">Conectada</b>' : 'Não conectada'],
   ];
   $('[data-ytdiag-rows]', card).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   const box = $('[data-ytdiag-test]', card);

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mulberry32, smartOrder, arrange, withSuggestions } from '../../apps/web/js/smartshuffle.js';
-import { DAY, buildHome, buildTaste, shuffleWeight, affinity, trackStats, suggestionsFor, daypartOf } from '../../apps/web/js/recs.js';
+import { DAY, buildHome, buildTaste, shuffleWeight, affinity, trackStats, suggestionsFor, daypartOf, savedArtists } from '../../apps/web/js/recs.js';
 
 const NOW = Date.UTC(2026, 11, 12, 21, 0, 0);
 let nextId = 1;
@@ -162,4 +162,25 @@ test('suggestions for a context stay outside it and near its artists', () => {
   const s = suggestionsFor(T, ctx, mulberry32(1));
   assert.ok(s.length > 0);
   assert.ok(s.every((t) => !ctx.includes(t) && t.genre === 'post-rock'));
+});
+
+test('a big playlist and no plays: Início starts from what was saved', () => {
+  const saved = [];
+  for (let i = 0; i < 40; i++) saved.push(tr(i % 4 === 3 ? 'Mono, Lena' : i % 2 ? 'Toe' : 'Mono', `s${i}`));
+  saved.push(tr('Lana', 'one'));
+  const l = savedArtists(saved);
+  assert.deepEqual(l.map((a) => [a.name, a.tracks.length]), [['Mono', 30], ['Toe', 10], ['Lana', 1]]);
+  assert.ok(l[0].w === 1 && l[1].w > 0.5 && l[1].w < 0.6);
+  const day = { hour: 21, day: '2026-12-12' };
+  const h = buildHome({ tracks: [], events: [], now: NOW, saved }, day);
+  assert.equal(h.firstRun, false);
+  const mixes = h.shelves.find((s) => s.key === 'saved').items;
+  assert.deepEqual(mixes.map((m) => m.title), ['Mono', 'Toe']);
+  for (const m of mixes) {
+    assert.ok(m.tracks.length > 3 && m.tracks.length <= 30);
+    assert.equal(new Set(m.tracks.map((t) => t.id)).size, m.tracks.length, 'no song twice');
+    assert.ok(m.tracks.every((t) => t?.id));
+  }
+  assert.deepEqual(buildHome({ tracks: [], events: [], now: NOW, saved }, day).shelves[0].items[0].tracks.map((t) => t.id), mixes[0].tracks.map((t) => t.id));
+  assert.deepEqual(buildHome({ tracks: [], events: [], now: NOW }, day).shelves, []);
 });

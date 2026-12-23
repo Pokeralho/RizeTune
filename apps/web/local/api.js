@@ -224,6 +224,13 @@ export async function handle(method, url, body) {
     const [ps, songs] = await Promise.all([kv.get('netPlays', []), kv.get('netSongs', {})]);
     return { events: ps.map((x) => [x.t, x.at, x.ms, x.done ? 1 : 0, x.skip ? 1 : 0]), tracks: Object.values(songs).map(on.dto) };
   }
+  // PC app: the songs of the playlists and the likes, each once, most recently added first (Início starts from them)
+  if (p === '/api/local/saved') {
+    const all = [...(await playlists()).flatMap((pl) => pl.entries), ...(await likes()).map((l) => ({ t: l.id, at: l.at, o: l.o }))].sort((a, b) => b.at - a.at);
+    const out = new Map();
+    for (const e of all) if (!out.has(e.t)) { const t = lib.byId.has(e.t) ? dto(lib.byId.get(e.t)) : e.o ? on.dto(e.o) : null; if (t) out.set(e.t, t); }
+    return [...out.values()];
+  }
   // every song the user already has, saved or heard here: discovery leaves them out
   if (p === '/api/local/known') {
     const out = new Set([...lib.byId.values()].map((t) => on.songKey(t.artistName, t.title)));

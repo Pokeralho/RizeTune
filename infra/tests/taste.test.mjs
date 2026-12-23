@@ -29,6 +29,9 @@ test('app and YouTube tastes merge: an artist in both comes first', () => {
   assert.equal(s[0].name, 'Muse');
   assert.equal(s.length, 3);
   assert.deepEqual(seedArtists(), []);
+  // nothing played yet: the artists saved in playlists are enough to start from
+  assert.deepEqual(seedArtists([], [], [{ name: 'Mono', w: 1 }, { name: 'Toe', w: 0.5 }]).map((a) => a.name), ['Mono', 'Toe']);
+  assert.equal(seedArtists(['Queen', 'Muse'], [], [{ name: 'muse', w: 1 }])[0].name, 'Muse');
 });
 
 test('the same song from two catalogs has one key', () => {

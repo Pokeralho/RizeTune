@@ -2,7 +2,7 @@
 // (pure, tested); this file fetches the signals, renders the shelves and wires clicks, keys and the online extras.
 import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, emit, esc, menu, on, toast } from './core.js';
 import { P, addToQueue, current, playContext, playEndless, setOrderStrategy, setShuffle } from './player.js';
-import { buildHome, buildTaste, shuffleWeight, suggestionsFor, topArtists } from './recs.js';
+import { buildHome, buildTaste, shuffleWeight, savedArtists, suggestionsFor, topArtists } from './recs.js';
 import { smartOrder, withSuggestions } from './smartshuffle.js';
 import { gradeBadge, gradeInfo, gradeOf } from './grades.js';
 import { createPlaylistModal, trackMenu } from './views.js';
@@ -88,14 +88,15 @@ const NET = LOCAL && !!window.__TAURI__?.core?.invoke && (location.hostname === 
 export async function homeData() {
   const s = await signals(true);
   const net = NET ? await api('/api/local/net-history').catch(() => null) : null;
+  const saved = NET ? await api('/api/local/saved').catch(() => []) : [];
   const [albums, recent] = await Promise.all([
     api('/api/albums?limit=18').catch(() => []),
     s.hasHistory ? [] : api('/api/me/recent?limit=12').catch(() => []),
   ]);
   // songs played from the internet count as listening too (they only join the taste, not the library)
-  const home = buildHome({ tracks: net ? [...s.tracks, ...net.tracks] : s.tracks, events: net ? [...s.events, ...net.events] : s.events, likes: S.likes, grades: S.grades });
+  const home = buildHome({ tracks: net ? [...s.tracks, ...net.tracks] : s.tracks, events: net ? [...s.events, ...net.events] : s.events, likes: S.likes, grades: S.grades, saved });
   if (!s.hasHistory && recent.length) home.shelves.unshift({ key: 'continue', title: 'Continue de onde parou', kind: 'tracks', items: recent });
-  return (lastHome = { tracks: s.tracks, albums, home });
+  return (lastHome = { tracks: s.tracks, albums, home: { ...home, saved } });
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -214,7 +215,7 @@ async function discoverContext(home, net) {
   const T = home.taste;
   const { seedArtists } = await import('/local/taste.js');
   return {
-    yt, known: new Set(known.keys), seeds: seedArtists(topArtists(T, 12).map((a) => a.name), yt?.artists ?? []),
+    yt, known: new Set(known.keys), seeds: seedArtists(topArtists(T, 12).map((a) => a.name), yt?.artists ?? [], savedArtists(home.saved ?? [])),
     avoid: new Set([...T.artists.values()].filter((a) => a.plays >= 2 && a.skips / a.plays > 0.6).map((a) => net.artistKey(a.name))), // skipped every time: not again
   };
 }

@@ -234,19 +234,50 @@ export function unheard(T, rng, n = 16) {
   return capPerArtist(list, 2).slice(0, n);
 }
 
+// ------------------------------------------------------------------------------------------------ what the user saved
+const mainName = (s) => String(s ?? '').split(/\s*,\s*|\s+(?:feat\.?|ft\.?)\s+/i)[0].trim();
+/** Artists of the saved songs (playlists, likes), most saved first: [{ name, w: 0..1, tracks }]. */
+export function savedArtists(saved) {
+  const m = new Map();
+  for (const t of saved) {
+    const name = mainName(t.artist?.name), k = name.toLowerCase();
+    if (!k || k === '—') continue;
+    (m.get(k) ?? m.set(k, { name, tracks: [] }).get(k)).tracks.push(t);
+  }
+  const l = [...m.values()].sort((a, b) => b.tracks.length - a.tracks.length), top = l[0]?.tracks.length || 1;
+  return l.map((a) => ({ ...a, w: Math.sqrt(a.tracks.length / top) })); // softened: one artist with a hundred songs isn't the only one
+}
+/** Mixes out of a big playlist, before there are enough plays for the real ones: each starts from one artist and goes on
+ *  with the ones saved around it (people save by mood, so neighbours in a playlist belong together). */
+export function savedMixes(saved, rng, n = 6, size = 30) {
+  const at = new Map(saved.map((t, i) => [t.id, i]));
+  return savedArtists(saved).filter((a) => a.tracks.length >= 3).slice(0, n).map((a) => {
+    const own = new Set(a.tracks.map((t) => t.id)), near = new Map();
+    for (const t of a.tracks) for (let d = -4; d <= 4; d++) { const x = saved[at.get(t.id) + d]; if (x && !own.has(x.id)) near.set(x.id, x); }
+    const pick = (l, k) => l.map((t) => [rng(), t]).sort((x, y) => x[0] - y[0]).slice(0, k).map((x) => x[1]);
+    const mine = pick(a.tracks, Math.ceil(size / 2)), others = pick(capPerArtist([...near.values()], 3), size - mine.length);
+    const tracks = [];
+    while (mine.length || others.length) { if (mine.length) tracks.push(mine.shift()); if (others.length) tracks.push(others.shift()); }
+    const with_ = [...new Set(tracks.map((t) => mainName(t.artist.name)))].filter((x) => x.toLowerCase() !== a.name.toLowerCase()).slice(0, 2);
+    return { title: a.name, sub: with_.length ? `Com ${names(with_)}` : 'Do que você salvou', tracks };
+  });
+}
+
 /**
  * The whole home page: an ordered list of shelves (only the ones with enough real data).
  * @returns {{ firstRun: boolean, taste, shelves: { key, title, sub?, kind: 'tracks'|'mixes', items }[], similarSeed?, favourites }}
  */
-export function buildHome(input, { hour = new Date().getHours(), day = new Date().toISOString().slice(0, 10) } = {}) {
+export function buildHome({ saved = [], ...input }, { hour = new Date().getHours(), day = new Date().toISOString().slice(0, 10) } = {}) {
   const T = buildTaste(input);
   const rng = mulberry32(seedOf(`${day}|${T.tracks.length}`)); // stable for the day, new mixes tomorrow
   const shelves = [];
-  const firstRun = T.events.length < 3 && !T.likes.size && !T.grades.size;
+  const firstRun = T.events.length < 3 && !T.likes.size && !T.grades.size && saved.length < 10;
   const cont = continueListening(T);
   if (cont.length) shelves.push({ key: 'continue', title: 'Continue de onde parou', kind: 'tracks', items: cont });
   const mixes = [daypartMix(T, hour, rng), ...dailyMixes(T, rng)].filter(Boolean);
   if (mixes.length) shelves.push({ key: 'mixes', title: 'Feito para você', sub: 'Mixes do seu gosto, renovados todo dia', kind: 'mixes', items: mixes });
+  const fromSaved = mixes.length < 3 ? savedMixes(saved, rng) : [];
+  if (fromSaved.length) shelves.push({ key: 'saved', title: 'Das suas playlists', sub: 'Mixes dos artistas que você mais salvou', kind: 'mixes', items: fromSaved });
   const top = mostPlayed(T);
   if (top.length >= 3) shelves.push({ key: 'top', title: 'Suas mais tocadas', sub: 'Últimos 90 dias', kind: 'tracks', items: top });
   const sim = similarTo(T, rng);
