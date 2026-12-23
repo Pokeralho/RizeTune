@@ -12,9 +12,22 @@ class YouTubePagesTest {
 
     @Test fun theSessionNeedsTheAccountCookies() {
         assertFalse(signedIn(null))
-        assertFalse(signedIn("VISITOR_INFO1_LIVE=a; SAPISID=b"))
-        assertTrue(signedIn("VISITOR_INFO1_LIVE=a; LOGIN_INFO=x=y; SAPISID=b"))
-        assertTrue(signedIn("LOGIN_INFO=x; __Secure-3PAPISID=b"))
+        assertFalse(signedIn("VISITOR_INFO1_LIVE=a; LOGIN_INFO=x"))
+        assertTrue(signedIn("VISITOR_INFO1_LIVE=a; SAPISID=b"))
+        assertFalse(sessionComplete("VISITOR_INFO1_LIVE=a; SAPISID=b"))
+        assertTrue(sessionComplete("LOGIN_INFO=x=y; __Secure-3PAPISID=b"))
+        assertEquals("G1 Y0", sessionCode("SAPISID=secret"))
+    }
+
+    @Test fun theLoginWindowNeverWaitsForever() {
+        val google = "SAPISID=b"; val full = "SAPISID=b; LOGIN_INFO=x"
+        assertEquals(LoginStep.WAIT, loginStep(full, null, false))                  // still on Google's page
+        assertEquals(LoginStep.READ, loginStep(full, 0, false))
+        assertEquals(LoginStep.WAIT, loginStep(google, 1_000, false))
+        assertEquals(LoginStep.SIGN_IN_AGAIN, loginStep(google, 3_000, false))      // Google's half only: go through /signin
+        assertEquals(LoginStep.READ, loginStep(google, 3_000, true))                // still half: let the account page decide
+        assertEquals(LoginStep.WAIT, loginStep(null, 4_000, false))
+        assertEquals(LoginStep.NO_ACCOUNT, loginStep(null, 6_000, false))
     }
 
     @Test fun pageDataIsFoundInTheHtml() {

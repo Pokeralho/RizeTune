@@ -9,10 +9,24 @@ import kotlin.math.pow
  * telling the songs in a history from everything else. Plain JVM unit tests cover it.
  */
 
-/** The names a signed-in YouTube cookie header must carry: without both, YouTube answers as if nobody were there. */
-fun signedIn(cookies: String?): Boolean {
-    val names = cookies.orEmpty().split(';').map { it.substringBefore('=').trim() }.toSet()
-    return "LOGIN_INFO" in names && ("SAPISID" in names || "__Secure-3PAPISID" in names)
+private fun cookieNames(cookies: String?) = cookies.orEmpty().split(';').map { it.substringBefore('=').trim() }.toSet()
+/** Is there a Google account in YouTube's cookies? */
+fun signedIn(cookies: String?) = cookieNames(cookies).any { it == "SAPISID" || it == "__Secure-3PAPISID" || it == "__Secure-1PAPISID" }
+/** YouTube's own half of the session, which it only gives at /signin. Without it, YouTube may answer as if nobody were there. */
+fun sessionComplete(cookies: String?) = signedIn(cookies) && "LOGIN_INFO" in cookieNames(cookies)
+/** What we have of the session, for an error message: names only, never values. */
+fun sessionCode(cookies: String?) = "G${if (signedIn(cookies)) 1 else 0} Y${if ("LOGIN_INFO" in cookieNames(cookies)) 1 else 0}"
+
+/** What the login window does next. */
+enum class LoginStep { WAIT, SIGN_IN_AGAIN, READ, NO_ACCOUNT }
+/** [onYouTube]: ms since the window reached YouTube (null: still at Google). [again]: YouTube's /signin was already repeated. */
+fun loginStep(cookies: String?, onYouTube: Long?, again: Boolean): LoginStep = when {
+    onYouTube == null -> LoginStep.WAIT
+    sessionComplete(cookies) -> LoginStep.READ
+    onYouTube < 3_000 -> LoginStep.WAIT
+    signedIn(cookies) -> if (again) LoginStep.READ else LoginStep.SIGN_IN_AGAIN
+    onYouTube < 6_000 -> LoginStep.WAIT
+    else -> LoginStep.NO_ACCOUNT
 }
 
 /** The page data YouTube writes into its HTML ("var ytInitialData = {…};"), or null. */

@@ -45,12 +45,11 @@ class YouTubeAccount(ctx: Context, http: OkHttpClient) {
 
     private fun set(s: State) { prefs.edit().putString("state", when (s) { State.IN -> "in"; State.ENDED -> "ended"; State.OUT -> null }).apply(); state.value = s }
 
-    /** Called when the login page reached YouTube: true once the account is really there. */
-    fun captured(): Boolean {
-        if (!signedIn(CookieManager.getInstance().getCookie(SITE))) return false
+    fun cookies(): String? = CookieManager.getInstance().getCookie(SITE)
+    /** The login window has the account: from here on its pages can be read. */
+    fun captured() {
         CookieManager.getInstance().flush()
         failedAt = 0; failed.value = false; set(State.IN)
-        return true
     }
     fun signOut() {
         set(State.OUT); home.value = null; cache.delete()

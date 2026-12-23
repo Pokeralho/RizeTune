@@ -3,6 +3,7 @@ package com.rizetune.app.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -21,9 +22,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.rizetune.app.App
+import com.rizetune.app.data.LoginStep
 import com.rizetune.app.data.YouTubeAccount
+import com.rizetune.app.data.loginStep
+import com.rizetune.app.data.sessionCode
+import com.rizetune.app.data.signedIn
 import com.rizetune.app.tr
 import com.rizetune.app.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Opens Google's login page over the app (from Início or Ajustes). */
@@ -34,8 +40,8 @@ private val GOOGLE = Regex("""(^|\.)(google\.[a-z.]{2,6}|youtube\.com|gstatic\.c
 fun loginPageOk(scheme: String?, host: String?) = scheme == "https" && host != null && GOOGLE.containsMatchIn(host)
 
 /**
- * Google's own login page. The app has no access to what is typed: it only looks at the address, and when the page
- * reaches YouTube it checks that the account is there and closes. See [YouTubeAccount] for what is kept.
+ * Google's own login page. The app has no access to what is typed: it only looks at the address and at YouTube's cookies,
+ * and once the account is there it reads it and closes. See [YouTubeAccount] for what is kept.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -44,14 +50,36 @@ fun YtLoginHost() {
     val app = App.instance
     var host by remember { mutableStateOf("accounts.google.com") }
     var busy by remember { mutableStateOf(true) }
+    var finishing by remember { mutableStateOf(false) }   // the account is in; reading it
+    var attempt by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
     fun close() { YtLoginState.open = false }
-    fun done() {
-        if (!YtLoginState.open || !app.api.youtube.captured()) return
-        close()
-        app.store.toast.tryEmit(tr("Conta do Google conectada", "Google account connected"))
-        app.scope.launch { app.api.refreshYouTube(force = true) }
+    // The cookies say when the login ended, not the page: which page YouTube shows last, and when, changes too much.
+    LaunchedEffect(attempt) {
+        val yt = app.api.youtube
+        var since = 0L; var again = false
+        while (true) {
+            delay(400)
+            val at = Uri.parse(web?.url ?: continue)
+            if (at.host != "www.youtube.com" && at.host != "m.youtube.com") { since = 0; finishing = false; continue }   // Google may still ask something
+            val now = SystemClock.elapsedRealtime()
+            if (since == 0L) since = now
+            finishing = signedIn(yt.cookies())
+            when (loginStep(yt.cookies(), now - since, again)) {
+                LoginStep.WAIT -> {}
+                LoginStep.SIGN_IN_AGAIN -> { again = true; since = 0; web?.loadUrl(start()) }
+                LoginStep.NO_ACCOUNT -> { problem = tr("O YouTube abriu sem a sua conta. Tente de novo.", "YouTube opened without your account. Try again.") + " (${sessionCode(yt.cookies())})"; break }
+                LoginStep.READ -> {
+                    val code = sessionCode(yt.cookies())
+                    yt.captured()
+                    app.api.refreshYouTube(force = true)
+                    if (yt.state.value == YouTubeAccount.State.IN) { close(); app.store.toast.tryEmit(tr("Conta do Google conectada", "Google account connected")) }
+                    else { yt.signOut(); finishing = false; problem = tr("O Google aceitou o login, mas o YouTube não liberou a conta para o app. Tente de novo.", "Google accepted the login, but YouTube did not open the account to the app. Try again.") + " ($code)" }
+                    break
+                }
+            }
+        }
     }
     BackHandler { web?.takeIf { it.canGoBack() }?.goBack() ?: close() }
     Column(Modifier.fillMaxSize().background(Rize.Void).pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -66,10 +94,11 @@ fun YtLoginHost() {
         problem?.let { p ->
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(p, style = Type.sub.copy(color = Rize.Error))
-                GhostButton(tr("Tentar de novo", "Try again")) { problem = null; web?.loadUrl(start()) }
+                GhostButton(tr("Tentar de novo", "Try again")) { problem = null; finishing = false; web?.loadUrl(start()); attempt++ }
             }
         }
-        AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
             WebView(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = true
@@ -86,8 +115,7 @@ fun YtLoginHost() {
                     override fun onPageFinished(view: WebView, url: String) {
                         busy = false
                         val u = Uri.parse(url)
-                        if (u.host == "www.youtube.com" || u.host == "m.youtube.com") done()
-                        else if (u.path.orEmpty().contains("/rejected")) problem = tr("O Google recusou o login nesta janela. Tente de novo mais tarde ou use outra conta.", "Google refused the login in this window. Try again later or use another account.")
+                        if (u.path.orEmpty().contains("/rejected")) problem = tr("O Google recusou o login nesta janela. Tente de novo mais tarde ou use outra conta.", "Google refused the login in this window. Try again later or use another account.")
                     }
                     override fun onReceivedError(view: WebView, req: WebResourceRequest, error: android.webkit.WebResourceError) {
                         if (req.isForMainFrame) { busy = false; problem = tr("Não deu para abrir a página do Google. Confira a internet.", "Couldn't open Google's page. Check your internet connection.") }
@@ -97,9 +125,20 @@ fun YtLoginHost() {
                 loadUrl(start())
             }
         }, onRelease = { it.stopLoading(); it.destroy(); web = null })
+            if (problem != null) Box(Modifier.fillMaxSize().background(Rize.Void).pointerInput(Unit) { detectTapGestures { } })   // the page behind says nothing useful
+            else if (finishing) Column(Modifier.fillMaxSize().background(Rize.Void).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Rize.Kakugan, strokeWidth = 2.dp)
+                Text(tr("Login feito. Lendo seu YouTube…", "Signed in. Reading your YouTube…"), style = Type.title)
+            }
+        }
     }
 }
-private fun start() = "https://accounts.google.com/ServiceLogin?service=youtube&hl=" + tr("pt-BR", "en") + "&continue=" + Uri.encode("https://www.youtube.com/")
+/** Through YouTube's own /signin, as its "Sign in" button does: that is where YouTube's half of the session is given. */
+private fun start(): String {
+    val hl = tr("pt-BR", "en")
+    return "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&hl=$hl&continue=" +
+        Uri.encode("https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=$hl&next=" + Uri.encode("https://www.youtube.com/"))
+}
 
 // ---------------------------------------------------------------- Ajustes
 /** The account's state and what it is for. */
