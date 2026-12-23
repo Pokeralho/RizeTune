@@ -68,15 +68,15 @@ export function friendly(err, account = '') { // account: 'ok' = signed in, 'end
   const say = (text, retry = false) => ({ text, retry });
   if (/confirm your age|age.?restricted|inappropriate for some users/i.test(m)) return say('vídeo com restrição de idade', true);
   // the app already retried with other YouTube clients; one more upload is worth a try, then it's the network
-  if (/not a bot|sign in to confirm/i.test(m) && account === 'ended') return say('o YouTube está bloqueando esta rede e encerrou a sessão da sua conta. Entre de novo com o Google', true);
-  if (/not a bot|sign in to confirm/i.test(m) && account === 'ok') return say('o YouTube está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet', true);
-  if (/not a bot|sign in to confirm/i.test(m)) return say('o YouTube está bloqueando esta rede. Entre com sua conta do Google em Ajustes → Diagnóstico do YouTube, ou desligue a VPN', true);
+  if (/not a bot|sign in to confirm/i.test(m) && account === 'ended') return say('o servidor de áudio está bloqueando esta rede e encerrou a sessão da sua conta. Entre de novo com o Google', true);
+  if (/not a bot|sign in to confirm/i.test(m) && account === 'ok') return say('o servidor de áudio está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet', true);
+  if (/not a bot|sign in to confirm/i.test(m)) return say('o servidor de áudio está bloqueando esta rede. Entre com sua conta do Google em Ajustes → Diagnóstico da internet, ou desligue a VPN', true);
   if (/private video|vídeo privado/i.test(m)) return say('vídeo privado', true);
   if (/not available in your country|blocked it in your country|geo.?restrict/i.test(m)) return say('vídeo bloqueado no Brasil', true);
   if (/unavailable|has been removed|terminated|no longer available|does not exist|indisponível/i.test(m)) return say('vídeo indisponível', true);
   if (/premiere|live event|is live|upcoming/i.test(m)) return say('é uma transmissão ao vivo', true);
   if (/requested format is not available|sem áudio/i.test(m)) return say('este vídeo não tem áudio disponível', true);
-  if (/timed? ?out|demorou/i.test(m)) return say('o YouTube demorou para responder');
+  if (/timed? ?out|demorou/i.test(m)) return say('o servidor de áudio demorou para responder');
   if (/getaddrinfo|dns|network|connection|resolve host|sem internet|offline|failed to fetch|os error 10/i.test(m)) return say('sem internet');
   if (/não achei|nenhuma versão/i.test(m)) return say(m);
   if (/[ãçõéáíú]/i.test(m) && m.length < 120) return say(m);

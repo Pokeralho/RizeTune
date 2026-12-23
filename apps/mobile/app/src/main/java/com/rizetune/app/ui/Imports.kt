@@ -37,10 +37,10 @@ fun ImportDialog(prefill: String = "", onDone: (playlistId: Int?) -> Unit) {
     val ctx = LocalContext.current
     AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = Corner,
         modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
-        title = { Column { Kicker("Spotify · YouTube"); Text(tr("Importar playlist", "Import playlist"), style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
+        title = { Column { Kicker(tr("Spotify · outros links", "Spotify · other links")); Text(tr("Importar playlist", "Import playlist"), style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Cole o link de uma playlist ou álbum do Spotify, ou de uma playlist do YouTube. As músicas aparecem na hora e já dá para ouvir.", "Paste the link of a Spotify playlist or album, or of a YouTube playlist. The songs show up right away, ready to play."), style = Type.sub)
+                Text(tr("Cole o link de uma playlist ou álbum do Spotify, ou de outra playlist pública. As músicas aparecem na hora e já dá para ouvir.", "Paste the link of a Spotify playlist or album, or of another public playlist. The songs show up right away, ready to play."), style = Type.sub)
                 OutlinedTextField(url, { url = it }, label = { Text("Link", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
                 if (SpotifyReader.playlistId(url) != null) Text(tr("Playlist do Spotify: o app lê a lista inteira (sem limite de 100) — pode levar ~1 min em playlists grandes.", "Spotify playlist: the app reads the whole list (no 100-song limit). It can take about 1 min for big playlists."), style = Type.sub.copy(color = Rize.TextMuted))
                 OutlinedTextField(name, { name = it }, label = { Text(tr("Nome (opcional)", "Name (optional)"), style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -81,7 +81,7 @@ fun ImportCard(i: ImportStatus, onChanged: () -> Unit) {
     val app = App.instance
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val src = if (i.source == "spotify") "Spotify" else "YouTube"
+    val src = if (i.source == "spotify") "Spotify" else "link"
     var syncing by remember { mutableStateOf<String?>(null) }
     val color = if (i.done) Rize.Ok else Rize.Kakugan
     val p by animateFloatAsState(if (i.total > 0) i.ready.toFloat() / i.total else 0f, RizeMotion.sheet(), label = "imp")

@@ -16,50 +16,50 @@ const blocked = (e) => /not a bot|sign in to confirm/i.test(e || '');
 
 export function ytDiagCard() {
   if (!DESKTOP) return '';
-  return `<section class="panel-card ytdiag-card"><h3>${tr('Diagnóstico do YouTube')}</h3>
+  return `<section class="panel-card ytdiag-card"><h3>${tr('Diagnóstico da internet')}</h3>
     <p class="dim small">${tr('Se as músicas da internet não tocam, isto mostra o motivo.')}</p>
     <dl class="ytdiag-rows" data-ytdiag-rows aria-live="polite"><dt>${tr('Situação')}</dt><dd>${tr('Verificando…')}</dd></dl>
     <div class="ytdiag-test" data-ytdiag-test hidden></div>
     <div class="ytdiag-login" data-ytdiag-login hidden></div>
-    <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-run>${tr('Testar o YouTube agora')}</button>
+    <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-run>${tr('Testar agora')}</button>
       <button class="btn-ghost rt-tech" data-ytdiag-copy>${tr('Copiar diagnóstico')}</button></div></section>`;
 }
 
 /** The plain-text version for "Copiar diagnóstico" (what to paste into a chat when asking for help). */
 export function diagText(d) {
   const lines = [
-    tr('RizeTune Local — diagnóstico do YouTube'),
+    tr('RizeTune Local — diagnóstico da internet'),
     `yt-dlp: ${d.ytdlp || tr('não instalado')}`,
     tr`Motor JavaScript em uso: ${ENGINE[d.engine] || d.engine}`,
     `Deno: ${d.deno || tr('não')} · Node: ${d.node || tr('não')} · QuickJS: ${d.quickjs ? tr('sim') : tr('não')}`,
     tr`Último erro: ${d.lastError ? `${trMsg(d.lastError)} (${ago(d.lastErrorAgo)})` : tr('nenhum')}`,
-    tr`Conta do YouTube: ${d.ended ? tr('sessão encerrada pelo YouTube') : d.loggedIn ? tr('conectada') : tr('não conectada')}`,
+    tr`Conta do Google: ${d.ended ? tr('sessão encerrada') : d.loggedIn ? tr('conectada') : tr('não conectada')}`,
   ];
   for (const t of d.tries || []) lines.push(tr`Teste ${t.n} (${trMsg(t.clients)}): ${t.ok ? tr('funcionou') : tr`falhou — ${trMsg(t.error)}`} [${(t.ms / 1000).toFixed(1)} s]`);
   return lines.join('\n');
 }
 
-const ENDED = tr('O YouTube encerrou a sessão da sua conta. Entre de novo com o Google (botão abaixo).');
+const ENDED = tr('O servidor de áudio encerrou a sessão da sua conta. Entre de novo com o Google (botão abaixo).');
 /** One sentence a lay user can act on. */
 export function verdict(d) {
-  if (!d.ytdlp) return [tr('O motor do YouTube ainda não foi baixado. Confira a internet e abra o app de novo.'), 'bad'];
+  if (!d.ytdlp) return [tr('O motor de áudio ainda não foi baixado. Confira a internet e abra o app de novo.'), 'bad'];
   const t = d.tries || [];
   if (t.length) {
     const ok = t.find((x) => x.ok);
     // the test video can pass while songs are refused: YouTube challenges some videos and not others
-    if (ok?.n === 1 && !d.loggedIn && blocked(d.lastError) && d.lastErrorAgo < 3600) return [tr('O teste passou, mas o YouTube bloqueou músicas nesta rede há pouco. Entre com sua conta do YouTube (botão abaixo) ou tente outra internet.'), 'warn'];
-    if (ok) return [ok.n === 1 ? tr('O YouTube está funcionando neste PC.') : tr`O YouTube funcionou na forma de acesso ${ok.n}. O app já usa essa forma sozinho quando a primeira falha.`, 'ok'];
+    if (ok?.n === 1 && !d.loggedIn && blocked(d.lastError) && d.lastErrorAgo < 3600) return [tr('O teste passou, mas o servidor de áudio bloqueou músicas nesta rede há pouco. Entre com sua conta do Google (botão abaixo) ou tente outra internet.'), 'warn'];
+    if (ok) return [ok.n === 1 ? tr('O servidor de áudio está funcionando neste PC.') : tr`O servidor de áudio funcionou na forma de acesso ${ok.n}. O app já usa essa forma sozinho quando a primeira falha.`, 'ok'];
     if (t.some((x) => blocked(x.error))) { // the other forms of access often fail with something else ("format not available")
       if (d.ended) return [ENDED, 'bad'];
       return d.loggedIn
-        ? [tr('O YouTube está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet (outro Wi-Fi, cabo, dados do celular).'), 'bad']
-        : [tr('O YouTube está bloqueando esta rede. Entre com sua conta do YouTube (botão abaixo); se não resolver, desligue a VPN ou tente outra internet.'), 'bad'];
+        ? [tr('O servidor de áudio está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet (outro Wi-Fi, cabo, dados do celular).'), 'bad']
+        : [tr('O servidor de áudio está bloqueando esta rede. Entre com sua conta do Google (botão abaixo); se não resolver, desligue a VPN ou tente outra internet.'), 'bad'];
     }
-    return [tr('O YouTube não respondeu. Veja o erro abaixo e copie o diagnóstico para pedir ajuda.'), 'bad'];
+    return [tr('O servidor de áudio não respondeu. Veja o erro abaixo e copie o diagnóstico para pedir ajuda.'), 'bad'];
   }
-  if (d.engine === 'none') return [tr('Falta o motor JavaScript. Toque em “Testar o YouTube agora” para o app instalá-lo.'), 'warn'];
+  if (d.engine === 'none') return [tr('Falta o motor JavaScript. Toque em “Testar agora” para o app instalá-lo.'), 'warn'];
   if (d.ended) return [ENDED, 'bad'];
-  if (blocked(d.lastError)) return [d.loggedIn ? tr('O YouTube bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O YouTube bloqueou esta rede há pouco. Entrar com sua conta do YouTube costuma resolver (botão abaixo).'), 'warn'];
+  if (blocked(d.lastError)) return [d.loggedIn ? tr('O servidor de áudio bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O servidor de áudio bloqueou esta rede há pouco. Entrar com sua conta do Google costuma resolver (botão abaixo).'), 'warn'];
   return [tr('Tudo pronto. Use o teste se alguma música não tocar.'), 'ok'];
 }
 
@@ -67,10 +67,10 @@ function paint(card, d) {
   const [text, kind] = verdict(d);
   const rows = [
     [tr('Situação'), `<b class="ytdiag-${kind}">${esc(text)}</b>`],
-    [tr('Motor do YouTube'), esc(d.ytdlp ? `yt-dlp ${d.ytdlp}` : tr('não instalado'))],
+    [tr('Motor de áudio'), esc(d.ytdlp ? `yt-dlp ${d.ytdlp}` : tr('não instalado'))],
     [tr('Motor JavaScript'), esc(ENGINE[d.engine] || d.engine)],
     [tr('Último erro'), d.lastError ? `${esc(trMsg(d.lastError))} <span class="dim">(${ago(d.lastErrorAgo)})</span>` : tr('nenhum')],
-    [tr('Conta do YouTube'), d.ended ? `<b class="ytdiag-bad">${tr('Sessão encerrada pelo YouTube')}</b>` : d.loggedIn ? `<b class="ytdiag-ok">${tr('Conectada')}</b>` : tr('Não conectada')],
+    [tr('Conta do Google'), d.ended ? `<b class="ytdiag-bad">${tr('Sessão encerrada')}</b>` : d.loggedIn ? `<b class="ytdiag-ok">${tr('Conectada')}</b>` : tr('Não conectada')],
   ];
   $('[data-ytdiag-rows]', card).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   const box = $('[data-ytdiag-test]', card);
@@ -80,12 +80,12 @@ function paint(card, d) {
   const login = $('[data-ytdiag-login]', card);
   login.hidden = false;
   login.innerHTML = d.loggedIn
-    ? `<p class="small">${tr('As músicas da internet tocam com a sua conta do YouTube. Sua senha nunca passa pelo RizeTune.')}</p>
-       <label class="check"><input type="checkbox" data-ytdiag-taste${localStorage.getItem('rt_yt_taste') === '0' ? '' : ' checked'}> ${tr('Usar o que ouço e curto no YouTube nas sugestões do Início')}</label>
+    ? `<p class="small">${tr('As músicas da internet tocam com a sua conta do Google. Sua senha nunca passa pelo RizeTune.')}</p>
+       <label class="check"><input type="checkbox" data-ytdiag-taste${localStorage.getItem('rt_yt_taste') === '0' ? '' : ' checked'}> ${tr('Usar os vídeos que ouço e curto na minha conta nas sugestões do Início')}</label>
        <p class="dim small">${tr('A lista fica só neste PC. Os nomes dos artistas são consultados no catálogo do Deezer para achar parecidos.')}</p>
-       <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-logout>${tr('Sair da conta do YouTube')}</button></div>`
-    : `<p class="small"><b>${tr('Necessário para ouvir músicas da internet.')}</b> ${tr('Sem uma conta do Google, o YouTube costuma recusar as músicas. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.')}</p>
-       <p class="dim small">${tr('Se preferir, use uma conta secundária: o YouTube pode pedir confirmações na conta se ela for muito usada.')}</p>
+       <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-logout>${tr('Sair da conta do Google')}</button></div>`
+    : `<p class="small"><b>${tr('Necessário para ouvir músicas da internet.')}</b> ${tr('Sem uma conta do Google, o servidor de áudio costuma recusar as músicas. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.')}</p>
+       <p class="dim small">${tr('Se preferir, use uma conta secundária: o servidor de áudio pode pedir confirmações na conta se ela for muito usada.')}</p>
        <div class="actions"><button class="btn-primary rt-tech" data-ytdiag-login-open>${tr('Entrar com o Google')}</button></div>`;
 }
 
@@ -98,26 +98,26 @@ export function bindYtDiag() {
     run.disabled = true; run.textContent = tr('Testando… (até 1 min)');
     try { last = await call('yt_diag', { test: true }); paint(card, last); }
     catch (e) { toast(String(e), 'error'); }
-    finally { run.disabled = false; run.textContent = tr('Testar o YouTube agora'); }
+    finally { run.disabled = false; run.textContent = tr('Testar agora'); }
   });
   const refresh = () => call('yt_diag', { test: false }).then((d) => { last = { ...d, tries: last?.tries || [] }; paint(card, last); }).catch(() => {});
   card.addEventListener('click', async (e) => {
     if (e.target.closest('[data-ytdiag-login-open]')) {
       try { await call('yt_login_open'); toast(tr('Entre na janela do Google que abriu')); } catch (err) { toast(String(err), 'error'); }
     } else if (e.target.closest('[data-ytdiag-logout]')) {
-      if (!confirm(tr('Sair da conta do YouTube no RizeTune? Os bloqueios do YouTube podem voltar.'))) return;
-      try { await call('yt_logout'); (await import('/local/online.js')).forgetYtTaste(); toast(tr('Você saiu da conta do YouTube')); refresh(); } catch (err) { toast(String(err), 'error'); }
+      if (!confirm(tr('Sair da conta do Google no RizeTune? Os bloqueios podem voltar.'))) return;
+      try { await call('yt_logout'); (await import('/local/online.js')).forgetYtTaste(); toast(tr('Você saiu da conta do Google')); refresh(); } catch (err) { toast(String(err), 'error'); }
     }
   });
   card.addEventListener('change', async (e) => {
     if (!e.target.matches('[data-ytdiag-taste]')) return;
     localStorage.setItem('rt_yt_taste', e.target.checked ? '1' : '0');
     if (!e.target.checked) (await import('/local/online.js')).forgetYtTaste();
-    toast(e.target.checked ? tr('Sugestões também a partir do seu YouTube') : tr('Seu YouTube não entra mais nas sugestões'));
+    toast(e.target.checked ? tr('Sugestões também a partir da sua conta') : tr('Sua conta não entra mais nas sugestões'));
   });
   window.__TAURI__.event?.listen('yt-login', (ev) => {
     if (!card.isConnected) return;
-    if (ev.payload?.ok && !ev.payload?.closed) toast(tr('Conta do YouTube conectada'));
+    if (ev.payload?.ok && !ev.payload?.closed) toast(tr('Conta do Google conectada'));
     refresh();
   }).then((off) => { const t = setInterval(() => { if (!card.isConnected) { off(); clearInterval(t); } }, 5000); });
   $('[data-ytdiag-copy]', card).addEventListener('click', async () => {

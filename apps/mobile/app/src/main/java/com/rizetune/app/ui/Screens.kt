@@ -360,7 +360,7 @@ fun SearchScreen() {
         if (ingest && com.rizetune.app.data.VIDEO_LINK.containsMatchIn(q) && !com.rizetune.app.data.PLAYLIST_LINK.containsMatchIn(q)) item {
             Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(Corner).border(1.dp, Rize.BorderFocus, Corner).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Link do YouTube", "YouTube link"), style = Type.tech.copy(color = Rize.Accent))
+                Text(tr("Link de vídeo", "Video link"), style = Type.tech.copy(color = Rize.Accent))
                 Text(tr("Tocar este vídeo e guardar a música no servidor?", "Play this video and keep the song on the server?"), style = Type.sub)
                 AccentButton(tr("▶ Tocar este vídeo", "▶ Play this video")) { app.store.sharedVideo.value = q.trim() }
             }
@@ -410,7 +410,7 @@ fun SearchScreen() {
                 }
             }
             // YouTube results: rare songs, covers, versions the catalog doesn't know
-            if (yt.isNotEmpty()) item { SectionHeader(tr("No YouTube", "On YouTube")) }
+            if (yt.isNotEmpty()) item { SectionHeader(tr("Vídeos e versões", "Videos and versions")) }
             items(yt, key = { "yt" + it.optString("videoId") }) { v ->
                 var busy by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().clip(Corner).clickable(enabled = !busy) {
@@ -433,7 +433,7 @@ fun SearchScreen() {
                 }
             }
             // YouTube playlists, apart from the songs: listen now (streaming) or import
-            if (ytPl.isNotEmpty()) item { SectionHeader(tr("Playlists no YouTube", "Playlists on YouTube")) }
+            if (ytPl.isNotEmpty()) item { SectionHeader(tr("Playlists da internet", "Playlists from the internet")) }
             items(ytPl, key = { "pl" + it.optString("listId") }) { pl ->
                 var busy by remember { mutableStateOf(false) }
                 val play = {
@@ -441,7 +441,7 @@ fun SearchScreen() {
                         busy = true; haptic(Haptic.Light)
                         scope.launch {
                             runCatching { app.api.youtubePlaylist(pl.getString("listId")) }
-                                .onSuccess { if (it.isEmpty()) app.store.toast.tryEmit(tr("Playlist vazia ou privada", "The playlist is empty or private")) else { app.hub.playContext(it, -1, both("YouTube • ${pl.optString("title")}")); app.store.toast.tryEmit(tr("${it.size} faixas na fila · streaming", "${it.size} songs queued · streaming")) } }
+                                .onSuccess { if (it.isEmpty()) app.store.toast.tryEmit(tr("Playlist vazia ou privada", "The playlist is empty or private")) else { app.hub.playContext(it, -1, both("Playlist • ${pl.optString("title")}")); app.store.toast.tryEmit(tr("${it.size} faixas na fila · streaming", "${it.size} songs queued · streaming")) } }
                                 .onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) }
                             busy = false
                         }

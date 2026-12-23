@@ -29,7 +29,7 @@ Done: with Discord open, the status changes to **Connected** and the song appear
 ## What is sent
 
 Only to the Discord client on this computer: song title, artist, album, duration and, for songs from the internet,
-the public cover (Deezer / YouTube) and a "Listen on YouTube" button. Never file paths, your
+the public cover (Deezer / YouTube) and a "Listen to the song" button. Never file paths, your
 server address or covers from your library. For local songs the RizeTune logo appears instead of the cover.
 
 ## Troubleshooting

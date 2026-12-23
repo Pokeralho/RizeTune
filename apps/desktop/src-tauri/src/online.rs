@@ -220,7 +220,7 @@ fn run(bin: &Path, args: &[&str], secs: u64) -> Result<std::process::Output, Str
     let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     let status = loop {
         if let Some(st) = child.get().try_wait().map_err(|e| e.to_string())? { break st; }
-        if std::time::Instant::now() > end { child.kill(); return Err("o YouTube demorou para responder (timeout)".into()); }
+        if std::time::Instant::now() > end { child.kill(); return Err("o servidor de áudio demorou para responder (timeout)".into()); }
         std::thread::sleep(std::time::Duration::from_millis(40));
     };
     Ok(std::process::Output { status, stdout: a.join().unwrap_or_default(), stderr: b.join().unwrap_or_default() })
@@ -287,13 +287,13 @@ fn latest_tag() -> Option<String> {
 fn install(app: &AppHandle) -> Result<(), String> {
     let dir = bin_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let resp = http().get(YTDLP_URL).call().map_err(|e| format!("não consegui baixar o motor do YouTube: {e}"))?;
+    let resp = http().get(YTDLP_URL).call().map_err(|e| format!("não consegui baixar o motor de áudio: {e}"))?;
     let mut buf = vec![];
     std::io::Read::read_to_end(&mut resp.into_reader(), &mut buf).map_err(|e| e.to_string())?;
     // never install an error page or a truncated download as the program
-    if buf.len() < 1_000_000 { return Err("download do motor do YouTube incompleto — tente de novo".into()); }
+    if buf.len() < 1_000_000 { return Err("download do motor de áudio incompleto — tente de novo".into()); }
     #[cfg(not(windows))]
-    if !buf.starts_with(b"ELF") { return Err("download do motor do YouTube inválido".into()); }
+    if !buf.starts_with(b"ELF") { return Err("download do motor de áudio inválido".into()); }
     #[cfg(windows)]
     {
         let fresh = dir.join("ytdlp.new");
@@ -468,7 +468,7 @@ pub async fn yt_search(app: AppHandle, query: String, kind: String) -> Result<Va
 #[tauri::command]
 pub async fn yt_list(app: AppHandle, url: String, max: Option<u32>) -> Result<Value, String> {
     guard()?;
-    if !yt_url_ok(&url) { return Err("link do YouTube inválido".into()); }
+    if !yt_url_ok(&url) { return Err("link de vídeo inválido".into()); }
     let max = max.unwrap_or(200).clamp(1, 500).to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let j = run_json(&app, &["--flat-playlist", "-J", "--no-warnings", "--yes-playlist", "--playlist-end", &max, "--", &url])?;
@@ -492,7 +492,7 @@ pub async fn yt_taste(app: AppHandle) -> Result<Value, String> {
             let mut a = yt_args(&app, &["--ignore-config", "--socket-timeout", "10"], t, Some(&s));
             a.extend(["--flat-playlist", "-J", "--no-warnings", "--playlist-end", "200", "--", url].map(String::from));
             let out = run_try(&bin, &a, Some(&s), 60)?;
-            if !out.status.success() || crate::ytlogin::session_ended(&out.stderr) { return Err(last_error(&out.stderr, "o YouTube encerrou a sessão")); }
+            if !out.status.success() || crate::ytlogin::session_ended(&out.stderr) { return Err(last_error(&out.stderr, "o servidor de áudio encerrou a sessão")); }
             let j: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
             Ok(j["entries"].as_array().map(|l| l.iter().filter(|e| e["id"].as_str().is_some_and(|i| i.len() == 11) && e["title"].is_string()).map(item).collect()).unwrap_or(json!([])))
         };
@@ -544,7 +544,7 @@ fn link_ttl(direct: &str) -> u64 {
 #[tauri::command]
 pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Result<String, String> {
     guard()?;
-    let url = video_url(&url).ok_or("link do YouTube inválido")?;
+    let url = video_url(&url).ok_or("link de vídeo inválido")?;
     tauri::async_runtime::spawn_blocking(move || {
         let cache = RESOLVED.get_or_init(|| std::sync::Mutex::new(links_file(&app).map(|f| read_links(&f, now())).unwrap_or_default()));
         if fresh.unwrap_or(false) { cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&url); }
@@ -597,7 +597,7 @@ fn safe_name(s: &str) -> String {
 #[tauri::command]
 pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key: String) -> Result<String, String> {
     guard()?;
-    let url = video_url(&url).ok_or("link do YouTube inválido")?;
+    let url = video_url(&url).ok_or("link de vídeo inválido")?;
     tauri::async_runtime::spawn_blocking(move || {
         let id: String = url.split(['=', '/', '&', '?']).filter(|p| p.len() == 11).last().unwrap_or("x").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
         let (dir, base) = if save { (music_dir(&app)?, safe_name(&name)) } else { (cache_dir(&app)?, id.clone()) };
@@ -928,7 +928,7 @@ pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String
                     Ok(out) => (false, last_error(&out.stderr, "falhou")),
                     Err(e) => (false, e),
                 };
-                let label = if t.login { "sua conta do YouTube" } else { t.clients.map(|c| c.trim_start_matches("youtube:player_client=")).unwrap_or("padrão") };
+                let label = if t.login { "sua conta do Google" } else { t.clients.map(|c| c.trim_start_matches("youtube:player_client=")).unwrap_or("padrão") };
                 results.push(json!({ "n": i + 1, "clients": label, "login": t.login,
                                    "ok": ok, "error": error, "ms": started.elapsed().as_millis() as u64 }));
                 if ok { break; }
@@ -967,7 +967,7 @@ mod bot_tests {
         let mut f = Fails::default();
         assert!(f.add(anon, bot.into()));
         assert!(f.add(anon, "[youtube] abc: Requested format is not available".into()));
-        assert!(f.add(anon, "o YouTube demorou para responder (timeout)".into()));
+        assert!(f.add(anon, "o servidor de áudio demorou para responder (timeout)".into()));
         assert_eq!(f.error(), bot);
         // without a block, the first refusal is final: other clients would say the same
         let mut f = Fails::default();

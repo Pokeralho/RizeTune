@@ -48,7 +48,7 @@ const playlistCard = (p) => `
     ${mosaic(p.covers)}
     <span class="cap"><div class="t1">${esc(p.name)}${p.collaborative ? ` <i class="collab rt-tech" title="${tr('Colaborativa')}">C</i>` : ''}</div><div class="t2">${nTracks(p.trackCount)} · ${esc(p.owner.username)}</div></span>
   </a>`;
-const SRC_LABEL = { spotify: 'Spotify', youtube: 'YouTube' };
+const SRC_LABEL = { spotify: 'Spotify', youtube: 'link' };
 const importCard = (i) => {
   const pct = i.total ? Math.round((i.ready / i.total) * 100) : 0;
   return `<div class="import-card${i.done ? ' done' : ''}" data-import-card="${i.id}">
@@ -68,9 +68,9 @@ const importCard = (i) => {
 
 export function importModal(prefill = '') {
   modal(`<h2>${tr('Importar playlist')}</h2>
-    <p class="dim">${tr('Cole o link de uma <b>playlist ou álbum do Spotify</b>, ou de uma <b>playlist do YouTube / YouTube Music</b>. As músicas aparecem na hora e já dá para ouvir.')}</p>
+    <p class="dim">${tr('Cole o link de uma <b>playlist ou álbum do Spotify</b>, ou de <b>outra playlist pública</b>. As músicas aparecem na hora e já dá para ouvir.')}</p>
     <form id="impForm" class="form">
-      <textarea name="url" rows="3" placeholder="https://open.spotify.com/playlist/…  •  https://music.youtube.com/playlist?list=…" required style="resize:vertical">${esc(prefill)}</textarea>
+      <textarea name="url" rows="3" placeholder="https://open.spotify.com/playlist/…  •  https://…" required style="resize:vertical">${esc(prefill)}</textarea>
       <p class="dim small">${tr('Playlist com mais de 100 músicas? No Spotify do PC abra a playlist, aperte <b>Ctrl+A</b> e <b>Ctrl+C</b> e cole aqui — vem a lista inteira.')}</p>
       <input name="name" placeholder="${tr('Nome (opcional — usa o nome original)')}" maxlength="100">
       <label class="check"><input type="checkbox" name="collab"> <span>${tr('Colaborativa')} <small class="dim">${tr('— amigos podem adicionar faixas')}</small></span></label>
@@ -169,8 +169,8 @@ async function addToPlaylist(pl, tracks) {
 
 function overrideModal(t) {
   modal(`<h2>${tr('Corrigir faixa')}</h2>
-    <p class="dim">${tr`Substitui o áudio de ${`<b>${esc(t.title)}</b>`} para todos (ex.: trocar versão ao vivo/clipe pela versão de estúdio). Cole um link do YouTube, SoundCloud ou Bandcamp.`}</p>
-    <form id="ovForm" class="form"><input name="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required>
+    <p class="dim">${tr`Substitui o áudio de ${`<b>${esc(t.title)}</b>`} para todos (ex.: trocar versão ao vivo/clipe pela versão de estúdio). Cole um link de vídeo, SoundCloud ou Bandcamp.`}</p>
+    <form id="ovForm" class="form"><input name="url" type="url" placeholder="https://…" required>
       <div class="actions"><button type="button" class="btn-ghost" data-close>${tr('Cancelar')}</button><button class="btn-primary">${tr('Substituir fonte')}</button></div></form>`, {
     onMount: (el, close) => $('#ovForm', el).addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -291,7 +291,7 @@ const views = {
     } else if (sub === 'artists') body = `<div class="grid">${(await api(LOCAL ? '/api/artists' : '/api/artists?limit=500')).map(artistCard).join('')}</div>`;
     else if (sub === 'playlists') {
       await refreshPlaylists();
-      body = `<div class="actions" style="margin:0 0 18px">${!canImport() ? '' : `<button class="btn-primary" data-import-playlist>${PC ? tr('⇣ Importar do Spotify / Deezer / Apple Music / YouTube') : tr('⇣ Importar do Spotify / YouTube')}</button>`}<button class="${LOCAL ? 'btn-primary' : 'btn-ghost rt-tech'}" data-new-playlist>${tr('＋ Nova playlist')}</button></div>
+      body = `<div class="actions" style="margin:0 0 18px">${!canImport() ? '' : `<button class="btn-primary" data-import-playlist>${PC ? tr('⇣ Importar do Spotify / Deezer / Apple Music / link') : tr('⇣ Importar do Spotify ou de um link')}</button>`}<button class="${LOCAL ? 'btn-primary' : 'btn-ghost rt-tech'}" data-new-playlist>${tr('＋ Nova playlist')}</button></div>
               ${S.playlists.length ? `<div class="grid">${S.playlists.map(playlistCard).join('')}</div>` : empty(tr('Nenhuma playlist ainda.'))}`;
     } else { const al = await api(LOCAL ? '/api/albums' : '/api/albums?limit=5000'); body = al.length ? `<div class="grid">${al.map(albumCard).join('')}</div>` : LOCAL ? localWelcome(true) : empty(tr('Biblioteca vazia.')); }
     return `${chapter({ title: tr('Biblioteca'), sub: tr('Sua rádio, em ordem: álbuns, playlists, curtidas e faixas.') })}
@@ -327,7 +327,7 @@ const views = {
     return `<div class="album-hero rt-tone${accent ? ' pl-accent' : ''}"${accent ? ` style="--pl-accent:${accent}"` : ''}>${mosaic(covers)}
         <div class="ah-body"><p class="kicker rt-tech">Playlist${p.collaborative ? ` · <span class="hot">${tr('Colaborativa')}</span>` : ''}</p>
           <h1>${esc(p.name)}</h1>
-          <div class="by">${esc(p.owner.username)}${p.description ? ` · ${esc(p.description)}` : ''}<span class="rt-tech dim"> · ${nTracks(p.tracks.length)} · ${Math.max(0, Math.round(total / 60000))} min</span></div>
+          <div class="by">${esc(p.owner.username)}${p.description ? ` · ${esc(/^Importada do (YouTube|link)$/.test(p.description) ? tr('Importada por link') : p.description)}` : ''}<span class="rt-tech dim"> · ${nTracks(p.tracks.length)} · ${Math.max(0, Math.round(total / 60000))} min</span></div>
           <div class="actions">${p.tracks.length ? `<button class="btn-primary" data-play-all="pl">${tr('▶ Tocar')}</button><button class="btn-ghost rt-tech" data-play-all="pl" data-mode="real">${tr('Aleatório')}</button><button class="btn-ghost rt-tech" data-play-all="pl" data-mode="smart">Smart</button><button class="ctl" data-share="pl" aria-label="${tr('Compartilhar')}" title="${tr('Compartilhar')}">${SHARE_ICON}</button>` : ''}
             ${p.mine ? `<button class="ctl" data-pl-edit="${p.id}" aria-label="${tr('Editar')}">${ICON.wrench}</button><button class="ctl" data-pl-delete="${p.id}" aria-label="${tr('Excluir')}">${ICON.trash}</button>` : ''}
             ${p.canEdit && p.tracks.length > 1 ? `<select class="pl-sort rt-tech" data-pl-sort="${p.id}" aria-label="${tr('Ordenar')}"><option value="">${tr('⇅ Ordenar…')}</option><option value="title">${tr('Por título')}</option><option value="artist">${tr('Por artista')}</option><option value="album">${tr('Por álbum')}</option><option value="added">${tr('Adicionadas recentemente')}</option><option value="duration">${tr('Por duração')}</option><option value="reverse">${tr('Inverter ordem')}</option><option value="shuffle">${tr('Embaralhar de vez')}</option></select>` : ''}</div></div>
@@ -509,14 +509,14 @@ function setupSearch() {
     const v = q.value.trim();
     sessionStorage.setItem('rm_q', v);
     const out = $('#results');
-    if (!v) { out.innerHTML = empty(LOCAL ? ((await onlineMod())?.ONLINE ? tr('Busque nas suas músicas — ou na internet, para ouvir na hora ou baixar no PC. Também dá para colar o link de uma playlist do Spotify, Deezer, Apple Music ou YouTube.') : tr('Busque nas músicas deste aparelho: título, artista ou álbum.')) : tr('Busque no seu acervo — ou cole o link de uma playlist do Spotify / YouTube para importar.')); return; }
+    if (!v) { out.innerHTML = empty(LOCAL ? ((await onlineMod())?.ONLINE ? tr('Busque nas suas músicas — ou na internet, para ouvir na hora ou baixar no PC. Também dá para colar o link de uma playlist do Spotify, Deezer, Apple Music e outros.') : tr('Busque nas músicas deste aparelho: título, artista ou álbum.')) : tr('Busque no seu acervo — ou cole o link de uma playlist do Spotify ou de outro site para importar.')); return; }
     if (looksLikeCode(v)) { out.innerHTML = codeCard(v); return; }
     const OM = LOCAL ? await onlineMod() : null, ON = OM?.ONLINE;
     if (ON && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v) || OM.IMPORT_LINK.test(v))) { onMod.__m = OM; out.innerHTML = onLinkCard(v); return; }
-    if (LOCAL && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty(tr('Links do YouTube/Spotify funcionam no app de PC (RizeTune Local) — aqui, toque as músicas que estão no aparelho.')); return; }
-    if (!LOCAL && !hunt() && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty(tr('Este servidor está com o Caçar desligado: links do YouTube e de playlists não são baixados.')); return; }
+    if (LOCAL && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty(tr('Links de músicas e playlists funcionam no app de PC (RizeTune Local) — aqui, toque as músicas que estão no aparelho.')); return; }
+    if (!LOCAL && !hunt() && (VIDEO_LINK.test(v) || PLAYLIST_LINK.test(v))) { out.innerHTML = empty(tr('Este servidor está com o Caçar desligado: links de vídeos e de playlists não são baixados.')); return; }
     if (VIDEO_LINK.test(v) && !PLAYLIST_LINK.test(v)) {
-      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${tr('Link do YouTube')}</span></div>
+      out.innerHTML = `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${tr('Link de vídeo')}</span></div>
         <p class="dim" style="margin:8px 0 0">${tr('Tocar este vídeo e guardar a música no servidor?')}</p>
         <div class="actions"><button class="btn-primary" data-yt-url="${esc(v)}">${tr('▶ Tocar este vídeo')}</button></div></div>`;
       return;
@@ -545,10 +545,10 @@ function setupSearch() {
       ${r.artists.length ? `<div class="section-h"><h2>${tr('Artistas')}</h2></div><div class="grid">${r.artists.slice(0, 6).map(artistCard).join('')}</div>` : ''}
       ${hunt() ? `<div class="section-h"><h2>${tr('Tocar agora')}</h2><span class="rt-tech dim">${tr('Fica salva no servidor')}</span></div>
       <div class="tracks" id="discover">${countdown(tr('Sintonizando'))}</div>
-      <div class="section-h"><h2>${tr('No YouTube')}</h2><span class="rt-tech dim">${tr('Versões raras, covers, ao vivo')}</span></div>
-      <div class="tracks" id="ytres">${countdown(tr('Procurando no YouTube'))}</div>
+      <div class="section-h"><h2>${tr('Vídeos e versões')}</h2><span class="rt-tech dim">${tr('Versões raras, covers, ao vivo')}</span></div>
+      <div class="tracks" id="ytres">${countdown(tr('Procurando na internet'))}</div>
       <div id="ytpl"></div>
-      <div class="actions"><button class="btn-ghost rt-tech" data-ingest-url>${tr('Colar link (YouTube / SoundCloud / Bandcamp)')}</button></div>` : ''}`;
+      <div class="actions"><button class="btn-ghost rt-tech" data-ingest-url>${tr('Colar link (vídeo / SoundCloud / Bandcamp)')}</button></div>` : ''}`;
     if (!hunt()) { if (!r.tracks.length && !r.albums.length && !r.artists.length) out.innerHTML = empty(tr`Nada com “${esc(v)}” no acervo.`); return; }
     api('/api/discover/youtube?q=' + encodeURIComponent(v)).then((list) => {
       if (q.value.trim() !== v) return;
@@ -557,11 +557,11 @@ function setupSearch() {
         <span class="cover yt-thumb" style="background-image:url('${esc(y.thumb)}')"></span>
         <span class="meta"><div class="t1">${esc(y.rawTitle)}</div><div class="t2">${esc(y.channel)}${y.durationMs ? ' · ' + fmt(y.durationMs) : ''}</div></span>
         <span></span><span>${y.inLibrary ? '<i class="rt-mark" style="color:var(--accent)"></i>' : ''}</span>
-        <button class="ingest listen" data-yt-play="${i}" title="${tr('Tocar')}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" class="fill"/></svg></button><span></span></div>`).join('') : `<p class="dim small">${tr('Nada no YouTube.')}</p>`;
+        <button class="ingest listen" data-yt-play="${i}" title="${tr('Tocar')}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" class="fill"/></svg></button><span></span></div>`).join('') : `<p class="dim small">${tr('Nada na internet.')}</p>`;
     }).catch(() => { const el = $('#ytres'); if (el) el.innerHTML = ''; });
     api('/api/discover/youtube-playlists?q=' + encodeURIComponent(v)).then((list) => {
       if (q.value.trim() !== v || !list.length) return;
-      $('#ytpl').innerHTML = `<div class="section-h"><h2>${tr('Playlists no YouTube')}</h2><span class="rt-tech dim">${tr('Ouvir agora ou importar')}</span></div>
+      $('#ytpl').innerHTML = `<div class="section-h"><h2>${tr('Playlists da internet')}</h2><span class="rt-tech dim">${tr('Ouvir agora ou importar')}</span></div>
         <div class="tracks">${list.map((p) => `<div class="row discover-row yt-row">
           <span class="cover yt-thumb" style="background-image:url('${esc(p.thumb || '')}')"></span>
           <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">Playlist · ${esc(p.channel)}${p.count ? ' · ' + nTracks(p.count) : ''}</div></span>
@@ -793,8 +793,8 @@ function onRow(w, wide) {
 const onShell = () => `<div class="section-h"><h2>${tr('Da internet')}</h2><span class="rt-tech dim">${tr('▶ Ouvir agora • ⇩ Baixar no PC')}</span></div>
   <div class="tracks" id="onDz">${countdown(tr('Sintonizando'))}</div>
   <div id="onPl"></div>
-  <div class="section-h"><h2>${tr('No YouTube')}</h2><span class="rt-tech dim">${tr('Versões raras, covers, ao vivo')}</span></div>
-  <div class="tracks" id="onYt">${countdown(tr('Procurando no YouTube'))}</div>`;
+  <div class="section-h"><h2>${tr('Vídeos e versões')}</h2><span class="rt-tech dim">${tr('Versões raras, covers, ao vivo')}</span></div>
+  <div class="tracks" id="onYt">${countdown(tr('Procurando na internet'))}</div>`;
 async function renderOnline(v, still) {
   const o = await onlineMod(); if (!o) return;
   onMod.__m = o; o.cancelWarm?.(); dlDone = await o.downloaded();
@@ -803,7 +803,7 @@ async function renderOnline(v, still) {
   o.youtubePlaylists(v).then((list) => {
     if (!still() || !list.length) return;
     const el = $('#onPl'); if (!el) return;
-    el.innerHTML = `<div class="section-h"><h2>${tr('Playlists no YouTube')}</h2><span class="rt-tech dim">${tr('Ouvir agora ou importar')}</span></div>
+    el.innerHTML = `<div class="section-h"><h2>${tr('Playlists da internet')}</h2><span class="rt-tech dim">${tr('Ouvir agora ou importar')}</span></div>
       <div class="tracks">${list.slice(0, 8).map((p) => `<div class="row discover-row yt-row">
         <span class="cover yt-thumb" style="background-image:url('${esc(p.thumb || '')}')"></span>
         <span class="meta"><div class="t1">${esc(p.title)}</div><div class="t2">Playlist${p.channel ? ' · ' + esc(p.channel) : ''}${p.count ? ' · ' + nSongs(p.count) : ''}</div></span>
@@ -813,7 +813,7 @@ async function renderOnline(v, still) {
   o.youtube(v).then((list) => {
     if (!still()) return;
     const el = $('#onYt'); if (!el) return;
-    el.innerHTML = list.length ? list.map((y) => onRow({ ...o.wantFromYt(y), raw: y.title, channel: y.channel }, true)).join('') : `<p class="dim small">${tr('Nada no YouTube.')}</p>`;
+    el.innerHTML = list.length ? list.map((y) => onRow({ ...o.wantFromYt(y), raw: y.title, channel: y.channel }, true)).join('') : `<p class="dim small">${tr('Nada na internet.')}</p>`;
     watchRows(el);
   }).catch((e) => { const el = $('#onYt'); if (el) el.innerHTML = `<p class="err">${esc(trMsg(e.message))}</p>`; });
 }
@@ -836,9 +836,9 @@ export const canImport = () => PC || (!LOCAL && hunt());
 export function openImport(prefill = '') { (PC ? localImportModal : importModal)(prefill); }
 function localImportModal(prefill = '') {
   modal(`<h2>${tr('Importar playlist')}</h2>
-    <p class="dim">${tr('Cole o link de uma <b>playlist ou álbum</b> do <b>Spotify</b>, <b>Deezer</b>, <b>Apple Music</b> ou <b>YouTube / YouTube Music</b>. Não precisa de login nesses sites: a playlist só tem que ser pública. O que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa.')}</p>
+    <p class="dim">${tr('Cole o link de uma <b>playlist ou álbum</b> do <b>Spotify</b>, <b>Deezer</b>, <b>Apple Music</b> ou de outro link público. Não precisa de login nesses sites: a playlist só tem que ser pública. O que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa.')}</p>
     <form id="impForm" class="form">
-      <textarea name="url" rows="3" placeholder="https://open.spotify.com/playlist/…  •  https://www.deezer.com/playlist/…  •  https://music.apple.com/…  •  https://music.youtube.com/playlist?list=…" required style="resize:vertical">${esc(prefill)}</textarea>
+      <textarea name="url" rows="3" placeholder="https://open.spotify.com/playlist/…  •  https://www.deezer.com/playlist/…  •  https://music.apple.com/…  •  https://…" required style="resize:vertical">${esc(prefill)}</textarea>
       <input name="name" placeholder="${tr('Nome (opcional — usa o nome original)')}" maxlength="100">
       <p class="err" id="impErr"></p>
       <div class="actions"><button type="button" class="btn-ghost" data-close>${tr('Cancelar')}</button><button class="btn-primary" id="impBtn">${tr('Importar')}</button></div>
@@ -847,7 +847,7 @@ function localImportModal(prefill = '') {
       e.preventDefault();
       const f = new FormData(e.target), btn = $('#impBtn', el), url = f.get('url').trim();
       const o = await onlineMod();
-      if (!o?.IMPORT_LINK.test(url)) { $('#impErr', el).textContent = tr('Link não reconhecido — use uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube.'); return; }
+      if (!o?.IMPORT_LINK.test(url)) { $('#impErr', el).textContent = tr('Link não reconhecido — use uma playlist ou álbum do Spotify, Deezer, Apple Music ou outra playlist pública.'); return; }
       btn.disabled = true; $('#impErr', el).textContent = '';
       try { await localImport(url, f.get('name'), (m) => { btn.textContent = m; }); close(); }
       catch (err) { $('#impErr', el).textContent = trMsg(err.message); btn.disabled = false; btn.textContent = tr('Importar'); }
@@ -856,12 +856,12 @@ function localImportModal(prefill = '') {
 }
 function onLinkCard(v) {
   const o = onMod.__m;
-  if (o?.IMPORT_LINK.test(v) || PLAYLIST_LINK.test(v)) { const src = o?.sourceName(v) ?? 'YouTube'; return `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${/\/album\//.test(v) ? tr`Álbum do ${esc(src.toUpperCase())}` : tr`Playlist do ${esc(src.toUpperCase())}`}</span></div>
+  if (o?.IMPORT_LINK.test(v) || PLAYLIST_LINK.test(v)) { const src = o?.sourceName(v) ?? 'link'; return `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${/\/album\//.test(v) ? tr`Álbum do ${esc(src.toUpperCase())}` : tr`Playlist do ${esc(src.toUpperCase())}`}</span></div>
     <p class="dim" style="margin:8px 0 0">${tr('Ouvir agora, ou importar como uma playlist sua (o que já está no PC toca do arquivo; o resto toca da internet e ⇩ baixa).')}</p>
     <div class="actions"><button class="btn-ghost rt-tech" data-on-pl="${esc(v)}" data-on-pl-name="${esc(src)}">${tr('▶ Ouvir agora')}</button><button class="btn-primary" data-on-import="${esc(v)}">${tr('⇣ Importar playlist')}</button></div></div>`; }
   const id = /(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/.exec(v)?.[1];
-  const w = { key: 'yt:' + id, title: tr('Vídeo do YouTube'), artist: 'YouTube', ytUrl: `https://www.youtube.com/watch?v=${id}`, thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, cover: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, durationMs: 0 };
-  return `<div class="section-h"><h2>${tr('Link do YouTube')}</h2></div><div class="tracks">${onRow(w, true)}</div>`;
+  const w = { key: 'yt:' + id, title: tr('Vídeo da internet'), artist: 'Internet', ytUrl: `https://www.youtube.com/watch?v=${id}`, thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, cover: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, durationMs: 0 };
+  return `<div class="section-h"><h2>${tr('Link de vídeo')}</h2></div><div class="tracks">${onRow(w, true)}</div>`;
 }
 // the top results get their stream ready in the background, so ▶ starts at once
 let rowObs = null;
@@ -980,18 +980,18 @@ $('#view').addEventListener('click', async (e) => {
   else if (d.ytPlay !== undefined || d.ytUrl) {
     const y = d.ytUrl ? { url: d.ytUrl } : ytResults[+d.ytPlay];
     b.classList.add('busy-listen'); toast(tr('Preparando a música…'));
-    try { const trk = await post('/api/remote', { url: y.url, title: y.title, artist: y.artist, durationMs: y.durationMs || undefined }); await (d.ytUrl ? playContext([trk], 0, tr('DO YOUTUBE')) : playWithRadio(trk)); toast(tr('Tocando')); }
+    try { const trk = await post('/api/remote', { url: y.url, title: y.title, artist: y.artist, durationMs: y.durationMs || undefined }); await (d.ytUrl ? playContext([trk], 0, tr('DA INTERNET')) : playWithRadio(trk)); toast(tr('Tocando')); }
     catch (e) { toast(e.message, 'error'); } finally { b.classList.remove('busy-listen'); }
   }
   else if (d.ytList) {
     b.classList.add('busy-listen'); toast(tr('Carregando a playlist…'));
-    try { const list = await api('/api/youtube/playlist?list=' + encodeURIComponent(d.ytList)); if (!list.length) toast(tr('Playlist vazia ou privada'), 'error'); else { await playContext(list, -1, `YOUTUBE • ${d.ytListName}`.toUpperCase()); toast(list.length === 1 ? tr('1 faixa na fila • streaming') : tr`${list.length} faixas na fila • streaming`); } }
+    try { const list = await api('/api/youtube/playlist?list=' + encodeURIComponent(d.ytList)); if (!list.length) toast(tr('Playlist vazia ou privada'), 'error'); else { await playContext(list, -1, `${tr('DA INTERNET')} • ${d.ytListName}`.toUpperCase()); toast(list.length === 1 ? tr('1 faixa na fila • streaming') : tr`${list.length} faixas na fila • streaming`); } }
     catch (e) { toast(e.message, 'error'); } finally { b.classList.remove('busy-listen'); }
   }
   else if (d.upload !== undefined) pickFiles(true);
   else if (d.localPlay !== undefined) pickFiles(false);
   else if (d.ingestUrl !== undefined) {
-    modal(`<h2>${tr('Trazer por link')}</h2><form id="urlForm" class="form"><input type="url" name="url" placeholder="https://www.youtube.com/watch?v=…" required>
+    modal(`<h2>${tr('Trazer por link')}</h2><form id="urlForm" class="form"><input type="url" name="url" placeholder="https://…" required>
       <div class="actions"><button type="button" class="btn-ghost" data-close>${tr('Cancelar')}</button><button class="btn-primary">${tr('Trazer')}</button></div></form>`, {
       onMount: (el, close) => $('#urlForm', el).addEventListener('submit', (ev) => { ev.preventDefault(); ingest({ url: new FormData(ev.target).get('url') }); close(); }),
     });

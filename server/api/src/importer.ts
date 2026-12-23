@@ -124,12 +124,12 @@ async function youtube(listId: string): Promise<ImportSource> {
     const { title, artist } = cleanYtTitle(e.title, e.channel ?? e.uploader ?? '');
     return { title, artist, durationMs: e.duration ? Math.round(e.duration * 1000) : undefined, url: `https://www.youtube.com/watch?v=${e.id}` };
   });
-  return { source: 'youtube', title: (j.title ?? 'YouTube').replace(/^Album - /, ''), cover: j.thumbnails?.at(-1)?.url, items };
+  return { source: 'youtube', title: (j.title ?? 'Playlist').replace(/^Album - /, ''), cover: j.thumbnails?.at(-1)?.url, items };
 }
 
 export async function readSource(url: string): Promise<ImportSource> {
   const s = detectSource(url);
-  if (!s) throw new Error('link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube/YouTube Music');
+  if (!s) throw new Error('link não reconhecido — use uma playlist/álbum do Spotify ou outra playlist pública');
   if (s.source === 'youtube') return youtube(s.id);
   const token = await spotifyToken().catch(() => null);
   if (token) { try { return await spotifyApi(s.kind, s.id, token); } catch { /* fall back to embed */ } }

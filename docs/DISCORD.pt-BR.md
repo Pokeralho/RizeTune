@@ -27,7 +27,7 @@ Pronto: com o Discord aberto, o status muda para **Conectado** e a música apare
 ## O que é enviado
 
 Só para o Discord deste PC: nome da música, artista, álbum, a duração e, nas músicas da internet, a capa pública
-(Deezer / YouTube) e um botão "Ouvir no YouTube". Nunca caminhos de arquivos, o endereço do seu servidor ou
+(Deezer / YouTube) e um botão "Ouvir a música". Nunca caminhos de arquivos, o endereço do seu servidor ou
 capas da sua biblioteca. Em músicas locais aparece o logo do RizeTune no lugar da capa.
 
 ## Problemas

@@ -69,7 +69,7 @@ export function buildActivity(info, { playing = false, positionMs = 0, rate = 1,
   a.assets = info.cover && isHttps(info.cover, IMAGE_MAX)
     ? { large_image: info.cover, ...(album && { large_text: album }), small_image: LOGO, small_text: 'RizeTune' }
     : { large_image: LOGO, ...(album && { large_text: album }) };
-  if (info.url && isHttps(info.url) && YT.test(info.url)) a.buttons = [{ label: tr('Ouvir no YouTube'), url: info.url }];
+  if (info.url && isHttps(info.url) && YT.test(info.url)) a.buttons = [{ label: tr('Ouvir a música'), url: info.url }];
   return a;
 }
 

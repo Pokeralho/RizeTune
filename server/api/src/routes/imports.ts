@@ -126,14 +126,14 @@ export async function importRoutes(app: FastifyInstance) {
       await publish({ type: 'playlist.updated', userId: null, playlistId });
       return reply.code(201).send({ playlistId, importId: imp.rows[0]!.id, name, source: 'spotify', mode, total: ids.length, existing: 0, queued: ids.length, resolving: true });
     }
-    if (!detectSource(req.body.url)) return reply.code(400).send({ error: 'link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube / YouTube Music' });
+    if (!detectSource(req.body.url)) return reply.code(400).send({ error: 'link não reconhecido — use uma playlist/álbum do Spotify ou outra playlist pública' });
     let src;
     try { src = await readSource(req.body.url); } catch (e) { return reply.code(422).send({ error: (e as Error).message }); }
     if (!src.items.length) return reply.code(422).send({ error: 'a playlist está vazia (ou é privada)' });
     const name = (req.body.name?.trim() || src.title || 'Playlist importada').slice(0, 100);
     const pl = await pool.query<{ id: number }>(
       `INSERT INTO playlists (owner_id, name, description, collaborative, source_url) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [req.user.sub, name, `Importada do ${src.source === 'spotify' ? 'Spotify' : 'YouTube'}`, req.body.collaborative ?? false, req.body.url]);
+      [req.user.sub, name, `Importada do ${src.source === 'spotify' ? 'Spotify' : 'link'}`, req.body.collaborative ?? false, req.body.url]);
     const playlistId = pl.rows[0]!.id;
     const imp = await pool.query<{ id: number }>(
       `INSERT INTO playlist_imports (user_id, playlist_id, source, url, title, total, mode) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,

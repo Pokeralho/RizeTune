@@ -61,7 +61,7 @@ const BAD_BITS = /\s*[([](official|oficial|clipe|video|vídeo|lyric|letra|audio|
 export function wantFromYt(y) {
   const parts = y.title.split(/ [-–] /);
   const [artist, title] = parts.length >= 2 ? [parts[0].trim(), parts.slice(1).join(' - ').replace(BAD_BITS, '').trim()] : [String(y.channel || '').replace(/ - Topic$/, ''), y.title.replace(BAD_BITS, '').trim()];
-  return { key: 'yt:' + y.id, title: title || y.title, artist: artist || 'YouTube', album: null, durationMs: y.durationMs || 0, cover: y.thumb, thumb: y.thumb, ytUrl: y.url };
+  return { key: 'yt:' + y.id, title: title || y.title, artist: artist || 'Internet', album: null, durationMs: y.durationMs || 0, cover: y.thumb, thumb: y.thumb, ytUrl: y.url };
 }
 export const youtube = (q) => inv('yt_search', { query: q, kind: 'videos' });
 export const youtubePlaylists = (q) => inv('yt_search', { query: q, kind: 'playlists' });
@@ -165,7 +165,7 @@ export async function similar(seed) {
 
 // ---------------------------------------------------------------- playlists from other platforms (no account, no key)
 export const IMPORT_LINK = /(open\.spotify\.com\/(intl-[a-z-]+\/)?(playlist|album|track)\/|spotify:(playlist|album|track):|spotify\.(app\.)?link\/|deezer\.com\/([a-z]{2}\/)?(playlist|album)\/|link\.deezer\.com\/|deezer\.page\.link\/|music\.apple\.com\/[a-z]{2}\/(playlist|album)\/|youtube\.com\/\S*[?&]list=|youtu\.be\/\S*[?&]list=)/i;
-export const sourceName = (u) => (/spotify/i.test(u) ? 'Spotify' : /deezer/i.test(u) ? 'Deezer' : /apple/i.test(u) ? 'Apple Music' : /youtu/i.test(u) ? 'YouTube' : 'link');
+export const sourceName = (u) => (/spotify/i.test(u) ? 'Spotify' : /deezer/i.test(u) ? 'Deezer' : /apple/i.test(u) ? 'Apple Music' : 'link');
 const page = (url) => inv('web_page', { url });
 const plain = (s) => String(s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
 const keyOf = (pfx, id, artist, title) => (id ? `${pfx}:${id}` : `q:${norm(artist)}|${norm(title)}`);
@@ -245,9 +245,9 @@ export async function readLink(url, onProgress) {
   if (/music\.apple\.com/i.test(url)) return fromApple(url);
   if (/youtu/i.test(url)) {
     const r = await playlistItems(url, 500);
-    return { source: 'YouTube', title: r.title, cover: r.items[0]?.thumb ?? null, items: r.items.map(wantFromYt) };
+    return { source: 'link', title: r.title, cover: r.items[0]?.thumb ?? null, items: r.items.map(wantFromYt) };
   }
-  throw new Error('link não suportado — use Spotify, Deezer, Apple Music ou YouTube');
+  throw new Error('link não suportado — use Spotify, Deezer, Apple Music ou outra playlist pública');
 }
 
 /** Songs without a catalog cover (Spotify / YouTube): look them up on Deezer in the background for cover + album. */
@@ -315,7 +315,7 @@ export async function ytTaste() {
       if (!useYtTaste()) return null; // switched off meanwhile
       await kv.set('ytTaste', t);
       return t;
-    } catch (e) { tasteFail = Date.now(); console.warn('gosto do YouTube', e); dispatchEvent(new Event('rm-yt-session')); return kept; }
+    } catch (e) { tasteFail = Date.now(); console.warn('gosto do servidor de áudio', e); dispatchEvent(new Event('rm-yt-session')); return kept; }
     finally { tasteRun = null; }
   })();
   return tasteRun;

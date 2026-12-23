@@ -100,7 +100,7 @@ fun Root() {
         app.store.sharedVideo.value = null
         if (!com.rizetune.app.data.ServerFeatures.ingest) { app.store.toast.tryEmit(com.rizetune.app.data.ServerFeatures.DISABLED); return@LaunchedEffect }
         app.store.toast.tryEmit(tr("Preparando a música…", "Preparing the song…"))
-        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, both("Do YouTube", "From YouTube")); nav.nowPlaying = true }
+        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, both("Da internet", "From the internet")); nav.nowPlaying = true }
             .onFailure { app.store.toast.tryEmit(tr("Falhou: ${it.message}", "Failed: ${it.message}")) }
     }
 

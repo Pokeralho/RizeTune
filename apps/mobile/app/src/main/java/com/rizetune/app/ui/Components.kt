@@ -299,8 +299,8 @@ fun OverrideDialog(t: Track, onDone: () -> Unit) {
     AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
         title = { Text(tr("Corrigir faixa", "Fix song"), style = Type.h2) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("Substitui o áudio de “${t.title}” para todos. Cole um link do YouTube, SoundCloud ou Bandcamp.", "Replaces the audio of “${t.title}” for everyone. Paste a link from YouTube, SoundCloud or Bandcamp."), style = Type.sub)
-            OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://www.youtube.com/watch?v=…") }, modifier = Modifier.fillMaxWidth())
+            Text(tr("Substitui o áudio de “${t.title}” para todos. Cole um link de vídeo, SoundCloud ou Bandcamp.", "Replaces the audio of “${t.title}” for everyone. Paste a video, SoundCloud or Bandcamp link."), style = Type.sub)
+            OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://…") }, modifier = Modifier.fillMaxWidth())
         } },
         confirmButton = { TextButton(enabled = url.startsWith("https://"), onClick = {
             scope.launch { runCatching { app.api.override(t.id, url.trim()) }.onSuccess { app.store.toast.tryEmit(tr("Override na fila do worker", "Override queued on the worker")) }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) }; onDone() }

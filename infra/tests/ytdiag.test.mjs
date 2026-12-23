@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { diagText, verdict } from '../../apps/web/js/ytdiag.js';
 
 const BOT = 'Sign in to confirm you’re not a bot';
-test('diagnóstico do YouTube: uma frase que diz o que fazer', () => {
+test('diagnóstico da internet: uma frase que diz o que fazer', () => {
   assert.equal(verdict({ ytdlp: null })[1], 'bad');
   assert.match(verdict({ ytdlp: '2026.12.06', engine: 'none', tries: [] })[0], /motor JavaScript/);
   assert.match(verdict({ ytdlp: '1', engine: 'quickjs', tries: [1, 2, 3].map((n) => ({ n, ok: false, error: BOT })) })[0], /VPN/);
-  assert.deepEqual(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }] }), ['O YouTube está funcionando neste PC.', 'ok']);
+  assert.deepEqual(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }] }), ['O servidor de áudio está funcionando neste PC.', 'ok']);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: false, error: BOT }, { n: 2, ok: true }] })[0], /forma de acesso 2/);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /bloqueou/);
 });
@@ -19,12 +19,12 @@ test('diagnóstico copiado tem tudo para pedir ajuda', () => {
   assert.match(t, /há 2 min/);
   assert.match(t, /Teste 1 \(padrão\): falhou/);
 });
-test('bloqueio sugere entrar com a conta do YouTube; com conta, sugere a rede', () => {
+test('bloqueio sugere entrar com a conta do Google; com conta, sugere a rede', () => {
   const all = [1, 2, 3].map((n) => ({ n, ok: false, error: BOT }));
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: false })[0], /Entre com sua conta/);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: true })[0], /mesmo com sua conta/);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /Entrar com sua conta/);
-  assert.match(diagText({ ytdlp: '1', engine: 'node', loggedIn: true, tries: [] }), /Conta do YouTube: conectada/);
+  assert.match(diagText({ ytdlp: '1', engine: 'node', loggedIn: true, tries: [] }), /Conta do Google: conectada/);
 });
 test('bloqueio reconhecido mesmo quando os outros modos falham com outro erro', () => {
   const NOFMT = 'Requested format is not available';
@@ -39,9 +39,9 @@ test('bloqueio reconhecido mesmo quando os outros modos falham com outro erro', 
 
 test('a session YouTube ended asks for a new sign-in, not for another network', () => {
   const d = { ytdlp: '2026.12.12', engine: 'node', loggedIn: false, ended: true, lastError: 'Sign in to confirm you’re not a bot', lastErrorAgo: 5,
-    tries: [{ n: 1, clients: 'sua conta do YouTube', ok: false, error: 'Sign in to confirm you’re not a bot', ms: 2000 }] };
+    tries: [{ n: 1, clients: 'sua conta do Google', ok: false, error: 'Sign in to confirm you’re not a bot', ms: 2000 }] };
   assert.match(verdict(d)[0], /Entre de novo/);
   assert.match(verdict({ ...d, tries: [] })[0], /Entre de novo/);
-  assert.match(diagText(d), /sessão encerrada pelo YouTube/);
+  assert.match(diagText(d), /sessão encerrada/);
   assert.match(verdict({ ...d, ended: false, loggedIn: true })[0], /mesmo com sua conta/);
 });

@@ -51,7 +51,7 @@ test('playing: Listening card with progress bar, cover, album and YouTube button
   assert.equal(a.assets.large_image, trackInfo(online).cover);
   assert.equal(a.assets.large_text, 'Fantastic Magic');
   assert.equal(a.assets.small_image, LOGO);
-  assert.deepEqual(a.buttons, [{ label: 'Ouvir no YouTube', url: online.ytUrl }]);
+  assert.deepEqual(a.buttons, [{ label: 'Ouvir a música', url: online.ytUrl }]);
 });
 
 test('local song: app logo, no button, no path', () => {

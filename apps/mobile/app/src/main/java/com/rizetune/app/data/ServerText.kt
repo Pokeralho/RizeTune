@@ -42,9 +42,11 @@ private val SERVER = mapOf(
     "não consegui ler a playlist do Spotify" to "couldn't read the Spotify playlist",
     "playlist do Spotify vazia ou privada" to "the Spotify playlist is empty or private",
     "a playlist está vazia (ou é privada)" to "the playlist is empty (or private)",
-    "link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube/YouTube Music" to "link not recognized — use a Spotify playlist/album or a YouTube/YouTube Music playlist",
-    "link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube / YouTube Music" to "link not recognized — use a Spotify playlist/album or a YouTube / YouTube Music playlist",
-    "link do YouTube inválido" to "invalid YouTube link",
+    "link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube/YouTube Music" to "link not recognized — use a Spotify playlist/album or another public playlist",
+    "link não reconhecido — use uma playlist/álbum do Spotify ou uma playlist do YouTube / YouTube Music" to "link not recognized — use a Spotify playlist/album or another public playlist",
+    "link do YouTube inválido" to "invalid video link",   // servers up to 0.1.8
+    "link de vídeo inválido" to "invalid video link",
+    "link não reconhecido — use uma playlist/álbum do Spotify ou outra playlist pública" to "link not recognized — use a Spotify playlist/album or another public playlist",
     "deezerId ou url" to "deezerId or url",
     "nenhuma fonte encontrada" to "no source found",
     "nada encontrado no catálogo" to "nothing found in the catalog",
@@ -120,6 +122,7 @@ private val BLEND_ABOUT = Regex("^(\\d+)% de compatibilidade · (.+) · mistura 
 
 /** A playlist's description as shown: the ones the server writes follow the language, anything a person wrote is left alone. */
 fun aboutLabel(text: String): String {
+    if (text == "Importada do YouTube" || text == "Importada do link") return com.rizetune.app.tr("Importada por link", "Imported from a link")
     if (!Lang.en) return text
     IMPORTED.find(text)?.let { return "Imported from ${it.groupValues[1]}" }
     BLEND_ABOUT.find(text)?.let { val (n, vibe, day) = it.destructured; return "$n% match · ${trServer(vibe)} · mix of $day" }

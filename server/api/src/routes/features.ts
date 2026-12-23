@@ -12,18 +12,18 @@ import { matchCatalog, type CatalogTrack } from '../worker/metadata.ts';
 /** Metadata for a YouTube video: clean catalog data when the song exists there, otherwise from the video itself. Audio = that exact video. */
 async function metaFromYoutube(url: string, hint: { title?: string; artist?: string; durationMs?: number }): Promise<{ meta: CatalogTrack; source: string }> {
   const id = /(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/.exec(url)?.[1];
-  if (!id) throw new Error('link do YouTube inválido');
+  if (!id) throw new Error('link de vídeo inválido');
   const source = `https://www.youtube.com/watch?v=${id}`;
   let title = hint.title, artist = hint.artist, durationMs = hint.durationMs;
   if (!title || !artist) {
     const r = await runOk('yt-dlp', ['--no-warnings', '--no-playlist', '--skip-download', '--print', '%(title)s\t%(channel)s\t%(duration)s', '--js-runtimes', 'node', source], { timeoutMs: 45_000 });
     const [t, ch, d] = r.stdout.toString().trim().split('\t');
-    ({ title, artist } = cleanYtTitle(t ?? 'YouTube', ch ?? ''));
+    ({ title, artist } = cleanYtTitle(t ?? 'Internet', ch ?? ''));
     durationMs = Number(d) ? Math.round(Number(d) * 1000) : undefined;
   }
   const dz = await matchCatalog(title!, artist!, durationMs).catch(() => null);
   if (dz) return { meta: await getCatalogTrack(dz), source };
-  return { source, meta: { deezerId: 0, title: title!, artist: artist!, albumArtist: artist!, album: 'YouTube', durationMs: durationMs ?? 0, isrc: null, trackNo: null, discNo: null,
+  return { source, meta: { deezerId: 0, title: title!, artist: artist!, albumArtist: artist!, album: 'Internet', durationMs: durationMs ?? 0, isrc: null, trackNo: null, discNo: null,
     year: null, genre: null, coverUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, coverThumb: null, explicit: false } };
 }
 // ------------------------------------------------------------ YouTube lists → streaming tracks (no download, no catalog lookups: fast)
@@ -51,7 +51,7 @@ async function ytEntriesToTracks(entries: YtEntry[], userId: number): Promise<nu
       if (ids[i]) continue;
       const e = entries[i]!;
       const { title, artist } = cleanYtTitle(e.title, e.channel);
-      ids[i] = await createRemoteTrack({ deezerId: 0, title, artist, albumArtist: artist, album: 'YouTube', durationMs: e.duration ? Math.round(e.duration * 1000) : 0, isrc: null,
+      ids[i] = await createRemoteTrack({ deezerId: 0, title, artist, albumArtist: artist, album: 'Internet', durationMs: e.duration ? Math.round(e.duration * 1000) : 0, isrc: null,
         trackNo: null, discNo: null, year: null, genre: null, coverUrl: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`, coverThumb: null, explicit: false }, urls[i], userId).catch(() => null);
     }
   }));

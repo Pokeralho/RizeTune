@@ -379,8 +379,8 @@ async function mountOnline(root, home) {
   const slotYt = $('[data-online-slot="yt"]', root);
   if (slotYt && ctx.yt?.songs.length >= 4) {
     const items = ctx.yt.songs.slice(0, 24).map((w) => net.dto(w));
-    shelves.set('yt', { kind: 'tracks', items, source: tr('Do seu YouTube') });
-    slotYt.outerHTML = shelfHtml('yt', tr('Do seu YouTube'), tr('As músicas que você mais ouve e curte por lá'), items.map((t, i) => trackCard('yt', t, i)).join(''), true);
+    shelves.set('yt', { kind: 'tracks', items, source: tr('Da sua conta') });
+    slotYt.outerHTML = shelfHtml('yt', tr('Da sua conta'), tr('As músicas que você mais ouve e curte por lá'), items.map((t, i) => trackCard('yt', t, i)).join(''), true);
     bindRow($('[data-shelf="yt"]', root));
   }
   const seed = home.similarSeed;

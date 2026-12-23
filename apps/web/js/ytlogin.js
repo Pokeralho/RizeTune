@@ -18,11 +18,11 @@ async function open() {
 function ask(refused) {
   if (closeModal || document.querySelector('.modal-wrap')) return;
   localStorage.setItem(ASKED, '1');
-  const close = modal(`<p class="modal-kicker rt-tech">${refused ? tr('O YouTube recusou a música') : tr('Antes de começar')}</p>
+  const close = modal(`<p class="modal-kicker rt-tech">${refused ? tr('O servidor de áudio recusou a música') : tr('Antes de começar')}</p>
     <h2>${ended ? tr('Entre de novo com o Google') : tr('Entre com o Google')}</h2>
-    <p>${ended ? tr('O YouTube encerrou a sessão da sua conta neste app. Entre de novo para as músicas da internet voltarem a tocar.') : tr('Para tocar músicas da internet, o RizeTune precisa da sua conta do Google (YouTube). Sem ela, o YouTube costuma bloquear as músicas ou demorar para liberar.')}</p>
-    <p class="dim small">${tr('O login é na página do próprio Google, numa janela separada: o RizeTune não vê sua senha. Se preferir, use uma conta secundária, porque o YouTube pode pedir confirmações nela.')}</p>
-    <p class="dim small">${tr('O que você ouve e curte no YouTube também serve para as sugestões do Início. Essa lista fica só neste PC, e dá para desligar em Ajustes.')}</p>
+    <p>${ended ? tr('O servidor de áudio encerrou a sessão da sua conta neste app. Entre de novo para as músicas da internet voltarem a tocar.') : tr('Para tocar músicas da internet, o RizeTune precisa da sua conta do Google. Sem ela, o servidor de áudio costuma bloquear as músicas ou demorar para liberar.')}</p>
+    <p class="dim small">${tr('O login é na página do próprio Google, numa janela separada: o RizeTune não vê sua senha. Se preferir, use uma conta secundária, porque o servidor de áudio pode pedir confirmações nela.')}</p>
+    <p class="dim small">${tr('O histórico de vídeos e as curtidas da sua conta também servem para as sugestões do Início. Essa lista fica só neste PC, e dá para desligar em Ajustes.')}</p>
     <p class="dim small">${tr('Músicas em arquivos do seu PC tocam sem conta.')}</p>
     <div class="actions"><button class="btn-ghost" data-close>${tr('Agora não')}</button><button class="btn-primary" data-ytlogin-go>${tr('Entrar com o Google')}</button></div>`, {
     onMount: (el) => $('[data-ytlogin-go]', el).addEventListener('click', open),
@@ -37,7 +37,7 @@ export async function mountLoginNotice(root) {
   if (!DESKTOP || (logged ?? (await status())) !== false) return;
   const head = $('.chapter, .album-hero', root);
   if (!head || $('.ytlogin-notice', root)) return;
-  head.insertAdjacentHTML('afterend', `<section class="ytlogin-notice" role="note"><p>${ended ? `<b>${tr('O YouTube encerrou a sessão da sua conta.')}</b> ${tr('Entre de novo para ouvir músicas da internet.')}` : `<b>${tr('Entre com o Google para ouvir músicas da internet.')}</b> ${tr('Sem a conta, o YouTube costuma bloquear.')}`}</p>
+  head.insertAdjacentHTML('afterend', `<section class="ytlogin-notice" role="note"><p>${ended ? `<b>${tr('O servidor de áudio encerrou a sessão da sua conta.')}</b> ${tr('Entre de novo para ouvir músicas da internet.')}` : `<b>${tr('Entre com o Google para ouvir músicas da internet.')}</b> ${tr('Sem a conta, o servidor de áudio costuma bloquear.')}`}</p>
     <button class="btn-primary" data-ytlogin-go>${tr('Entrar com o Google')}</button></section>`);
   $('.ytlogin-notice [data-ytlogin-go]', root).addEventListener('click', open);
 }

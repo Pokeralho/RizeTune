@@ -235,7 +235,7 @@ function openShare(s) {
   const qrText = link && link.length <= SC.QR_MAX ? link : s.code;
   const qr = qrText.length <= SC.QR_MAX ? qrFor(qrText) : null;
   const canNative = !!navigator.share;
-  const linkLabel = link ? tr('Copiar link') : s.kind === 'track' ? tr('Copiar link do YouTube') : null;
+  const linkLabel = link ? tr('Copiar link') : s.kind === 'track' ? tr('Copiar link do vídeo') : null;
   const plain = () => [s.human, link ?? (s.kind === 'track' ? s.yt : null), tr`Código RizeTune: ${s.code}`].filter(Boolean).join('\n');
   let png = null;
   modal(`<p class="modal-kicker rt-tech">${tr`Compartilhar · ${KIND_LABEL[s.kind]}`}</p>
@@ -275,7 +275,7 @@ function openShare(s) {
         if (act === 'code') { const ok = await copy(s.code); toast(ok ? tr('Código copiado') : tr('Não deu para copiar: selecione o código e copie'), ok ? '' : 'error'); }
         else if (act === 'link') {
           const ok = await copy(link ?? `${s.human}\n${s.yt}`);
-          toast(ok ? (link ? tr('Link copiado') : tr('Nome e link do YouTube copiados')) : tr('Não deu para copiar'), ok ? '' : 'error');
+          toast(ok ? (link ? tr('Link copiado') : tr('Nome e link do vídeo copiados')) : tr('Não deu para copiar'), ok ? '' : 'error');
         } else if (act === 'png') { const blob = png ?? (await ready); if (blob) { download(blob, `rizetune-${slug(s.name)}.png`); toast(tr('Imagem salva')); } }
         else if (act === 'file') { download(new Blob([s.file], { type: 'application/json' }), `${slug(s.name)}.rize`); toast(tr('Arquivo .rize salvo')); }
         else if (act === 'native') {
@@ -347,7 +347,7 @@ async function showResult(out, parsed) {
         <p class="oc-where rt-tech${r.where ? '' : ' miss'}">${where}</p></div></div>
       ${r.where ? `<div class="actions"><button class="btn-primary" data-oc="play">${tr('Tocar')}</button><button class="btn-ghost rt-tech" data-oc="queue">${tr('Adicionar à fila')}</button><button class="btn-ghost rt-tech" data-oc="save">${tr('Salvar nas curtidas')}</button></div>`
         : `<p class="dim small">${LOCAL && !PC ? tr('Esta música não está neste aparelho. No app de PC ela toca da internet.') : tr('Não achei esta música por aqui.')}</p>
-           <div class="actions"><a class="btn-ghost rt-tech" href="${esc(SC.youtubeLink(o))}" target="_blank" rel="noopener">${tr('Procurar no YouTube')}</a></div>`}
+           <div class="actions"><a class="btn-ghost rt-tech" href="${esc(SC.youtubeLink(o))}" target="_blank" rel="noopener">${tr('Procurar o vídeo')}</a></div>`}
     </section>`;
     out.onclick = async (e) => {
       const b = e.target.closest('[data-oc]'); if (!b) return;

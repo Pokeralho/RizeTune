@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         val store = com.rizetune.app.App.instance.store
         com.rizetune.app.data.PLAYLIST_LINK.find(text)?.value?.let { store.sharedLink.value = it; return }
         com.rizetune.app.data.VIDEO_LINK.find(text)?.value?.let { store.sharedVideo.value = it; return }
-        store.toast.tryEmit(tr("Envie um link de música/playlist do YouTube ou do Spotify", "Share a song or playlist link from YouTube or Spotify"))
+        store.toast.tryEmit(tr("Envie o link de uma música ou playlist", "Share the link of a song or playlist"))
     }
 
     override fun onStart() {
