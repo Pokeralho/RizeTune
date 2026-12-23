@@ -158,11 +158,11 @@ fun friendlyError(e: Throwable?): String {
     all.firstOrNull { it is StreamResolveException }?.message?.let { return it }
     return when {
         all.any { it is NoMatchException } -> tr("Não achei uma versão confiável dessa música", "No reliable version of this song found")
-        all.any { it is ReCaptchaException || it is SignInConfirmNotBotException } -> tr("O YouTube pediu verificação, tente mais tarde", "Blocked by a YouTube check, try again later")
+        all.any { it is ReCaptchaException || it is SignInConfirmNotBotException } -> tr("O servidor de áudio pediu verificação, tente mais tarde", "The audio server asked for a check, try again later")
         all.any { it is NoAudioException || it is ContentNotAvailableException } -> tr("Vídeo indisponível", "Video unavailable")
         all.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException } -> noInternet()
         all.any { it is InterruptedIOException || it is SocketException } -> tr("A conexão caiu, tente de novo", "The connection dropped, try again")
-        all.any { it is ExtractionException } -> tr("O YouTube mudou algo, atualize o app", "Something changed on YouTube, update the app")
+        all.any { it is ExtractionException } -> tr("O servidor de áudio mudou algo, atualize o app", "Something changed on the audio server, update the app")
         all.any { it is IOException } -> tr("Falha de conexão, tente de novo", "Connection failed, try again")
         else -> tr("Algo deu errado, tente de novo", "Something went wrong, try again")
     }

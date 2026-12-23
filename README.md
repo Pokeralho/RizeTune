@@ -46,7 +46,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 | **Desktop** (Windows, Linux) | Tauri 2 app that opens your server, with Mini Player, tray and Discord Rich Presence. | Yes |
 | **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet, for which you sign in with a Google (YouTube) account. | No |
 | **Android** | Native app (Kotlin, Jetpack Compose, Media3) connected to your server, with offline downloads. Android 8.0 or later. | Yes |
-| **Android Local** | Plays the music on the phone, with no server. It can also search, play and download songs from the internet. Signing in with Google is optional: it brings your YouTube history, likes and playlists to Home. Android 8.0 or later. | No |
+| **Android Local** | Plays the music on the phone, with no server. It can also search, play and download songs from the internet. Signing in with Google is optional: it brings the music and podcasts from your YouTube history, likes and playlists to Home. Has a podcast section, gestures you draw yourself, and can play when headphones connect. Android 8.0 or later. | No |
 
 Every server also serves a browser version of the Local edition at `/local/`, which plays music from the device you open it on.
 

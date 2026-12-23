@@ -15,7 +15,18 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -119,6 +130,15 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val ab by app.hub.ab.collectAsState()
     val abMine = ab.trackId == t.id && jam == null   // a Jam keeps everyone at the same second: no loop
     var dragY by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // the cover follows the finger sideways: another song. The new one comes in from the side the queue moved to
+    var coverX by remember { mutableFloatStateOf(0f) }
+    var cameFrom by remember { mutableIntStateOf(ui.index) }
+    LaunchedEffect(ui.index) { cameFrom = ui.index }
+    val songChange: AnimatedContentTransitionScope<Track>.() -> ContentTransform = {
+        val s = if (ui.index >= cameFrom) 1 else -1
+        (slideInHorizontally(RizeMotion.sheet()) { s * it / 3 } + fadeIn(RizeMotion.tween(160))) togetherWith (slideOutHorizontally(RizeMotion.sheet()) { -s * it / 3 } + fadeOut(RizeMotion.tween(110)))
+    }
     val (m1, m2) = rememberMood(t.album.coverHash)
     val c1 by animateColorAsState(m1, tween(700), label = "m1")
     val c2 by animateColorAsState(m2, tween(700), label = "m2")
@@ -136,8 +156,20 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val land = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val coverScale by animateFloatAsState(if (ui.playing) 1f else 0.9f, RizeMotion.vinyl(), label = "breath")
 
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(PlayerAsk.what) {
+        when (PlayerAsk.what ?: return@LaunchedEffect) { Act.QUEUE -> showQueue = true; Act.EQ -> showDsp = true; Act.ADD -> showAdd = true; Act.LYRICS -> mode = if (mode == "lyrics") "cinema" else "lyrics"; else -> Unit }
+        PlayerAsk.what = null
+    }
     Box(Modifier.fillMaxSize().graphicsLayer { translationY = dragY.coerceAtLeast(0f) }.background(Rize.Void)
-        .pointerInput(Unit) { detectVerticalDragGestures(onDragEnd = { if (dragY > 260) onClose(); dragY = 0f }, onDragCancel = { dragY = 0f }) { _, d -> dragY += d } }) {
+        // follows the finger down; a flick or a third of the way closes it, else it springs back. A flick up opens the queue
+        .draggable(rememberDraggableState { dragY += it }, Orientation.Vertical, onDragStopped = { v ->
+            val dp = density.density
+            when {
+                dragY > 0 && (v > 900 * dp || dragY > 170 * dp && v > -200 * dp) -> close()
+                else -> { if (dragY < -40 * dp || v < -900 * dp) touched(Touch.PLAYER_UP, nav); animate(dragY.coerceAtLeast(0f), 0f, v.coerceAtLeast(0f), RizeMotion.vinyl()) { y, _ -> dragY = y } }
+            }
+        })) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
             drawRect(Rize.Void)
@@ -163,13 +195,24 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Text(tr("Tocando de ${ui.source.text}", "Playing from ${ui.source.text}"), style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val stage: @Composable (Modifier) -> Unit = { mod ->
-                Box(mod, contentAlignment = Alignment.Center) {
-                    if (mode != "lyrics") {
-                        Box((if (land) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth(0.88f)).aspectRatio(1f).scale(coverScale).shadow(if (Look.skin == "capa") 0.dp else 18.dp, CornerLg)
-                            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { haptic(Haptic.Light); VisualState.open = true }) }) {   // double-tap the cover → visualizer
-                            Cover(t.album.coverHash, 1024, Modifier.fillMaxSize(), CornerLg, art = t.localArt)
+                AnimatedContent(mode == "lyrics", mod, transitionSpec = { fadeIn(RizeMotion.tween(180)) togetherWith fadeOut(RizeMotion.tween(100)) }, contentAlignment = Alignment.Center, label = "stage") { words ->
+                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (!words) {
+                        Box((if (land) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth(0.88f)).aspectRatio(1f)
+                            .draggable(rememberDraggableState { coverX += it }, Orientation.Horizontal, onDragStopped = { v ->
+                                val dp = density.density
+                                if (coverX < -90 * dp || v < -700 * dp && coverX < 0) { haptic(Haptic.Tick); touched(Touch.COVER_LEFT, nav) }
+                                else if (coverX > 90 * dp || v > 700 * dp && coverX > 0) { haptic(Haptic.Tick); touched(Touch.COVER_RIGHT, nav) }
+                                animate(coverX, 0f, 0f, RizeMotion.vinyl()) { x, _ -> coverX = x }
+                            }).graphicsLayer { translationX = coverX * 0.7f; alpha = 1f - (kotlin.math.abs(coverX) / size.width).coerceIn(0f, 0.5f) }
+                            .scale(coverScale)
+                            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { haptic(Haptic.Light); touched(Touch.COVER_TWICE, nav) }, onLongPress = { haptic(Haptic.Success); touched(Touch.COVER_HOLD, nav) }) }) {
+                            AnimatedContent(t, contentKey = { it.id }, transitionSpec = songChange, label = "cover") { shown ->
+                                Cover(shown.album.coverHash, 1024, Modifier.fillMaxSize().shadow(if (Look.skin == "capa") 0.dp else 18.dp, CornerLg), CornerLg, art = shown.localArt)
+                            }
                         }
                     } else LyricsView(lyrics, ui.playing, c1) { app.hub.seekTo(it) }
+                  }
                 }
             }
             val controls: @Composable ColumnScope.() -> Unit = {
@@ -179,9 +222,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.title, style = Type.display.copy(fontSize = Type.big(36)), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (streamed || t.album.title == com.rizetune.app.data.NO_ALBUM.pt) t.artist.label else "${t.artist.label} · ${t.album.label}", style = Type.sub.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = if (streamed) Modifier else Modifier.clickable { onClose(); nav.go(Route.Artist(t.artist.id)) })
+                    AnimatedContent(t, contentKey = { it.id }, transitionSpec = { fadeIn(RizeMotion.tween(180, 40)) togetherWith fadeOut(RizeMotion.tween(90)) }, label = "title") { s ->
+                        val page = s.id > 0 && !s.podcast   // songs from the internet and podcasts have no artist page
+                        Column {
+                            Text(s.title, style = Type.display.copy(fontSize = Type.big(if (s.podcast) 26 else 36)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(if (!page || s.album.title == com.rizetune.app.data.NO_ALBUM.pt) s.artist.label else "${s.artist.label} · ${s.album.label}", style = Type.sub.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = if (!page) Modifier else Modifier.clickable { onClose(); nav.go(Route.Artist(s.artist.id)) })
+                        }
+                    }
                 }
                 if (streamed) StreamDownloadButton(t)
                 run {

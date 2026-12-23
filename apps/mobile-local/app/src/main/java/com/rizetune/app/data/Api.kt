@@ -43,7 +43,7 @@ import kotlin.math.abs
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** What an import made: the new playlist and how much of the original came through ([missingOf] = songs the original has, when not all came). */
-data class ImportResult(val playlistId: Int, val total: Int, val existing: Int, val name: String, val source: String, val missingOf: Int, val cut: Boolean)
+data class ImportResult(val playlistId: Int, val total: Int, val existing: Int, val name: String, val source: String, val missingOf: Int, val cut: Boolean, val left: Int = 0)
 
 /** A playlist cover picked on the phone is copied whole: past this it is refused. */
 private const val MAX_COVER = 20L * 1024 * 1024
@@ -74,16 +74,24 @@ class Api(private val session: Session, private val ctx: Context) {
 
     /** The user's own YouTube (optional): history, likes and playlists for Início. */
     val youtube by lazy { YouTubeAccount(ctx, http) }
-    suspend fun refreshYouTube(force: Boolean = false) = youtube.refresh(force) { y ->
-        val id = y.url.substringAfter("v=")
-        online.playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 40)
+    suspend fun refreshYouTube(force: Boolean = false) {
+        youtube.refresh(force) { y ->
+            val id = y.url.substringAfter("v=")
+            online.playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 40)
+        }
+        youtube.sortOldLists()
+    }
+    /** The episodes of a podcast playlist, account's own or public. */
+    suspend fun episodes(url: String): List<Track> {
+        val mine = if (youtube.state.value == YouTubeAccount.State.IN) catching { youtube.playlist(url) }.getOrDefault(emptyList()) else emptyList()
+        return mine.ifEmpty { online.playlist(url, 100, long = true).second }.map(online::episodeTrack).distinctBy { it.id }
     }
     /** A playlist of the account → a playlist on the phone (the one made last time, while it exists). */
     suspend fun openYouTubeList(ctx: Context, l: YtList): Int {
         val key = "ytlist:" + l.url.substringAfter("list=")
         val old = store.prefs.getInt(key, 0)
-        if (old != 0 && store.playlists().any { it.id == old && it.description == "Importada do YouTube" }) return old
-        return importLink(ctx, l.url, l.title, onProgress = { _, _ -> }).playlistId.also { store.prefs.edit().putInt(key, it).apply() }
+        if (old != 0 && store.playlists().any { it.id == old && importedByLink(it.description) }) return old
+        return importLink(ctx, l.url, l.title, anyway = true, onProgress = { _, _ -> }).playlistId.also { store.prefs.edit().putInt(key, it).apply() }
     }
 
     init { bg.launch { File(ctx.filesDir, "lyrics2").deleteRecursively() } } // old cache, keyed by MediaStore id (ids change on rescans)
@@ -108,7 +116,11 @@ class Api(private val session: Session, private val ctx: Context) {
     private val generation = java.util.concurrent.atomic.AtomicInteger()
     fun invalidate() { generation.incrementAndGet(); cache = null }
 
-    private suspend fun all(): List<Track> = cache ?: mutex.withLock {
+    /** The songs. Podcasts are apart ([podcasts]): they never reach albums, artists, mixes, shuffle or the Recap. */
+    private suspend fun all(): List<Track> = everything().let { l -> if (l.none { it.podcast }) l else l.filterNot { it.podcast } }
+    /** Podcast episodes on the phone, newest first. */
+    suspend fun podcasts(): List<Track> = everything().filter { it.podcast }.sortedByDescending { it.raw.optLong("addedAt") }
+    private suspend fun everything(): List<Track> = cache ?: mutex.withLock {
         cache ?: run { val g = generation.get(); scan().also { if (g == generation.get()) cache = it } }
     }
 
@@ -118,17 +130,18 @@ class Api(private val session: Session, private val ctx: Context) {
             MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATE_ADDED, "album_artist", MediaStore.Audio.Media.DATA)
+        cols += MediaStore.Audio.Media.IS_PODCAST
         if (Build.VERSION.SDK_INT >= 30) { cols += MediaStore.Audio.Media.GENRE; cols += MediaStore.Audio.Media.BITRATE }
         val minMs = store.prefs.getLong("minDurationMs", 30_000)
         val out = mutableListOf<Track>()
         val overrides = runCatching { online.overrides() }.getOrDefault(emptyMap())
-        var where = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
+        var where = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_PODCAST} != 0) AND ${MediaStore.Audio.Media.DURATION} >= ?"
         // WhatsApp (and WhatsApp Business) keep voice notes / received audio under …/WhatsApp/Media/… — not music
         if (hideWhatsApp) where += " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/WhatsApp%' AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%com.whatsapp%'"
         val dirCounts = HashMap<String, Int>()
         val scanned = ctx.contentResolver.query(col, cols.toTypedArray(), where, arrayOf(minMs.toString()), null)?.use { c ->
             fun idx(n: String) = c.getColumnIndex(n)
-            val iGenre = idx("genre"); val iBitrate = idx("bitrate"); val iAlbumArtist = idx("album_artist")
+            val iGenre = idx("genre"); val iBitrate = idx("bitrate"); val iAlbumArtist = idx("album_artist"); val iPodcast = idx(MediaStore.Audio.Media.IS_PODCAST)
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val name = c.getString(10) ?: ""
@@ -145,6 +158,7 @@ class Api(private val session: Session, private val ctx: Context) {
                 val split = if (artist == NO_ARTIST.pt) splitTitle(tagTitle) else null // "Artist - Title.mp3" with no tags
                 val raw = JSONObject().put("addedAt", c.getLong(12)).put("albumArtist", albumArtist ?: split?.first ?: artist).put("year", c.getInt(11)).put("path", path)
                 split?.let { raw.put("tagTitle", tagTitle) }
+                if (podcastFile(iPodcast >= 0 && c.getInt(iPodcast) != 0, path, if (iGenre >= 0) c.getString(iGenre) else null, c.getString(4), tagTitle, c.getLong(6))) raw.put("podcast", true)
                 out += Track(
                     id = id.toInt(), title = split?.second ?: tagTitle,
                     trackNo = c.getInt(7).takeIf { it > 0 }?.rem(1000), durationMs = c.getLong(6),
@@ -200,7 +214,7 @@ class Api(private val session: Session, private val ctx: Context) {
     }
 
     suspend fun tracks(limit: Int = 100_000) = all().take(limit)
-    suspend fun track(id: Int) = all().first { it.id == id }
+    suspend fun track(id: Int) = everything().first { it.id == id }
     suspend fun albums() = toAlbums(all()).sortedWith(compareBy({ it.title == NO_ALBUM.pt }, { norm(it.artist.name) }, { it.year ?: 0 }, { norm(it.title) }))
     suspend fun recentlyAdded() = toAlbums(all()).sortedByDescending { a -> a.tracks.maxOf { it.raw.optLong("addedAt") } }
     suspend fun album(id: Int) = toAlbums(all().filter { it.album.id == id }).first()
@@ -210,11 +224,11 @@ class Api(private val session: Session, private val ctx: Context) {
         return Artist(id, ts.first().artist.name, ts.map { it.album.id }.distinct().size, toAlbums(ts).sortedBy { it.year ?: 0 })
     }
     suspend fun search(s: String): SearchResult {
-        val lib = all()
+        val lib = all(); val every = everything()
         return withContext(Dispatchers.Default) {
             val words = norm(s).split(SPACES).filter { it.isNotEmpty() }
             fun hit(x: String) = norm(x).let { n -> words.all { it in n } }
-            val ts = lib.filter { hit("${it.title} ${it.artist.name} ${it.album.title}") }
+            val ts = every.filter { hit("${it.title} ${it.artist.name} ${it.album.title}") }
             val artists = lib.groupBy { it.artist.id }.map { (id, ts) -> Artist(id, ts.first().artist.name, ts.map { it.album.id }.distinct().size) }
             SearchResult(ts.take(200), toAlbums(lib).filter { hit("${it.title} ${it.artist.name}") }.take(24), artists.filter { hit(it.name) }.sortedBy { norm(it.name) }.take(24))
         }
@@ -230,7 +244,7 @@ class Api(private val session: Session, private val ctx: Context) {
         return store.likes().flatMapTo(HashSet()) { l -> songAliases(l.id, l.key, done).first }
     }
     suspend fun likes(): List<Track> {
-        val byId = all().associateBy { it.id }
+        val byId = everything().associateBy { it.id }
         return store.likes().mapNotNull { l -> l.online?.let { catching { trackOf(it, byId) }.getOrNull() } ?: byId[l.id] }.distinctBy { it.id }
     }
     /** Songs from the internet can be liked too: the song itself is kept with the like. Any earlier like of the same song is replaced / removed. */
@@ -256,10 +270,18 @@ class Api(private val session: Session, private val ctx: Context) {
     }
     /** Graded songs with their grade: highest first, the latest graded first within a grade. */
     suspend fun gradeTracks(): List<Pair<Track, Int>> {
-        val byId = all().associateBy { it.id }
+        val byId = everything().associateBy { it.id }
         return store.grades().entries.sortedWith(compareByDescending<Map.Entry<Int, Grade>> { it.value.g }.thenByDescending { it.value.at })
             .mapNotNull { (id, gr) -> (gr.online?.let { catching { trackOf(it, byId) }.getOrNull() } ?: byId[id])?.let { it to gr.g } }
             .distinctBy { it.first.id }
+    }
+
+    /** A saved queue entry (see SavedQueue) → the song, or null when its file is gone. */
+    suspend fun queued(l: List<com.rizetune.app.playback.SavedQueue.Entry>): List<Track?> {
+        val byId = if (l.any { it.id > 0 }) everything().associateBy { it.id } else emptyMap()
+        return l.map { e ->
+            e.online?.let { o -> catching { trackOf(o, byId) }.getOrNull()?.also { if (e.podcast) it.raw.put("podcast", true) } } ?: byId[e.id]
+        }
     }
 
     /** An entry that came from the internet: the downloaded copy once it is on the phone, else a stream. */
@@ -268,8 +290,8 @@ class Api(private val session: Session, private val ctx: Context) {
         return online.done.value[w.key]?.let { byId[it] } ?: online.streamTrack(w)
     }
 
-    suspend fun playlists(): List<Playlist> { val byId = all().associateBy { it.id }; return store.playlists().map { it.toModel(byId, withTracks = false) } }
-    suspend fun playlist(id: Int): Playlist { val byId = all().associateBy { it.id }; return store.playlists().first { it.id == id }.toModel(byId, withTracks = true) }
+    suspend fun playlists(): List<Playlist> { val byId = everything().associateBy { it.id }; return store.playlists().map { it.toModel(byId, withTracks = false) } }
+    suspend fun playlist(id: Int): Playlist { val byId = everything().associateBy { it.id }; return store.playlists().first { it.id == id }.toModel(byId, withTracks = true) }
     suspend fun createPlaylist(name: String, collaborative: Boolean, trackIds: List<Int> = emptyList()): Int = store.createPlaylist(name, trackIds)
     suspend fun addToPlaylist(id: Int, trackIds: List<Int>) = store.addToPlaylist(id, trackIds)
     /** Like [addToPlaylist], for any song (from the phone or streaming). */
@@ -280,9 +302,11 @@ class Api(private val session: Session, private val ctx: Context) {
     /**
      * A playlist or album from Spotify, Deezer, Apple Music or YouTube → a playlist on the phone.
      * Songs already on the phone link to the file; the rest stream on demand (⇩ keeps them).
+     * A playlist that is not music throws [NotMusicException] unless [anyway].
      */
-    suspend fun importLink(ctx: Context, url: String, name: String?, onProgress: (Int, Int) -> Unit): ImportResult {
+    suspend fun importLink(ctx: Context, url: String, name: String?, anyway: Boolean = false, onProgress: (Int, Int) -> Unit): ImportResult {
         val r = Links.read(ctx, http, online, url, youtube.takeIf { it.state.value == YouTubeAccount.State.IN }, onProgress)
+        if (r.kind != ListKind.MUSIC && !anyway) throw NotMusicException(r.kind)
         if (r.items.isEmpty()) throw IllegalStateException(tr("playlist vazia ou privada", "the playlist is empty or private"))
         val mine = HashMap<String, Int>()
         for (t in all()) mine.putIfAbsent(importKey(t.artist.name, t.title), t.id)
@@ -291,7 +315,7 @@ class Api(private val session: Session, private val ctx: Context) {
         val items = r.items.map { w ->
             (mine[importKey(w.artist, w.title)]?.also { existing++ } ?: streamTrackId(w.key)) to Online.wantJson(w)
         }
-        val id = store.createImported(name?.takeIf { it.isNotBlank() } ?: r.title, "Importada do ${r.source}", r.cover, items)
+        val id = store.createImported(name?.takeIf { it.isNotBlank() } ?: r.title, importedFrom(r.source), r.cover, items)
         // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
         val need = r.items.filter { it.deezerId == null && (it.cover == null || it.cover.contains("ytimg")) }
         if (need.isNotEmpty()) bg.launch {
@@ -306,7 +330,7 @@ class Api(private val session: Session, private val ctx: Context) {
                 flush()
             }.onFailure { android.util.Log.w("RizeTune", "import: enrichment stopped", it) }
         }
-        return ImportResult(id, r.items.size, existing, name?.takeIf { it.isNotBlank() } ?: r.title, r.source, r.missingOf, r.cut)
+        return ImportResult(id, r.items.size, existing, name?.takeIf { it.isNotBlank() } ?: r.title, r.source, r.missingOf, r.cut, r.left)
     }
     private fun importKey(artist: String, title: String) = norm(artist).split(' ')[0] + "|" + norm(title)
     /** A playlist's songs got better metadata in the background (import enrichment). */
@@ -592,7 +616,7 @@ class Api(private val session: Session, private val ctx: Context) {
     // ---------------------------------------------------------------- backup / wipe
     /** Likes, grades, playlists, history and the downloads index (clean tags of downloaded songs, songs linked to files). */
     suspend fun exportBackup(): String {
-        val index = JSONObject().apply { for (t in all()) if (t.id > 0) put(t.id.toString(), songKey(t.artist.name, t.title)) }
+        val index = JSONObject().apply { for (t in everything()) if (t.id > 0) put(t.id.toString(), songKey(t.artist.name, t.title)) }
         return withContext(Dispatchers.IO) { store.export(online.exportIndex(), index) }
     }
     /**

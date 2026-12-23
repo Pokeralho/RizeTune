@@ -31,6 +31,7 @@ class App : Application() {
     lateinit var scrobbler: Scrobbler; private set
     lateinit var hub: PlayerHub; private set
     lateinit var live: Live; private set
+    lateinit var headset: com.rizetune.app.playback.Headset; private set
     val store = Store()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -55,6 +56,8 @@ class App : Application() {
             }.build()
         }
         refresh()
+        scope.launch { runCatching { hub.restoreLast() } }
+        headset = com.rizetune.app.playback.Headset(this, hub, scope).also { it.watch() }
         // new songs copied to the phone show up by themselves
         runCatching {
             contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, object : ContentObserver(Handler(Looper.getMainLooper())) {

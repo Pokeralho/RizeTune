@@ -46,7 +46,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 | **Desktop** (Windows, Linux) | App Tauri 2 que abre o seu servidor, com Mini Player, bandeja e Discord Rich Presence. | Sim |
 | **Desktop Local** (Windows, Linux) | Player offline: a interface vem dentro do app e toca as pastas de música do PC. Também busca, toca e baixa músicas da internet, e para isso você entra com uma conta do Google (YouTube). | Não |
 | **Android** | App nativo (Kotlin, Jetpack Compose, Media3) conectado ao seu servidor, com downloads offline. Android 8.0 ou mais recente. | Sim |
-| **Android Local** | Toca as músicas do celular, sem servidor. Também busca, toca e baixa músicas da internet. Entrar com o Google é opcional: traz para o Início seu histórico, suas curtidas e suas playlists do YouTube. Android 8.0 ou mais recente. | Não |
+| **Android Local** | Toca as músicas do celular, sem servidor. Também busca, toca e baixa músicas da internet. Entrar com o Google é opcional: traz para o Início as músicas e os podcasts do seu histórico, das suas curtidas e das suas playlists do YouTube. Tem seção de podcasts, gestos que você mesmo desenha, e pode tocar ao conectar o fone. Android 8.0 ou mais recente. | Não |
 
 Todo servidor também oferece uma versão da edição Local para o navegador em `/local/`, que toca a música do aparelho em que ela é aberta.
 

@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
@@ -143,11 +144,15 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 applyDsp()
                 loadGain()
                 publish()
+                if (restoring) return   // nobody pressed play yet: nothing goes to the internet
                 warmNext()
                 current()?.let { api.prefetchLyrics(it) }
                 if (exo.playbackState == Player.STATE_READY) topUpRadio()
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { accumulate(); publish() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && playedMs == 0L && playingSince == 0L) scrobbleStart = Instant.now().toString()   // it may have waited paused since the app opened
+                accumulate(); publish()
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepEndOfTrack()
                 publish()
@@ -174,6 +179,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         })
         scope.launch { dsp.state.collect { applyDsp(); loadGain() } }
         scope.launch { while (isActive) { delay(500); jamTick() } }
+        scope.launch { while (isActive) { delay(10_000); if (exo.isPlaying) savePlace() } }
     }
 
     /** Songs from the internet take a moment to resolve (match + stream URL): do the next one while this one plays. */
@@ -212,7 +218,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val chain = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
         chain.firstOrNull { it is StreamResolveException }?.let { return it.message ?: friendlyError(it) }
         return when {
-            httpRefused(error) -> tr("O YouTube recusou o áudio dessa música", "The audio of this song was refused by YouTube")
+            httpRefused(error) -> tr("O servidor recusou o áudio dessa música", "The server refused the audio of this song")
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> com.rizetune.app.data.noInternet()
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> tr("A conexão caiu, tente de novo", "The connection dropped, try again")
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> tr("O arquivo dessa música não existe mais", "The file of this song no longer exists")
@@ -264,7 +270,60 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** "Playing" for the UI = the user wants it to play (also while it buffers), minus a fade-out in progress. */
     private fun wantsPlay() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
 
+    // ---------------------------------------------------------------- the last queue, kept between starts
+    private val queueFile = java.io.File(ctx.filesDir, "last-queue.json")
+    private val place = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE)
+    private var saved: SavedQueue? = null
+    private var savedTracks: List<Track>? = null
+    private var saveJob: Job? = null
+    private var restoring = false
+    private val restoreLock = kotlinx.coroutines.sync.Mutex()
+
+    private fun saveSoon() {
+        if (restoring || tracks.isEmpty()) return   // an emptied player keeps what was there for the next time
+        saveJob?.cancel()
+        saveJob = scope.launch { delay(700); savePlace() }
+    }
+    private suspend fun savePlace() {
+        val list = tracks; val i = exo.currentMediaItemIndex; val pos = exo.currentPosition; val t = current() ?: return
+        if (jamSend != null || i !in list.indices) return
+        if (t.podcast) podcastPlace(t, pos)
+        place.edit().putInt("i", i).putInt("id", t.id).putLong("pos", pos).apply()
+        if (savedTracks === list && saved?.covers(i) == true) return
+        val q = SavedQueue.of(list, i, ui.value.source) { x -> api.online.wantOf(x)?.let(Online::wantJson) }
+        saved = q; savedTracks = list
+        kotlinx.coroutines.withContext(Dispatchers.IO) { catching { com.rizetune.app.data.writeAtomic(queueFile, q.toJson()) } }
+    }
+    /** Puts the last queue back in the player, paused where it stopped. True when the player has something to play. */
+    suspend fun restoreLast(): Boolean = restoreLock.withLock {
+        if (exo.mediaItemCount > 0) return true
+        val gen = queueGen
+        val q = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { SavedQueue.parse(queueFile.readText()) }.getOrNull() } ?: return false
+        val found = catching { api.queued(q.entries) }.getOrNull() ?: return false
+        if (exo.mediaItemCount > 0 || gen != queueGen) return exo.mediaItemCount > 0   // the user was faster
+        val at = place.getInt("i", 0) - q.from
+        val list = found.filterNotNull()
+        if (list.isEmpty()) return false
+        val cur = found.getOrNull(at)
+        val start = if (cur != null) found.take(at).count { it != null } else 0
+        restoring = true
+        tracks = list; original = list
+        ui.update { it.copy(source = q.source) }
+        exo.setMediaItems(list.map(::item), start, if (cur != null && cur.id == place.getInt("id", 0)) place.getLong("pos", 0) else 0)
+        restoring = false
+        publish()
+        true
+    }
+
+    /** Where each podcast episode stopped; one that is nearly over starts again. */
+    private val episodes = ctx.getSharedPreferences("episodes", Context.MODE_PRIVATE)
+    private fun podcastPlace(t: Track, pos: Long) = episodes.edit().apply { if (pos > 30_000 && pos < durationMs() - 60_000) putLong("${t.id}", pos) else remove("${t.id}") }.apply()
+    fun episodePlace(t: Track): Long = if (t.podcast) episodes.getLong("${t.id}", 0) else 0
+    /** Podcasts play in order, from where each one stopped, whatever the shuffle setting is. */
+    fun playEpisodes(list: List<Track>, index: Int, source: Phrase) = load(list, index, source, Shuffle.OFF)
+
     private fun publish() {
+        saveSoon()
         ui.update { it.copy(track = current(), playing = wantsPlay(), buffering = exo.playbackState == Player.STATE_BUFFERING, queue = tracks, index = exo.currentMediaItemIndex) }
         onStateChanged?.invoke()
     }
@@ -526,7 +585,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             val start = if (mode == Shuffle.OFF) ordered.indexOf(first) else 0
             tracks = ordered; original = list
             ui.update { it.copy(source = source, error = null) }
-            exo.setMediaItems(ordered.map(::item), start, 0)
+            exo.setMediaItems(ordered.map(::item), start, episodePlace(first))
             exo.prepare(); exo.play()
             publish()
         }
@@ -540,6 +599,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     /** Played from search: this song now, then similar ones (YouTube Mix; the phone's own library when offline), refilled as it plays. */
     fun playWithRadio(t: Track) {
+        if (t.podcast) return playEpisodes(listOf(t), 0, both("Podcasts"))
         radioPool.clear()
         playContext(listOf(t), 0, both("Rádio • ${t.title}", "Radio • ${t.title}"))
         radioOn = true
@@ -664,13 +724,13 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         } else if (pausing) {
             pausing = false; publishPausing(false); fadeTo(1f, 140)
         } else {
-            if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+            if (exo.playbackState == Player.STATE_IDLE) { exo.prepare(); warmNext(); current()?.let { api.prefetchLyrics(it) } }
             fadeJob?.cancel(); fadeLevel = 0f; pushVolume()
             exo.play(); fadeInWhenReady(200)
         }
     }
     private fun publishPausing(p: Boolean) { ui.update { it.copy(playing = !p && exo.playWhenReady) }; onStateChanged?.invoke() }
-    fun play() { if (!wantsPlay()) toggle() }
+    fun play() { if (exo.mediaItemCount > 0 && !wantsPlay()) toggle() }
     fun pause() { if (wantsPlay()) toggle() }
     fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART) startRadio(it) } }
     fun prev() { if (jam("jam.prev")) return; dipAround { if (exo.currentPosition > 3000 || !exo.hasPreviousMediaItem()) exo.seekTo(0) else exo.seekToPreviousMediaItem() } }

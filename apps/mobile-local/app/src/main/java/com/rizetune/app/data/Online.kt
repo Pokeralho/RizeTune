@@ -50,7 +50,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A YouTube result (rare songs, covers, live versions). */
 data class YtItem(val url: String, val title: String, val channel: String, val durationMs: Long, val thumb: String?)
 /** A YouTube playlist found in search. */
-data class YtList(val url: String, val title: String, val channel: String, val count: Long, val thumb: String?)
+data class YtList(val url: String, val title: String, val channel: String, val count: Long, val thumb: String?,
+                  /** what it holds, once its videos were looked at (null = not yet) */
+                  val kind: ListKind? = null)
 
 /** What a download/stream needs: clean metadata (Deezer when available) + where the audio comes from. */
 data class Want(val key: String, val title: String, val artist: String, val album: String?, val durationMs: Long, val cover: String?,
@@ -143,8 +145,8 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     /** The songs of a YouTube playlist (or a Mix), following pages up to [max]. Long videos (sets, albums in one file) are skipped. */
     suspend fun playlistItems(url: String, max: Int = 150): List<YtItem> = playlist(url, max).second
 
-    /** A YouTube playlist's name and songs (see [playlistItems]). */
-    suspend fun playlist(url: String, max: Int = 150): Pair<String, List<YtItem>> = withContext(Dispatchers.IO) {
+    /** A YouTube playlist's name and songs (see [playlistItems]); [long]: the long videos too (podcasts). */
+    suspend fun playlist(url: String, max: Int = 150, long: Boolean = false): Pair<String, List<YtItem>> = withContext(Dispatchers.IO) {
         val yt = ServiceList.YouTube
         val info = org.schabi.newpipe.extractor.playlist.PlaylistInfo.getInfo(yt, url)
         val out = info.relatedItems.toMutableList()
@@ -154,7 +156,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             if (more.items.isEmpty()) break
             out += more.items; page = more.nextPage
         }
-        info.name to out.filterIsInstance<StreamInfoItem>().filter { it.duration in 1..1199 && it.streamType !in LIVE }.take(max).map {
+        info.name to out.filterIsInstance<StreamInfoItem>().filter { it.duration > 0 && (long || it.duration < 1200) && it.streamType !in LIVE }.take(max).map {
             YtItem(it.url, it.name, it.uploaderName ?: "", it.duration * 1000, it.thumbnails.maxByOrNull { t -> t.width }?.url)
         }
     }
@@ -261,6 +263,9 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             replayGainDb = null, bpm = null, energy = null, genre = null, hasWaveform = false, lyrics = null, sha256 = null,
             remote = true, localUri = lazyUri(w), localArt = w.cover,
             raw = JSONObject().put("online", true).put("wantKey", w.key).put("ytUrl", w.ytUrl ?: "").put("deezerId", w.deezerId ?: 0L))
+
+    /** An episode of a podcast: like [streamTrack], but kept apart from the songs. */
+    fun episodeTrack(y: YtItem): Track = Want("yt:${y.url}", y.title, y.channel, null, y.durationMs, y.thumb, ytUrl = y.url).let(::streamTrack).also { it.raw.put("podcast", true) }
 
     // ---------------------------------------------------------------- download → Music/RizeTune
     fun download(w: Want) {

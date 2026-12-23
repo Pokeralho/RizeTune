@@ -20,7 +20,15 @@ No celular aparece como **RizeTune**; instala ao lado do app do servidor (`appli
 - Auto-update: lê só `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (arquivo estático no GitHub Releases).
 - Removidos: login, Conversa/chat, Jam, Connect, Blends, envio de arquivos.
 - Importar playlist sem servidor (`data/Links.kt`): cole ou compartilhe o link de uma playlist / álbum do Spotify, Deezer, Apple Music ou YouTube. As músicas que já estão no celular apontam para o arquivo; as outras tocam pela internet e ⇩ guarda no celular. Playlists do Spotify com mais de 100 músicas são lidas inteiras por uma WebView fora da tela (`data/SpotifyReader.kt`).
-- Gesto L: curte/descurte a música que está tocando (no app normal ele envia para a conversa).
+- Gestos (`ui/GestureLogic.kt`, `ui/Gestures.kt`): desenhe com dois dedos em qualquer tela. O L curte/descurte a música que está
+  tocando (no app normal ele envia para a conversa); Ajustes > Gestos cria novos desenhos, escolhe a função de cada um e troca os toques
+  e arrastos da capa e do mini player. Os traços são comparados pela forma e pelo sentido, de qualquer tamanho.
+- Podcasts (`ui/Podcasts.kt`): os arquivos que o Android marca como podcast e os episódios longos da conta têm prateleira e aba próprias,
+  ficam fora das músicas e continuam de onde pararam. As playlists da conta que não parecem de música ficam fora do Início (`listKind`
+  em `data/YouTubePages.kt`); Ajustes pode mostrá-las.
+- Tocar ao conectar o fone (`playback/Headset.kt`), desligado por padrão: com fio enquanto o app está vivo (o Android encerra o serviço
+  cerca de 10 minutos depois de pausar); por Bluetooth também com o app fechado, o que pede a permissão "dispositivos próximos" no
+  Android 12+. A fila fica em `last-queue.json` (`playback/SavedQueue.kt`) e também volta com o botão de tocar do fone.
 - Backup/restauração de curtidas, playlists e histórico em JSON (Ajustes).
 - Rádio da busca: tocar uma música pela Frequência emenda músicas parecidas (o "Mix" do YouTube daquela música, resolvido no celular;
   sem internet cai no Smart Radio do acervo). Playlists do YouTube aparecem numa seção própria da busca e tocam na hora.

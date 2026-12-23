@@ -14,7 +14,12 @@ import java.net.URLEncoder
 /** A playlist or album read from another platform: every song as a [Want] (streams on demand, ⇩ keeps it). */
 class LinkList(val source: String, val title: String, val cover: String?, val items: List<Want>,
                /** how many songs the original has, when more than [items] came through (0 = all of them) */
-               val missingOf: Int = 0, val cut: Boolean = false)
+               val missingOf: Int = 0, val cut: Boolean = false,
+               /** what the videos of a plain link turned out to be; [left] = how many of them were not songs and stayed out */
+               val kind: ListKind = ListKind.MUSIC, val left: Int = 0)
+/** The playlist is not music: nothing was imported. */
+class NotMusicException(val kind: ListKind) : IOException(if (kind == ListKind.PODCAST) tr("Essa playlist parece ser de podcast, não de música.", "This playlist looks like a podcast, not music.")
+    else tr("Essa playlist não parece ser de música.", "This playlist doesn't look like music."))
 
 /**
  * Playlists and albums from Spotify, Deezer, Apple Music and YouTube, with no account and no key
@@ -30,7 +35,7 @@ object Links {
 
     fun sourceName(u: String) = when {
         u.contains("spotify", true) -> "Spotify"; u.contains("deezer", true) -> "Deezer"
-        u.contains("apple", true) -> "Apple Music"; u.contains("youtu", true) -> "YouTube"; else -> "link"
+        u.contains("apple", true) -> "Apple Music"; else -> "link"
     }
 
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -60,12 +65,14 @@ object Links {
             u.contains("music.apple.com", true) -> apple(http, u)
             u.contains("youtu", true) -> {
                 // a private playlist only opens with the user's own account (its first hundred songs)
-                val (name, items) = catching { online.playlist(u, 500) }.let { r ->
+                val (name, items) = catching { online.playlist(u, 500, long = true) }.let { r ->
                     if (account == null || r.getOrNull()?.second?.isNotEmpty() == true) r.getOrThrow() else "" to account.playlist(u)
                 }
-                LinkList("YouTube", name.ifBlank { tr("Playlist do YouTube", "YouTube playlist") }, items.firstOrNull()?.thumb, items.map { online.wantOf(it) })
+                val kind = listKind(name, items)
+                val songs = if (kind == ListKind.MUSIC) items.filter { it.durationMs < 1_200_000 && !notSong(it) } else items
+                LinkList("link", name.ifBlank { tr("Playlist importada", "Imported playlist") }, items.firstOrNull()?.thumb, songs.map { online.wantOf(it) }, kind = kind, left = items.size - songs.size)
             }
-            else -> error(tr("link não suportado: use Spotify, Deezer, Apple Music ou YouTube", "link not supported: use Spotify, Deezer, Apple Music or YouTube"))
+            else -> error(tr("não reconheci esse link de playlist ou álbum", "this playlist or album link was not recognized"))
         }
     }
 

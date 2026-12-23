@@ -19,10 +19,13 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** What the account brings to Início. */
-data class YtHome(val at: Long, val recent: List<YtItem>, val liked: List<YtItem>, val discover: List<YtItem>, val lists: List<YtList>) {
-    val empty get() = recent.isEmpty() && liked.isEmpty() && lists.isEmpty()
+data class YtHome(val at: Long, val recent: List<YtItem>, val liked: List<YtItem>, val discover: List<YtItem>, val lists: List<YtList>, val episodes: List<YtItem> = emptyList()) {
+    /** Playlists whose videos were looked at and are songs; the ones not looked at yet wait. */
+    val musicLists get() = lists.filter { it.kind == ListKind.MUSIC }
+    val podcastLists get() = lists.filter { it.kind == ListKind.PODCAST }
+    val otherLists get() = lists.count { it.kind == ListKind.OTHER }
 }
-class SignedOutException : IOException(tr("o YouTube encerrou a sessão, entre de novo", "YouTube ended the session, sign in again"))
+class SignedOutException : IOException(tr("a sessão da sua conta terminou, entre de novo", "your account session ended, sign in again"))
 
 /**
  * The user's own YouTube, signed in on Google's page inside the app (ui/YtLogin.kt). The app never sees the password:
@@ -42,6 +45,10 @@ class YouTubeAccount(ctx: Context, http: OkHttpClient) {
     @Volatile private var failedAt = 0L
     /** The last reading failed (no internet, a page we could not read) and there is nothing older to show. */
     val failed = MutableStateFlow(false)
+
+    /** The user wants the playlists that don't look like music too. */
+    val showOther = MutableStateFlow(prefs.getBoolean("showOther", false))
+    fun setShowOther(v: Boolean) { prefs.edit().putBoolean("showOther", v).apply(); showOther.value = v }
 
     private fun set(s: State) { prefs.edit().putString("state", when (s) { State.IN -> "in"; State.ENDED -> "ended"; State.OUT -> null }).apply(); state.value = s }
 
@@ -68,11 +75,11 @@ class YouTubeAccount(ctx: Context, http: OkHttpClient) {
             val html = r.body.string()
             if (!pageSignedIn(html)) throw SignedOutException()
             if (state.value == State.IN) r.headers("Set-Cookie").forEach { jar.setCookie(SITE, it) } // YouTube renews the session as it goes
-            pageData(html) ?: throw IOException(tr("o YouTube mudou algo, atualize o app", "something changed on YouTube, update the app"))
+            pageData(html) ?: throw IOException(tr("a página da conta mudou, atualize o app", "the account page changed, update the app"))
         }
     }
 
-    /** A playlist of the account, private ones included: the first hundred songs. */
+    /** A playlist of the account, private ones included: its first hundred videos. */
     suspend fun playlist(url: String): List<YtItem> = withContext(Dispatchers.IO) {
         val id = Regex("[?&]list=([A-Za-z0-9_-]+)").find(url)?.groupValues?.get(1) ?: throw IOException("list")
         pageVideos(page("/playlist?list=$id"))
@@ -94,21 +101,40 @@ class YouTubeAccount(ctx: Context, http: OkHttpClient) {
                 val known = (history + liked).mapTo(HashSet()) { it.url }
                 val seed = favouriteSongs(history, liked).take(8).randomOrNull()
                 val new = seed?.let { s -> catching { mix(s) }.getOrNull() }.orEmpty().filter { it.url !in known }
-                YtHome(now, history.filter { songness(it) > 0 }.take(30), liked.filter { songness(it) > 0 }.take(100), new.take(30), p.await().getOrDefault(emptyList()))
+                // a playlist already looked at keeps its answer while its size is the same
+                val before = home.value?.lists.orEmpty().associateBy { it.url }
+                val lists = p.await().getOrNull()?.map { n -> n.copy(kind = before[n.url]?.takeIf { it.count == n.count }?.kind) } ?: home.value?.lists.orEmpty()
+                YtHome(now, history.filter { songness(it) > 0 }.take(30), liked.filter { songness(it) > 0 }.take(100), new.filterNot(::notSong).take(30), lists,
+                    (history + liked).filter(::isEpisode).distinctBy { it.url }.take(20))
             }
         } ?: return@withLock
         if (state.value != State.IN) return@withLock // signed out meanwhile
         home.value = got; failed.value = false
-        withContext(Dispatchers.IO) { catching { writeAtomic(cache, write(got).toString()) } }
+        save(got)
+        sortLists()
     }
+    private suspend fun save(h: YtHome) = withContext(Dispatchers.IO) { catching { writeAtomic(cache, write(h).toString()) } }
+
+    /** Looks inside the playlists nobody looked at yet (a few at a time) to tell music from podcasts and the rest. */
+    private suspend fun sortLists() {
+        for (some in home.value?.lists.orEmpty().filter { it.kind == null }.take(60).chunked(3)) {
+            val kinds = coroutineScope { some.map { l -> async { l.url to listKind(l.title, catching { playlist(l.url) }.getOrDefault(emptyList())) } }.map { it.await() } }.toMap()
+            if (state.value != State.IN) return
+            home.value = home.value?.let { h -> h.copy(lists = h.lists.map { l -> kinds[l.url]?.let { l.copy(kind = it) } ?: l }) } ?: return
+        }
+        home.value?.let { save(it) }
+    }
+    /** The lists read by an older version have no kind yet. */
+    suspend fun sortOldLists() = mutex.withLock { if (state.value == State.IN && home.value?.lists?.any { it.kind == null } == true) sortLists() }
 
     private fun write(h: YtHome) = JSONObject().put("at", h.at).put("recent", songs(h.recent)).put("liked", songs(h.liked)).put("discover", songs(h.discover))
-        .put("lists", JSONArray().apply { h.lists.forEach { put(JSONObject().put("u", it.url).put("t", it.title).put("c", it.channel).put("n", it.count).put("i", it.thumb ?: "")) } })
+        .put("lists", JSONArray().apply { h.lists.forEach { put(JSONObject().put("u", it.url).put("t", it.title).put("c", it.channel).put("n", it.count).put("i", it.thumb ?: "").put("k", it.kind?.name ?: "")) } }).put("episodes", songs(h.episodes))
     private fun songs(l: List<YtItem>) = JSONArray().apply { l.forEach { put(JSONObject().put("u", it.url).put("t", it.title).put("c", it.channel).put("d", it.durationMs).put("i", it.thumb ?: "")) } }
     private fun read(j: JSONObject): YtHome {
         fun each(k: String) = j.getJSONArray(k).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        fun items(k: String) = each(k).map { YtItem(it.getString("u"), it.getString("t"), it.getString("c"), it.getLong("d"), it.getString("i").ifEmpty { null }) }
-        return YtHome(j.getLong("at"), items("recent"), items("liked"), items("discover"), each("lists").map { YtList(it.getString("u"), it.getString("t"), it.getString("c"), it.getLong("n"), it.getString("i").ifEmpty { null }) })
+        fun items(k: String) = if (!j.has(k)) emptyList() else each(k).map { YtItem(it.getString("u"), it.getString("t"), it.getString("c"), it.getLong("d"), it.getString("i").ifEmpty { null }) }
+        return YtHome(j.getLong("at"), items("recent"), items("liked"), items("discover"), each("lists").map { YtList(it.getString("u"), it.getString("t"), it.getString("c"), it.getLong("n"), it.getString("i").ifEmpty { null },
+            ListKind.entries.firstOrNull { e -> e.name == it.optString("k") }) }, items("episodes"))
     }
 
     companion object { const val SITE = "https://www.youtube.com" }

@@ -139,6 +139,43 @@ fun songness(y: YtItem): Double {
     return if (left.isNotEmpty() && TAG.containsMatchIn(y.title)) 0.8 else 0.0
 }
 
+/** What a playlist holds. */
+enum class ListKind { MUSIC, PODCAST, OTHER }
+
+private val PODCAST = Regex("""podcast|videocast|mesacast|audiodrama|\bpodpah\b|\bpod\b""", RegexOption.IGNORE_CASE)
+private val EPISODE = Regex("""(^|\s)#\s?\d+\b|\b(epis[oó]dio|episode|ep\.?)\s?\d+""", RegexOption.IGNORE_CASE)
+private val LONG_MUSIC = Regex("""\b(mix|set|dj|live|ao vivo|show|session|sessions|sessão|concert|festival|playlist|full album|álbum completo|soundtrack|lofi|lo-fi)\b""", RegexOption.IGNORE_CASE)
+/** Does this name say "podcast"? */
+fun podcastName(s: String) = PODCAST.containsMatchIn(s)
+/** An episode of a podcast: long, and either named as one or numbered like one. Short cuts of an episode are not episodes. */
+fun isEpisode(y: YtItem): Boolean = when {
+    y.durationMs < 10 * 60_000 -> false
+    podcastName(y.title) || podcastName(y.channel) -> true
+    else -> y.durationMs >= 25 * 60_000 && EPISODE.containsMatchIn(y.title) && !LONG_MUSIC.containsMatchIn(y.title)
+}
+private val CLEARLY_OTHER = Regex("""\b(gameplay|trailer|unboxing|tutorial|reagindo|vlog|como fazer)\b""", RegexOption.IGNORE_CASE)
+/** Certainly not a song: named as something else, or about podcasts. Doubtful ones stay: a song must never be lost from a playlist. */
+fun notSong(y: YtItem) = songness(y) == 0.0 && (CLEARLY_OTHER.containsMatchIn(y.title) || podcastName(y.title) || podcastName(y.channel) || isEpisode(y))
+private fun soundsLikeSong(y: YtItem) = songness(y) > 0 || y.durationMs in 60_000..660_000 && !NOT_MUSIC.containsMatchIn(y.title) && TAG.containsMatchIn(y.title)
+
+/**
+ * What a playlist is, by its name and its videos. Music needs proof (at least a third of the videos are clearly songs, or
+ * nearly all have a song's length and a few are clearly songs); a playlist we could not read ([items] empty) goes by its name.
+ */
+fun listKind(title: String, items: List<YtItem>): ListKind {
+    if (items.isEmpty()) return if (podcastName(title)) ListKind.PODCAST else if (NOT_MUSIC.containsMatchIn(title)) ListKind.OTHER else ListKind.MUSIC
+    val n = items.size.toDouble()
+    val songs = items.count(::soundsLikeSong) / n
+    if (items.count(::isEpisode) / n >= 0.5 || podcastName(title) && songs < 0.34) return ListKind.PODCAST
+    val songLength = items.count { it.durationMs in 60_000..660_000 && !notSong(it) && !NOT_MUSIC.containsMatchIn(it.title) } / n
+    return if (songs >= 0.34 || songLength >= 0.9 && songs >= 0.1) ListKind.MUSIC else ListKind.OTHER
+}
+
+/** A file on the phone that is a podcast: Android says so, or its folder, genre or album does. */
+fun podcastFile(flagged: Boolean, path: String, genre: String?, album: String?, title: String, durationMs: Long): Boolean =
+    flagged || path.split('/').dropLast(1).any { it.equals("podcasts", true) || it.equals("podcast", true) } || genre?.let(::podcastName) == true ||
+        durationMs >= 10 * 60_000 && (album?.let(::podcastName) == true || podcastName(title))
+
 /** The songs of the history and the likes, the most listened to and most recent first (both lists come newest first). */
 fun favouriteSongs(history: List<YtItem>, liked: List<YtItem>): List<YtItem> {
     val w = LinkedHashMap<String, Pair<YtItem, Double>>()

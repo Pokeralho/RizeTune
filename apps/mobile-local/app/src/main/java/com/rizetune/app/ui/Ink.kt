@@ -197,7 +197,7 @@ fun PlayButton(playing: Boolean, size: Dp, modifier: Modifier = Modifier, palett
         Box(modifier.size(size).padding(size * 0.06f).graphicsLayer { scaleX = k; scaleY = k }.background(palette.Text, androidx.compose.foundation.shape.CircleShape)
             .semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Button; onClick { tap(); true } }
             .pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); tap() }) }, contentAlignment = Alignment.Center) {
-            Icon(if (playing) Ico.Pause else Ico.Play, if (playing) tr("Pausar", "Pause") else tr("Tocar", "Play"), tint = palette.Void, modifier = Modifier.size(size * 0.42f))
+            PlayPauseIcon(playing, palette.Void, size * 0.42f)
         }
         return
     }
@@ -222,7 +222,7 @@ fun PlayButton(playing: Boolean, size: Dp, modifier: Modifier = Modifier, palett
             drawCircle(Color(0xFF0B0A0A), r, c, style = Stroke(r * 0.07f))             // limbal ring
             drawCircle(Bone.copy(alpha = 0.18f), pr * 0.9f, c, style = Stroke(1.dp.toPx()))
         }
-        Icon(if (playing) Ico.Pause else Ico.Play, if (playing) tr("Pausar", "Pause") else tr("Tocar", "Play"), tint = Bone, modifier = Modifier.size(size * 0.3f))
+        PlayPauseIcon(playing, Bone, size * 0.3f)
     }
 }
 

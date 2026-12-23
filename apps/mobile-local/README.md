@@ -19,7 +19,15 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
 - Auto-update: reads only `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (a static file on GitHub Releases).
 - Removed compared to the server app: login, chat, Jam, Connect, Blends and file upload.
 - Playlist import with no server (`data/Links.kt`): paste or share a Spotify, Deezer, Apple Music or YouTube playlist / album link. Songs already on the phone link to the file; the rest stream on demand and ⇩ keeps them. Spotify playlists over 100 songs are read in full by an off-screen WebView (`data/SpotifyReader.kt`).
-- L gesture: likes or unlikes the song that is playing (in the server app it sends to the chat).
+- Gestures (`ui/GestureLogic.kt`, `ui/Gestures.kt`): draw with two fingers on any screen. The L likes or unlikes the song that is
+  playing (in the server app it sends to the chat); Settings > Gestures creates new drawings, picks what each one does, and changes
+  the taps and swipes of the cover and the mini player. Strokes are compared by shape and direction, whatever their size.
+- Podcasts (`ui/Podcasts.kt`): files Android marks as podcasts and long talk episodes of the account have their own shelf and Library
+  tab, stay out of the music, and go on from where they stopped. Account playlists that do not look like music are left out of Home
+  (`listKind` in `data/YouTubePages.kt`); Settings can show them.
+- Play when headphones connect (`playback/Headset.kt`), off by default: wired while the app is alive (Android stops the service about
+  10 minutes after a pause); Bluetooth also with the app closed, which needs the "nearby devices" permission on Android 12+. The queue
+  is kept in `last-queue.json` (`playback/SavedQueue.kt`) and also comes back with the play button of the headphones.
 - Backup and restore of likes, playlists and history as JSON (Ajustes).
 - Search radio: playing a song from Frequência continues with similar songs (that song's YouTube "Mix", resolved on the phone; offline it
   falls back to the library's Smart Radio). YouTube playlists get their own search section and play right away.

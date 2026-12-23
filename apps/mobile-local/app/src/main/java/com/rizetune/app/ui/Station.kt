@@ -157,6 +157,35 @@ private fun RecapCards(r: Rewind) {
 }
 
 // ---------------------------------------------------------------- Ajustes
+/** A setting: its name, what it does, and the switch. */
+@Composable
+fun SwitchRow(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) { Text(title, style = Type.title); Text(sub, style = Type.sub) }
+        InkSwitch(on, change)
+    }
+
+/** "Tocar ao conectar o fone". */
+@Composable
+private fun HeadphonesCard() {
+    val app = App.instance
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var wired by remember { mutableStateOf(app.headset.wired) }
+    var bt by remember { mutableStateOf(app.headset.bluetooth) }
+    fun allowed() = android.os.Build.VERSION.SDK_INT < 31 || ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var closed by remember { mutableStateOf(allowed()) }   // works with the app closed too
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { closed = allowed() }
+    CardTitle(tr("Fone de ouvido", "Headphones"))
+    Text(tr("Ao conectar, a música continua de onde parou. Não interrompe ligações nem outro app que esteja tocando.", "When connected, the music goes on from where it stopped. It never interrupts a call or another app that is playing."), style = Type.sub)
+    SwitchRow(tr("Tocar ao conectar fone com fio", "Play when wired headphones connect"), tr("Funciona com o app aberto e até 10 minutos depois de pausar.", "Works while the app is open and up to 10 minutes after you pause."), wired) { wired = it; app.headset.wired = it }
+    SwitchRow(tr("Tocar ao conectar por Bluetooth", "Play when Bluetooth connects"), if (bt && !closed) tr("Sem a permissão de dispositivos próximos, só funciona com o app aberto.", "Without the nearby devices permission it only works while the app is open.")
+        else tr("Vale para fones, caixas de som e o carro, mesmo com o app fechado.", "For headphones, speakers and the car, even with the app closed."), bt) {
+        bt = it; app.headset.bluetooth = it
+        if (it && !allowed()) ask.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+    }
+    if (bt && !closed) GhostButton(tr("Permitir", "Allow")) { ask.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+}
+
 @Composable
 fun SettingsScreen() {
     val app = App.instance
@@ -217,6 +246,14 @@ fun SettingsScreen() {
             }
         }
         item { Card { GoogleAccountCard() } }
+        item { Card { HeadphonesCard() } }
+        item {
+            Card {
+                CardTitle(tr("Gestos", "Gestures"))
+                Text(tr("Desenhe com dois dedos em qualquer tela para curtir, pular, tocar uma playlist e mais. Crie os seus e escolha a função de cada um.", "Draw with two fingers on any screen to like, skip, play a playlist and more. Make your own and choose what each one does."), style = Type.sub)
+                AccentButton(tr("Abrir gestos", "Open gestures")) { nav.go(Route.Gestures) }
+            }
+        }
         item { CustomizeCard() }
         item {
             Card {
@@ -242,7 +279,7 @@ fun SettingsScreen() {
                 LedgerLine(tr("Versão", "Version"), "RizeTune ${com.rizetune.app.BuildConfig.VERSION_NAME}")
                 GhostButton(tr("Verificar atualização", "Check for updates")) { scope.launch { if (Updater.check() == null) app.store.toast.tryEmit(tr("Você já está na versão mais nova", "You already have the latest version")) } }
                 LedgerLine(tr("Dispositivo", "Device"), app.session.deviceName)
-                GhostButton(tr("Ver tutorial (gesto L)", "See the tutorial (L gesture)")) { Tutorial.replay() }
+                GhostButton(tr("Ver tutorial", "See the tutorial")) { Tutorial.replay() }
             }
         }
     }

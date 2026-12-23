@@ -69,13 +69,13 @@ fun YtLoginHost() {
             when (loginStep(yt.cookies(), now - since, again)) {
                 LoginStep.WAIT -> {}
                 LoginStep.SIGN_IN_AGAIN -> { again = true; since = 0; web?.loadUrl(start()) }
-                LoginStep.NO_ACCOUNT -> { problem = tr("O YouTube abriu sem a sua conta. Tente de novo.", "YouTube opened without your account. Try again.") + " (${sessionCode(yt.cookies())})"; break }
+                LoginStep.NO_ACCOUNT -> { problem = tr("A página abriu sem a sua conta. Tente de novo.", "The page opened without your account. Try again.") + " (${sessionCode(yt.cookies())})"; break }
                 LoginStep.READ -> {
                     val code = sessionCode(yt.cookies())
                     yt.captured()
                     app.api.refreshYouTube(force = true)
                     if (yt.state.value == YouTubeAccount.State.IN) { close(); app.store.toast.tryEmit(tr("Conta do Google conectada", "Google account connected")) }
-                    else { yt.signOut(); finishing = false; problem = tr("O Google aceitou o login, mas o YouTube não liberou a conta para o app. Tente de novo.", "Google accepted the login, but YouTube did not open the account to the app. Try again.") + " ($code)" }
+                    else { yt.signOut(); finishing = false; problem = tr("O Google aceitou o login, mas a conta não abriu para o app. Tente de novo.", "Google accepted the login, but the account did not open to the app. Try again.") + " ($code)" }
                     break
                 }
             }
@@ -128,7 +128,7 @@ fun YtLoginHost() {
             if (problem != null) Box(Modifier.fillMaxSize().background(Rize.Void).pointerInput(Unit) { detectTapGestures { } })   // the page behind says nothing useful
             else if (finishing) Column(Modifier.fillMaxSize().background(Rize.Void).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = Rize.Kakugan, strokeWidth = 2.dp)
-                Text(tr("Login feito. Lendo seu YouTube…", "Signed in. Reading your YouTube…"), style = Type.title)
+                Text(tr("Login feito. Lendo suas músicas…", "Signed in. Reading your music…"), style = Type.title)
             }
         }
     }
@@ -151,14 +151,18 @@ fun GoogleAccountCard() {
     CardTitle(tr("Conta do Google", "Google account"))
     val inn = state == YouTubeAccount.State.IN
     Text(when (state) {
-        YouTubeAccount.State.IN -> home?.let { h -> tr("Conectada: ${plural(h.liked.size, "curtida", "curtidas")} e ${plural(h.lists.size, "playlist", "playlists")} do seu YouTube no Início.", "Connected: ${plural(h.liked.size, "liked song", "liked songs")} and ${plural(h.lists.size, "playlist", "playlists")} from your YouTube on Home.") }
-            ?: if (failed) tr("Conectada, mas não consegui ler seu YouTube agora. Confira a internet e toque em Atualizar agora.", "Connected, but couldn't read your YouTube right now. Check your connection and tap Refresh now.") else tr("Conectada. Lendo seu YouTube…", "Connected. Reading your YouTube…")
-        YouTubeAccount.State.ENDED -> tr("O YouTube encerrou a sessão. Entre de novo para atualizar o Início.", "YouTube ended the session. Sign in again to update Home.")
-        YouTubeAccount.State.OUT -> tr("Traz para o Início o que você ouve no YouTube, suas curtidas e suas playlists. É opcional.", "Brings what you listen to on YouTube, your likes and your playlists to Home. It is optional.")
+        YouTubeAccount.State.IN -> home?.let { h -> tr("Conectada: ${plural(h.liked.size, "curtida", "curtidas")} e ${plural(h.musicLists.size, "playlist de música", "playlists de música")} da sua conta no Início.", "Connected: ${plural(h.liked.size, "liked song", "liked songs")} and ${plural(h.musicLists.size, "music playlist", "music playlists")} from your account on Home.") }
+            ?: if (failed) tr("Conectada, mas não consegui ler sua conta agora. Confira a internet e toque em Atualizar agora.", "Connected, but couldn't read your account right now. Check your connection and tap Refresh now.") else tr("Conectada. Lendo suas músicas…", "Connected. Reading your music…")
+        YouTubeAccount.State.ENDED -> tr("A sessão terminou. Entre de novo para atualizar o Início.", "The session ended. Sign in again to update Home.")
+        YouTubeAccount.State.OUT -> tr("Lê o histórico de vídeos, as curtidas e as playlists da sua conta do Google e traz só o que é música e podcast. É opcional.", "Reads the video history, likes and playlists of your Google account and brings only the music and podcasts. It is optional.")
     }, style = Type.sub.copy(color = if (state == YouTubeAccount.State.ENDED) Rize.Error else Rize.TextSecondary))
     if (!inn) Text(tr("O login é na página do próprio Google: o RizeTune não vê sua senha, e a sessão fica só neste celular.", "You sign in on Google's own page: RizeTune does not see your password, and the session stays on this phone."), style = Type.sub)
+    val showOther by app.api.youtube.showOther.collectAsState()
+    val others = home?.otherLists ?: 0
+    if (inn && (others > 0 || showOther)) SwitchRow(tr("Mostrar playlists que não são de música", "Show playlists that are not music"),
+        tr("${plural(others, "playlist ficou", "playlists ficaram")} de fora do Início. Ligue se alguma for de música.", "${plural(others, "playlist was", "playlists were")} left out of Home. Turn this on if one of them is music."), showOther) { app.api.youtube.setShowOther(it) }
     if (inn) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GhostButton(tr("Atualizar agora", "Refresh now")) { app.store.toast.tryEmit(tr("Lendo seu YouTube…", "Reading your YouTube…")); app.scope.launch { app.api.refreshYouTube(force = true) } }
+        GhostButton(tr("Atualizar agora", "Refresh now")) { app.store.toast.tryEmit(tr("Lendo sua conta…", "Reading your account…")); app.scope.launch { app.api.refreshYouTube(force = true) } }
         GhostButton(tr("Sair da conta", "Sign out")) { app.api.youtube.signOut(); app.store.toast.tryEmit(tr("Você saiu da conta do Google", "You signed out of your Google account")) }
     } else AccentButton(tr("Entrar com o Google", "Sign in with Google")) { YtLoginState.open = true }
 }

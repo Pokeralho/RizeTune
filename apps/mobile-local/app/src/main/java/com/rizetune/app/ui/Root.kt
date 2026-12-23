@@ -54,16 +54,32 @@ sealed interface Route {
     data class Album(val id: Int) : Route
     data class Artist(val id: Int) : Route
     data class Playlist(val id: Int) : Route
+    data object Gestures : Route
+    data class Podcast(val url: String, val title: String) : Route
 }
 
 class Nav {
     val stack = mutableStateListOf<Route>(Route.Home)
     var nowPlaying by mutableStateOf(false)
     val top get() = stack.last()
-    fun go(r: Route) { nowPlaying = false; stack.add(r) }
-    fun tab(r: Route) { nowPlaying = false; stack.clear(); stack.add(r) }
-    fun back(): Boolean = when { nowPlaying -> { nowPlaying = false; true }; stack.size > 1 -> { stack.removeAt(stack.lastIndex); true }; else -> false }
+    /** The screen on show and how deep it is: what its scroll position is remembered by. */
+    val place get() = Place(top, stack.size)
+    var move = Move.TAB; private set
+    var side = 1; private set
+    /** Drops what a screen remembered (scroll, chosen tab): a page opened again starts at its top. */
+    var forget: (Place) -> Unit = {}
+    fun go(r: Route) { nowPlaying = false; move = Move.OPEN; forget(Place(r, stack.size + 1)); stack.add(r) }
+    fun tab(r: Route) {
+        nowPlaying = false
+        val to = tabOf(r); val from = tabOf(stack.first())
+        move = if (to == from) Move.BACK else Move.TAB
+        side = if (to >= from) 1 else -1
+        stack.clear(); stack.add(r)
+    }
+    fun back(): Boolean = when { nowPlaying -> { nowPlaying = false; true }; stack.size > 1 -> { move = Move.BACK; stack.removeAt(stack.lastIndex); true }; else -> false }
 }
+data class Place(val route: Route, val depth: Int)
+fun tabOf(r: Route) = when (r) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Station -> 3; Route.Settings -> 4; else -> -1 }
 val LocalNav = staticCompositionLocalOf { Nav() }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -74,6 +90,8 @@ fun Root() {
     CoverColour()
     if (!rememberAudioPermission()) { PermissionScreen(); return }
     val nav = remember { Nav() }
+    val kept = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    nav.forget = { kept.removeState(it.toString()) }
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { app.store.toast.collect { toast = it; delay(2600); toast = null } }
     BackHandler(enabled = nav.nowPlaying || nav.stack.size > 1) { nav.back() }
@@ -84,10 +102,11 @@ fun Root() {
     if (pickFolders) FolderPicker(first = true) { pickFolders = false }
 
     CompositionLocalProvider(LocalNav provides nav) {
-      LGestureLayer {
+      GestureLayer(nav) {
         Box(Modifier.fillMaxSize().background(Rize.Void)) {
-            AnimatedContent(nav.top, transitionSpec = { (fadeIn(RizeMotion.tween(220, 40)) + androidx.compose.animation.scaleIn(RizeMotion.sheet(), initialScale = 0.985f) + androidx.compose.animation.slideInVertically(RizeMotion.sheet()) { it / 48 }) togetherWith fadeOut(RizeMotion.tween(110)) }, label = "route") { r ->
-                Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
+            AnimatedContent(nav.place, transitionSpec = { screenChange(nav.move, nav.side) }, label = "route") { place ->
+                val r = place.route
+                kept.SaveableStateProvider(place.toString()) { Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
                     when (r) {
                         Route.Home -> HomeScreen()
                         Route.Search -> SearchScreen()
@@ -97,8 +116,10 @@ fun Root() {
                         is Route.Album -> AlbumScreen(r.id)
                         is Route.Artist -> ArtistScreen(r.id)
                         is Route.Playlist -> PlaylistScreen(r.id)
+                        Route.Gestures -> GesturesScreen()
+                        is Route.Podcast -> PodcastScreen(r.url, r.title)
                     }
-                }
+                } }
             }
             val land = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
             if (!imeVisible) {
@@ -132,15 +153,20 @@ fun Root() {
 @Composable
 private fun TabBar(nav: Nav) {
     val haptic = rememberHaptic()
-    val active = when (nav.stack.first()) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Station -> 3; Route.Settings -> 4; else -> -1 }.let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
-    Row(Modifier.fillMaxWidth().height(60.dp).background(Ink.Void).drawBehind { drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 4.dp)) {
+    val active = tabOf(nav.stack.first()).let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
+    val at by animateFloatAsState(active.toFloat(), RizeMotion.sheet(), label = "tab")   // the bar slides to the tab
+    Row(Modifier.fillMaxWidth().height(60.dp).background(Ink.Void).drawBehind {
+        drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+        val pad = 4.dp.toPx(); val w = (size.width - 2 * pad) / 5
+        if (active >= 0) drawRect(Ink.Kakugan, Offset(pad + w * (at + 0.3f), 0f), androidx.compose.ui.geometry.Size(w * 0.4f, 2.dp.toPx()))
+    }.padding(horizontal = 4.dp)) {
         listOf(Triple(tr("Início", "Home"), Ico.NavHome, Route.Home), Triple(tr("Buscar", "Search"), Ico.NavSearch, Route.Search), Triple(tr("Biblioteca", "Library"), Ico.NavLibrary, Route.Library()),
             Triple("Recap", Ico.NavRecap, Route.Station), Triple(tr("Ajustes", "Settings"), Ico.NavSettings, Route.Settings))
             .forEachIndexed { i, (label, icon, route) -> NavTab(label, icon, i == active) { haptic(Haptic.Tick); nav.tab(route) } }
     }
 }
 
-/** One tab: line icon + short label (web: .tabbar); active = crimson icon, bone label, a 2 dp bar on top. */
+/** One tab: line icon + short label (web: .tabbar); active = crimson icon, bone label (the 2 dp bar on top is the TabBar's). */
 @Composable
 private fun RowScope.NavTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val ic by androidx.compose.animation.animateColorAsState(if (on) Ink.Kakugan else Ink.TextMuted, androidx.compose.animation.core.tween(160), label = "tabic")
@@ -148,7 +174,6 @@ private fun RowScope.NavTab(label: String, icon: androidx.compose.ui.graphics.ve
     val sc by animateFloatAsState(if (pressed) 0.92f else 1f, androidx.compose.animation.core.tween(120), label = "tabsc")
     Box(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { onClick() }) }
         .semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Tab; selected = on }, contentAlignment = Alignment.Center) {
-        if (on) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.4f).height(2.dp).background(Ink.Kakugan))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 Icon(icon, null, Modifier.size(22.dp).graphicsLayer { scaleX = sc; scaleY = sc }, tint = ic)
@@ -169,6 +194,7 @@ private fun MiniPlayer(open: () -> Unit) {
     val jam by app.hub.jam.collectAsState()
     val t = ui.track ?: return
     val haptic = rememberHaptic()
+    val nav = LocalNav.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val scope = rememberCoroutineScope()
     // follows the finger 1:1 with a rubber band; springs home on release
@@ -189,6 +215,7 @@ private fun MiniPlayer(open: () -> Unit) {
                 pressed = true
                 var total = Offset.Zero
                 var child = false
+                var opened = false
                 var upAt = down.uptimeMillis
                 while (true) {
                     val ev = awaitPointerEvent()
@@ -198,17 +225,19 @@ private fun MiniPlayer(open: () -> Unit) {
                     upAt = ch.uptimeMillis
                     vt.addPosition(ch.uptimeMillis, ch.position)
                     if (kotlin.math.abs(total.x) > 8 * density && kotlin.math.abs(total.x) > kotlin.math.abs(total.y)) { pressed = false; scope.launch { drag.snapTo(rubber(total.x)) } }
+                    // up: opens while the finger still moves, no need to let go
+                    if (!child && total.y < -28 * density && -total.y > kotlin.math.abs(total.x)) { opened = true; ch.consume(); haptic(Haptic.Light); open(); break }
                     if (!ch.pressed) break
                 }
                 pressed = false
                 val vx = vt.calculateVelocity().x / 1000f   // px per ms
                 val flick = kotlin.math.abs(vx) > 0.5f * density && kotlin.math.abs(total.x) > 12 * density
                 when {
+                    opened -> Unit
                     child && total.getDistance() < 24 -> Unit
-                    total.getDistance() < 24 && upAt - down.uptimeMillis > 450 -> { haptic(Haptic.Success); VisualState.open = true }   // long-press → straight into the visualizer
-                    total.y < -60 && kotlin.math.abs(total.y) > kotlin.math.abs(total.x) -> open()
-                    total.x < -80 || (flick && vx < 0) -> { haptic(Haptic.Tick); dir = -1; app.hub.next() }
-                    total.x > 80 || (flick && vx > 0) -> { haptic(Haptic.Tick); dir = 1; app.hub.prev() }
+                    total.getDistance() < 24 && upAt - down.uptimeMillis > 450 -> { haptic(Haptic.Success); touched(Touch.MINI_HOLD, nav) }
+                    total.x < -80 || (flick && vx < 0) -> { haptic(Haptic.Tick); dir = -1; touched(Touch.MINI_LEFT, nav) }
+                    total.x > 80 || (flick && vx > 0) -> { haptic(Haptic.Tick); dir = 1; touched(Touch.MINI_RIGHT, nav) }
                     total.getDistance() < 24 -> open()
                 }
                 scope.launch { drag.animateTo(0f, RizeMotion.vinyl()) }

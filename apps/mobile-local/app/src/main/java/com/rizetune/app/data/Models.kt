@@ -29,6 +29,8 @@ data class Track(
     val remote: Boolean = false, val localUri: String? = null, val localArt: String? = null, val fileName: String? = null,
     val raw: JSONObject,
 ) {
+    /** A podcast episode: has its own section and stays out of mixes, shuffle, radio and the Recap. */
+    val podcast: Boolean get() = raw.optBoolean("podcast")
     val techBadge: String
         get() {
             val codec = (audio.codec ?: audio.container ?: "AUDIO").split(' ', '(').first().uppercase().replace("MPEG", "MP3")
@@ -54,8 +56,14 @@ data class Playlist(
     val color: String? = null,
 )
 private val IMPORTED = Regex("^Importada do (.+)$")
+/** The name older versions wrote for a playlist read from a plain link; "link" now. Both mean the same. */
+private const val OLD_LINK = "YouTube"
+/** The description an import writes ([source]: LinkList.source). Kept in Portuguese, shown through [aboutLabel]. */
+fun importedFrom(source: String) = "Importada do $source"
+fun importedByLink(description: String?) = description == importedFrom("link") || description == importedFrom(OLD_LINK)
 /** A playlist's description as shown: the one an import writes follows the language, anything the user wrote is left alone. */
-fun aboutLabel(text: String): String = IMPORTED.find(text)?.let { val from = it.groupValues[1]; tr("Importada do $from", "Imported from $from") } ?: text
+fun aboutLabel(text: String): String = if (importedByLink(text)) tr("Importada por link", "Imported from a link")
+    else IMPORTED.find(text)?.let { val from = it.groupValues[1]; tr("Importada do $from", "Imported from $from") } ?: text
 /** Owner of every playlist here. */
 const val ME = "me"
 val Playlist.by get() = if (owner == ME) tr("você", "you") else owner

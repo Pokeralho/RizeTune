@@ -73,10 +73,10 @@ class OnlineLogicTest {
     @Test fun errorsReadInPortuguese() {
         assertEquals("Sem internet", friendlyError(UnknownHostException("youtube.com")))
         assertEquals("A conexão caiu, tente de novo", friendlyError(SocketTimeoutException()))
-        assertEquals("O YouTube pediu verificação, tente mais tarde", friendlyError(ReCaptchaException("reCaptcha", "u")))
+        assertEquals("O servidor de áudio pediu verificação, tente mais tarde", friendlyError(ReCaptchaException("reCaptcha", "u")))
         assertEquals("Vídeo indisponível", friendlyError(AgeRestrictedContentException("age")))
         assertEquals("Vídeo indisponível", friendlyError(NoAudioException()))
-        assertEquals("O YouTube mudou algo, atualize o app", friendlyError(ParsingException("x")))
+        assertEquals("O servidor de áudio mudou algo, atualize o app", friendlyError(ParsingException("x")))
         assertEquals("Não achei uma versão confiável dessa música", friendlyError(NoMatchException()))
         assertEquals("Sem internet", friendlyError(StreamResolveException("Sem internet", UnknownHostException())))
         assertEquals("Sem internet", friendlyError(IOException("wrapper", UnknownHostException())))

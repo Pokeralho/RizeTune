@@ -39,85 +39,69 @@ import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.ui.theme.*
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
-/**
- * Two-finger "L": both fingers slide down, then turn right. Observed in the Initial pass so it works over any screen;
- * once a second finger is down the events are consumed so lists don't scroll underneath.
- */
-fun Modifier.lGesture(onTrail: (List<Offset>?) -> Unit, onL: () -> Unit): Modifier = pointerInput(Unit) {
-    val minDown = 70.dp.toPx(); val minRight = 55.dp.toPx()
+/** What two or more fingers did: a stroke (the middle of the fingers), or a tap. Seen in the Initial pass so it works over any
+ *  screen; once a second finger is down the events are consumed so lists don't scroll underneath. */
+fun Modifier.fingers(onTrail: (List<Offset>?) -> Unit, onTap: (Int) -> Unit, onStroke: (List<Offset>) -> Unit): Modifier = pointerInput(Unit) {
+    val still = 14.dp.toPx()
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val pts = ArrayList<Offset>()
-        var two = false
+        var fingers = 0; var end = first.uptimeMillis; var moved = 0f
+        val starts = HashMap<androidx.compose.ui.input.pointer.PointerId, Offset>()
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
             val pressed = ev.changes.filter { it.pressed }
-            if (pressed.isEmpty()) break
-            if (pressed.size >= 2) {
-                two = true
+            ev.changes.forEach { c -> moved = maxOf(moved, (c.position - starts.getOrPut(c.id) { c.position }).getDistance()) }
+            end = ev.changes[0].uptimeMillis
+            if (pressed.isEmpty()) { if (fingers > 0) ev.changes.forEach { it.consume() }; break }
+            if (pressed.size > fingers && pressed.size >= 2) { fingers = pressed.size; pts.clear() }   // a finger joined: the middle jumps, start again
+            if (pressed.size >= 2 && pressed.size == fingers) {
                 val c = Offset(pressed.sumOf { it.position.x.toDouble() }.toFloat() / pressed.size, pressed.sumOf { it.position.y.toDouble() }.toFloat() / pressed.size)
-                if (pts.isEmpty() || (pts.last() - c).getDistance() > 3f) { pts.add(c); onTrail(pts.toList()) }
-                ev.changes.forEach { it.consume() }
-            } else if (two) ev.changes.forEach { it.consume() }   // one finger lifted first: ignore the rest of the gesture
+                if (pts.isEmpty() || (pts.last() - c).getDistance() > 3f) { pts.add(c); if (moved > still) onTrail(pts.toList()) }
+            }
+            if (fingers > 0) ev.changes.forEach { it.consume() }   // one finger lifted first: ignore the rest of the gesture
         }
-        if (two && isL(pts, minDown, minRight)) onL()
+        if (fingers > 0) { if (moved <= still) { if (end - first.uptimeMillis < 350) onTap(fingers) } else onStroke(pts) }
         onTrail(null)
     }
 }
 
-/** Down stroke then right stroke, each reasonably straight. */
-fun isL(p: List<Offset>, minDown: Float, minRight: Float): Boolean {
-    if (p.size < 6) return false
-    val corner = p.indices.maxBy { p[it].y }
-    val a = p.first(); val c = p[corner]; val e = p.last()
-    val dy = c.y - a.y; val dx1 = abs(c.x - a.x)
-    val dx = e.x - c.x; val dy2 = abs(e.y - c.y)
-    return dy >= minDown && dx1 <= dy * 0.7f && dx >= minRight && dy2 <= dx * 0.8f
-}
-
-/** Wraps the whole app: draws the accent trail, and on an L likes (or unlikes) the song that is playing. */
+/** Wraps the whole app: draws the accent trail, finds the user's drawing and does what it is for (see GestureStore). */
 @Composable
-fun LGestureLayer(content: @Composable () -> Unit) {
+fun GestureLayer(nav: Nav, content: @Composable () -> Unit) {
     val app = App.instance
     val haptic = rememberHaptic()
-    val scope = rememberCoroutineScope()
+    val dp = LocalDensity.current.density
     var trail by remember { mutableStateOf<List<Offset>?>(null) }
-    var burst by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<Pair<Drawn, String>?>(null) }
     var lastTrail by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val fade = remember { Animatable(0f) }
-    LaunchedEffect(burst) { if (burst != null) { fade.snapTo(1f); delay(1600); fade.animateTo(0f, tween(500)); burst = null } }
-    Box(Modifier.fillMaxSize().lGesture({ t -> trail = t; if (t != null) lastTrail = t }) {
-        if (Tutorial.practicing) { Tutorial.practiced = true; haptic(Haptic.Success); return@lGesture }
-        val t = app.hub.current()
-        when {
-            t == null -> app.store.toast.tryEmit(tr("Nada tocando agora", "Nothing playing right now"))
-            t.id < 0 -> app.toggleLike(t)   // streamed song: explains that it has to be saved first
-            else -> {
-                // local edition: the L likes / unlikes the song that is playing
-                haptic(Haptic.Success)
-                val liked = t.id in app.store.likes.value
-                app.toggleLike(t)
-                burst = if (liked) tr("${t.title} · removida das curtidas", "${t.title} · removed from Liked songs") else tr("${t.title} · curtida", "${t.title} · liked")
-            }
-        }
+    LaunchedEffect(done) { if (done != null) { fade.snapTo(1f); delay(850); fade.animateTo(0f, RizeMotion.tween(260)); done = null } }
+    Box(Modifier.fillMaxSize().fingers({ t -> trail = t; if (t != null) lastTrail = t }, { n ->
+        if (!Tutorial.show) { val t = if (n == 2) Touch.TWO_FINGERS else Touch.THREE_FINGERS; if (GestureStore.now.of(t).act != Act.NONE) { haptic(Haptic.Success); touched(t, nav) } }
+    }) { p ->
+        if (Tutorial.show) { if (Tutorial.practicing && isL(p, 70 * dp, 55 * dp)) { Tutorial.practiced = true; haptic(Haptic.Success) }; return@fingers }
+        val hit = if (strokeLength(p) < 70 * dp) null else GestureStore.now.match(p, 70 * dp, 55 * dp)
+        if (hit == null) { if (strokeLength(p) > 160 * dp) app.store.toast.tryEmit(tr("Gesto não reconhecido", "Gesture not recognized")); return@fingers }
+        haptic(Haptic.Success)
+        perform(hit.does, nav)?.let { done = hit to it }
     }) {
         content()
-        // live trail while drawing, then the L glows and fades with the "sent" card
-        val pts = trail ?: if (burst != null) lastTrail else null
+        // live trail while drawing, then it glows and fades with the card that says what was done
+        val pts = trail ?: if (done != null) lastTrail else null
         if (pts != null && pts.size > 1) Canvas(Modifier.fillMaxSize()) {
             val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
             val a = if (trail != null) 1f else fade.value
             drawPath(path, Rize.Accent2.copy(alpha = 0.35f * a), style = Stroke(28f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawPath(path, SolidColor(Rize.Kakugan), alpha = a, style = Stroke(9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        AnimatedVisibility(burst != null, Modifier.align(Alignment.Center), enter = scaleIn(spring(0.5f, 400f)) + fadeIn(), exit = fadeOut()) {
+        var shown by remember { mutableStateOf<Pair<Drawn, String>?>(null) }   // kept while the card leaves
+        done?.let { shown = it }
+        AnimatedVisibility(done != null, Modifier.align(Alignment.Center), enter = scaleIn(RizeMotion.snappy(), 0.92f) + fadeIn(RizeMotion.tween(120)), exit = fadeOut(RizeMotion.tween(160))) {
             Column(Modifier.padding(32.dp).clip(Corner).background(Rize.Elevated).border(1.5.dp, Rize.Kakugan, Corner)
-                .padding(horizontal = 24.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("L", style = Type.display.copy(fontSize = Type.big(54), color = Rize.Accent))
-                Text(burst ?: "", style = Type.title.copy(color = Rize.Text, textAlign = TextAlign.Center), maxLines = 3)
+                .padding(horizontal = 24.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                shown?.let { (d, text) -> StrokeGlyph(d.points, Modifier.size(64.dp)); Text(text, style = Type.title.copy(color = Rize.Text, textAlign = TextAlign.Center), maxLines = 3) }
             }
         }
     }
@@ -147,7 +131,7 @@ fun TutorialOverlay() {
                     0 -> TutPage(true, tr("Bem-vindo à RizeTune", "Welcome to RizeTune"), tr("Edição Local: sem conta e sem servidor.\n\nInício é sua home · Buscar acha músicas e importa playlists · Biblioteca mostra as músicas do celular · Recap conta o que você ouviu.", "Local Edition: no account and no server.\n\nHome is where you start · Search finds songs and imports playlists · Library shows the music on your phone · Recap tells what you listened to."))
                     1 -> TutPage(true, tr("Tudo fica no celular", "Everything stays on your phone"), tr("As músicas vêm da memória do aparelho (MP3, FLAC, M4A, Opus…). Curtidas, playlists e histórico ficam só aqui — faça backup em Ajustes para levar a outro celular.", "The music comes from your device's storage (MP3, FLAC, M4A, Opus…). Liked songs, playlists and history stay only here. Make a backup in Settings to take them to another phone."))
                     2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, tr("O gesto L", "The L gesture"), if (Tutorial.practiced) tr("Certo, é isso", "Right, that's it") else tr("Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai direto para as suas curtidas.\n\nTente agora, em qualquer lugar da tela:", "With two fingers, slide down and then right, drawing an L.\nThe song that is playing goes straight to your Liked songs.\n\nTry it now, anywhere on the screen:")) }
-                    else -> TutPage(true, tr("Pronto", "Done"), tr("Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.", "It works on any screen of the app, even with the song or the visualizer open. You can see this tutorial again in Settings."))
+                    else -> TutPage(true, tr("Pronto", "Done"), tr("Funciona em qualquer tela do app, inclusive com a música aberta ou no visualizer.\n\nEm Ajustes › Gestos você cria os seus: desenhe e escolha a função.", "It works on any screen of the app, even with the song or the visualizer open.\n\nIn Settings › Gestures you can make your own: draw it and choose what it does."))
                 }
             }
         }

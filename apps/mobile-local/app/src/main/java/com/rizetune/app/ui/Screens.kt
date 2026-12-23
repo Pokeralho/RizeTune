@@ -44,6 +44,7 @@ import com.rizetune.app.data.loose
 import com.rizetune.app.data.YouTubeAccount
 import com.rizetune.app.data.YtItem
 import com.rizetune.app.data.artistLabel
+import com.rizetune.app.data.isEpisode
 import com.rizetune.app.both
 import com.rizetune.app.tr
 import com.rizetune.app.data.label
@@ -135,6 +136,8 @@ fun PermissionScreen() {
 // ---------------------------------------------------------------- Início (Home)
 /** The last shelves computed: shown at once when Início comes back, while fresh ones are ranked. */
 private var lastFeed: HomeFeed? = null
+/** Same for the albums and songs: with everything there at once, Início comes back where it was scrolled to. */
+private var lastData: Result<Pair<List<Album>, List<Track>>>? = null
 
 @Composable
 fun HomeScreen() {
@@ -146,7 +149,8 @@ fun HomeScreen() {
     val grades by app.store.grades.collectAsState()
     val lib by app.store.libraryVersion.collectAsState()
     val plays by app.api.playsVersion.collectAsState()
-    val data by load { app.api.recentlyAdded() to app.api.tracks() }
+    var data by remember { mutableStateOf(lastData) }
+    LaunchedEffect(lib) { data = runCatching { app.api.recentlyAdded() to app.api.tracks() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.also { lastData = it } }
     var feed by remember { mutableStateOf(lastFeed) }
     // ranked off the main thread (Api.home), again whenever the library, the history, likes or grades change;
     // a burst of changes restarts the wait, so only the last one is ranked (a cancelled run stops between shelves)
@@ -156,6 +160,7 @@ fun HomeScreen() {
     }
     val yt by app.api.youtube.state.collectAsState()
     val ytHome by app.api.youtube.home.collectAsState()
+    val showOther by app.api.youtube.showOther.collectAsState()
     LaunchedEffect(yt) { catching { app.api.refreshYouTube() } }
     val prof by ProfileStore.profile
     val user = prof?.displayName?.takeIf { it.isNotBlank() }
@@ -197,10 +202,11 @@ fun HomeScreen() {
             WeatherCard()
         }
         val f = feed
+        if (f == null && !all.isNullOrEmpty()) items(2) { ShelfGhost() }
         if (f != null && f.firstRun && !all.isNullOrEmpty()) item { FirstRunCard(all) }
         f?.shelves?.filter { it !== wall }?.forEach { s ->
             val sub = if (s.key == "grades") tr("Suas notas ${GradeScale.short(4)} para cima", "Your songs rated ${GradeScale.short(4)} and up") else s.sub
-            item(key = "sh-${s.key}") {
+            item(key = "sh-${s.key}") { Column(settle()) {
                 ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.name) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (s.mixes.isNotEmpty()) items(s.mixes, key = { it.key }) { m -> MixCard(m) { playMix(m) } }
@@ -208,23 +214,25 @@ fun HomeScreen() {
                         ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.name) }
                     }
                 }
-            }
+            } }
         }
         ytHome?.let { h ->
             if (yt == YouTubeAccount.State.ENDED) item(key = "yt-ended") {
                 Row(Modifier.padding(top = 24.dp).fillMaxWidth().inkPanel().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(tr("O YouTube encerrou a sessão. Entre de novo para atualizar.", "YouTube ended the session. Sign in again to refresh."), style = Type.sub, modifier = Modifier.weight(1f))
+                    Text(tr("A sessão da sua conta terminou. Entre de novo para atualizar.", "Your account session ended. Sign in again to refresh."), style = Type.sub, modifier = Modifier.weight(1f))
                     GhostButton(tr("Entrar", "Sign in")) { YtLoginState.open = true }
                 }
             }
-            ytShelf("recent", tr("Você ouviu no YouTube", "You played on YouTube"), both("YouTube • ouvidas", "YouTube • played"), h.recent)
-            ytShelf("discover", tr("Para conhecer", "Something new"), both("YouTube • para conhecer", "YouTube • something new"), h.discover)
-            ytShelf("liked", tr("Curtidas no YouTube", "Liked on YouTube"), both("YouTube • curtidas", "YouTube • liked"), h.liked)
-            if (h.lists.isNotEmpty()) item(key = "yt-lists") {
-                SectionHeader(tr("Playlists do seu YouTube", "Your YouTube playlists"))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(h.lists, key = { it.url }) { YtListCard(it) } }
-            }
+            ytShelf("recent", tr("Ouvidas na sua conta", "Played on your account"), both("Sua conta • ouvidas", "Your account • played"), h.recent)
+            ytShelf("discover", tr("Para conhecer", "Something new"), both("Para conhecer", "Something new"), h.discover)
+            ytShelf("liked", tr("Curtidas na sua conta", "Liked on your account"), both("Sua conta • curtidas", "Your account • liked"), h.liked)
+            val lists = if (showOther) h.lists.filter { it.kind != com.rizetune.app.data.ListKind.PODCAST } else h.musicLists
+            if (lists.isNotEmpty()) item(key = "yt-lists") { Column(settle()) {
+                SectionHeader(tr("Playlists da sua conta", "Playlists on your account"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(lists, key = { it.url }) { YtListCard(it) } }
+            } }
         }
+        item(key = "podcasts") { Column(settle()) { PodcastShelf() } }
         if (pls.isNotEmpty()) {
             item { SectionHeader(tr("Suas playlists", "Your playlists"), tr("Ver tudo", "See all")) { nav.go(Route.Library("playlists")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(pls.take(8)) { p -> PlaylistCard(p, Modifier.width(140.dp)) { nav.go(Route.Playlist(p.id)) } } } }
@@ -241,7 +249,7 @@ fun HomeScreen() {
 /** A shelf of songs from the user's YouTube: each plays from the internet, and the shelf goes on after it. */
 private fun androidx.compose.foundation.lazy.LazyListScope.ytShelf(key: String, title: String, source: com.rizetune.app.Phrase, songs: List<YtItem>) {
     if (songs.isEmpty()) return
-    item(key = "yt-$key") {
+    item(key = "yt-$key") { Column(settle()) {
         val app = App.instance
         val ui by app.hub.ui.collectAsState()
         val grades by app.store.grades.collectAsState()
@@ -250,7 +258,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ytShelf(key: String, 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(list, key = { _, t -> t.id }) { i, t -> ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(list, i, source) } }
         }
-    }
+    } }
 }
 
 /** A playlist of the account: the first tap brings it to the phone, the next ones just open it. */
@@ -260,7 +268,7 @@ private fun YtListCard(l: com.rizetune.app.data.YtList) {
     val nav = LocalNav.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.width(140.dp).clip(Corner).clickable(enabled = !busy) {
+    Column(Modifier.width(140.dp).tapCard(enabled = !busy) {
         busy = true
         app.scope.launch {
             catching { app.api.openYouTubeList(ctx, l) }.onSuccess { app.refresh(); nav.go(Route.Playlist(it)) }
@@ -274,7 +282,7 @@ private fun YtListCard(l: com.rizetune.app.data.YtList) {
         }
         Column {
             Text(l.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (l.count > 0) Text(plural(l.count, tr("vídeo", "video"), tr("vídeos", "videos")), style = Type.sub)
+            if (l.count > 0) Text(plural(l.count, tr("item", "item"), tr("itens", "items")), style = Type.sub)
         }
     }
 }
@@ -293,8 +301,8 @@ private fun StartCard(yt: YouTubeAccount.State) {
         Text(if (signedIn) tr("Nenhuma música neste celular", "No music on this phone") else tr("Vamos colocar música aqui", "Let's get some music here"), style = Type.h2)
         Text(when {
             hidden > 0 -> tr("Achei ${plural(hidden, "música", "músicas")} no celular, em pastas que não estão marcadas.", "Found ${plural(hidden, "song", "songs")} on this phone, in folders that are not checked.")
-            signedIn -> tr("Seu YouTube aparece abaixo. Você também pode importar uma playlist ou copiar arquivos para o celular.", "Your YouTube is below. You can also import a playlist or copy files to the phone.")
-            else -> tr("Entre com o Google para trazer o que você ouve no YouTube, ou importe uma playlist do Spotify, Deezer, Apple Music ou YouTube.", "Sign in with Google to bring what you listen to on YouTube, or import a playlist from Spotify, Deezer, Apple Music or YouTube.")
+            signedIn -> tr("A música da sua conta aparece abaixo. Você também pode importar uma playlist ou copiar arquivos para o celular.", "The music from your account is below. You can also import a playlist or copy files to the phone.")
+            else -> tr("Entre com o Google para trazer as músicas que você já ouve, ou importe uma playlist do Spotify, Deezer, Apple Music ou de outro link.", "Sign in with Google to bring the music you already listen to, or import a playlist from Spotify, Deezer, Apple Music or another link.")
         }, style = Type.sub)
         if (hidden > 0) AccentButton(tr("Escolher pastas", "Choose folders"), Modifier.fillMaxWidth()) { pick = true }
         if (!signedIn) { if (hidden > 0) GhostButton(tr("Entrar com o Google", "Sign in with Google"), Modifier.fillMaxWidth()) { YtLoginState.open = true } else AccentButton(tr("Entrar com o Google", "Sign in with Google"), Modifier.fillMaxWidth()) { YtLoginState.open = true } }
@@ -334,7 +342,7 @@ private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -
     val haptic = rememberHaptic()
     val play by rememberUpdatedState(onPlay)
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.width(132.dp).pointerInput(t.id) { detectTapGestures(onTap = { haptic(Haptic.Tick); play() }, onLongPress = { haptic(Haptic.Light); menu = true }) },
+    Column(Modifier.width(132.dp).tapCard(onLong = { haptic(Haptic.Light); menu = true }) { haptic(Haptic.Tick); play() },
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             Cover(t.album.coverHash, 256, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel(selected = current), art = t.localArt)
@@ -353,7 +361,7 @@ private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -
 private fun MixCard(m: Mix, onPlay: () -> Unit) {
     val haptic = rememberHaptic()
     val covers = remember(m) { com.rizetune.app.data.mosaicCovers(m.tracks) }
-    Column(Modifier.width(152.dp).clip(Corner).clickable { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.width(152.dp).tapCard { haptic(Haptic.Tick); onPlay() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight()) } }
             else Cover(covers.firstOrNull(), 512, Modifier.fillMaxSize())
@@ -371,13 +379,13 @@ private fun MixCard(m: Mix, onPlay: () -> Unit) {
 private fun looseCount(a: Album) = plural(a.trackCount, tr("faixa avulsa", "single song"), tr("faixas avulsas", "single songs"))
 
 @Composable
-fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.tapCard { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Cover(a.coverHash, 512, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel(), initial = a.heading.text)
     Column { Text(a.heading.text, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(when { !a.loose -> a.artist.label + (a.year?.let { " · $it" } ?: ""); a.trackCount == 1 -> a.artist.label; else -> looseCount(a) }, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
-fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.tapCard { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(Corner)) {
         if (p.cover != null) Cover(null, 512, Modifier.fillMaxSize(), art = p.cover)
         else if (p.covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight(), androidx.compose.ui.graphics.RectangleShape) } }
@@ -400,11 +408,12 @@ fun SearchScreen() {
     var local by remember { mutableStateOf<com.rizetune.app.data.SearchResult?>(null) }
     var disc by remember { mutableStateOf<List<com.rizetune.app.data.Discover>>(emptyList()) }
     var yt by remember { mutableStateOf<List<com.rizetune.app.data.YtItem>>(emptyList()) }
+    var eps by remember { mutableStateOf<List<Track>>(emptyList()) }
     var ytPl by remember { mutableStateOf<List<com.rizetune.app.data.YtList>>(emptyList()) }
     var onlineErr by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
-        if (q.isBlank() || com.rizetune.app.data.Links.find(q) != null) { local = null; disc = emptyList(); yt = emptyList(); ytPl = emptyList(); onlineErr = null; searching = false; return@LaunchedEffect }
+        if (q.isBlank() || com.rizetune.app.data.Links.find(q) != null) { local = null; disc = emptyList(); yt = emptyList(); eps = emptyList(); ytPl = emptyList(); onlineErr = null; searching = false; return@LaunchedEffect }
         delay(150)
         // a new keystroke cancels this block: that is not an error (catching lets cancellation through)
         local = catching { app.api.search(q) }.getOrNull()
@@ -416,8 +425,8 @@ fun SearchScreen() {
             // the three sources in parallel, each section shows up as soon as it arrives
             coroutineScope {
                 launch { catching { online.deezer(q) }.onSuccess { disc = it }.onFailure { disc = emptyList(); dzErr = it } }
-                launch { catching { online.youtube(q) }.onSuccess { yt = it }.onFailure { yt = emptyList(); ytErr = it } }
-                launch { catching { online.youtubePlaylists(q) }.onSuccess { ytPl = it }.onFailure { ytPl = emptyList() } }
+                launch { catching { online.youtube(q) }.onSuccess { l -> val (e, s) = l.partition(::isEpisode); yt = s; eps = e.map(online::episodeTrack) }.onFailure { yt = emptyList(); eps = emptyList(); ytErr = it } }
+                launch { catching { online.youtubePlaylists(q) }.onSuccess { l -> ytPl = l.filter { com.rizetune.app.data.listKind(it.title, emptyList()) == com.rizetune.app.data.ListKind.MUSIC } }.onFailure { ytPl = emptyList() } }
             }
         } finally { searching = false }
         if (dzErr != null && ytErr != null) onlineErr = friendlyError(dzErr).let { if (it == com.rizetune.app.data.noInternet()) tr("Sem internet, a busca online volta quando a conexão voltar", "No internet. Online search comes back when the connection does") else it }
@@ -441,7 +450,7 @@ fun SearchScreen() {
                 AccentButton(tr("⇣ Importar playlist", "⇣ Import playlist")) { ImportState.open(pasted) }
             }
         }
-        else if (q.isBlank()) item { EmptyState(tr("Busque músicas, artistas e álbuns — ou cole o link de uma\nplaylist do Spotify, Deezer, Apple Music ou YouTube.", "Search for songs, artists and albums, or paste the link of a\nplaylist from Spotify, Deezer, Apple Music or YouTube.")) }
+        else if (q.isBlank()) item { EmptyState(tr("Busque músicas, artistas e álbuns — ou cole o link de uma\nplaylist do Spotify, Deezer, Apple Music e outros.", "Search for songs, artists and albums, or paste the link of a\nplaylist from Spotify, Deezer, Apple Music and others.")) }
         r?.let {
             if (it.tracks.isNotEmpty()) {
                 item { SectionHeader(tr("Faixas · ${it.tracks.size}", "Songs · ${it.tracks.size}")) }
@@ -469,12 +478,16 @@ fun SearchScreen() {
                 OnlineRow(d.cover, d.title, "${d.artist} · ${d.album}", d.durationMs, false, remember(d) { app.api.online.wantOf(d) })
             }
             if (ytPl.isNotEmpty()) {
-                item { SectionHeader(tr("Playlists no YouTube", "Playlists on YouTube")) }
+                item { SectionHeader(tr("Playlists da internet", "Playlists from the internet")) }
                 items(ytPl, key = { "pl" + it.url }) { p -> YtPlaylistRow(p) }
             }
-            if (yt.isNotEmpty()) item { SectionHeader(tr("No YouTube", "On YouTube")) }
+            if (yt.isNotEmpty()) item { SectionHeader(tr("Vídeos e versões", "Videos and versions")) }
             items(yt, key = { "yt" + it.url }) { y ->
                 OnlineRow(y.thumb, y.title, y.channel, y.durationMs, true, remember(y) { app.api.online.wantOf(y) })
+            }
+            if (eps.isNotEmpty()) {
+                item { SectionHeader("Podcasts") }
+                items(eps, key = { "ep" + it.id }) { e -> EpisodeRow(e) { app.hub.playEpisodes(listOf(e), 0, both("Podcasts")) } }
             }
         }
     }
@@ -494,7 +507,7 @@ private fun YtPlaylistRow(p: com.rizetune.app.data.YtList) {
             catching { app.api.online.playlistItems(p.url) }
                 .onSuccess { items ->
                     if (items.isEmpty()) app.store.toast.tryEmit(tr("Playlist vazia", "Empty playlist"))
-                    else { app.store.toast.tryEmit(tr("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”", "Playing ${plural(items.size, "song", "songs")} from “${p.title}”")); app.hub.playOnline(items, both("YouTube • ${p.title}")) }
+                    else { app.store.toast.tryEmit(tr("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”", "Playing ${plural(items.size, "song", "songs")} from “${p.title}”")); app.hub.playOnline(items, both("Playlist • ${p.title}")) }
                 }
                 .onFailure { app.store.toast.tryEmit(tr("Não abriu a playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
             loading = false
@@ -561,7 +574,7 @@ fun LibraryScreen(initial: String) {
     val app = App.instance
     val nav = LocalNav.current
     val ui by app.hub.ui.collectAsState()
-    var tab by rememberSaveable { mutableStateOf(initial.takeIf { it in setOf("playlists", "albums", "liked", "grades", "artists", "tracks") } ?: "albums") }
+    var tab by rememberSaveable { mutableStateOf(initial.takeIf { it in setOf("playlists", "albums", "liked", "grades", "artists", "tracks", "podcasts") } ?: "albums") }
     val pls by app.store.playlists.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
@@ -573,6 +586,7 @@ fun LibraryScreen(initial: String) {
             item { MChip(tr("Notas", "Ratings"), tab == "grades") { tab = "grades" } }
             item { MChip(tr("Faixas", "Songs"), tab == "tracks") { tab = "tracks" } }
             item { MChip(tr("Artistas", "Artists"), tab == "artists") { tab = "artists" } }
+            item { MChip("Podcasts", tab == "podcasts") { tab = "podcasts" } }
         }
         when (tab) {
             "playlists" -> LazyVerticalGrid(GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = BottomSpace)) {
@@ -603,6 +617,7 @@ fun LibraryScreen(initial: String) {
                         Column { Text(artistLabel(a.name), style = Type.title); Text(plural(a.albumCount, tr("álbum", "album"), tr("álbuns", "albums")), style = Type.tech) }
                     } } } } }
             "grades" -> GradesTab()
+            "podcasts" -> PodcastsTab()
             "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {

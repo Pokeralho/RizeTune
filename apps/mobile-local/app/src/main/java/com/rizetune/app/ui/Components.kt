@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.crossfade
 import com.rizetune.app.tr
 import com.rizetune.app.data.label
 import com.rizetune.app.App
@@ -77,8 +78,16 @@ fun Cover(hash: String?, size: Int, modifier: Modifier = Modifier, shape: androi
         val letter = initial?.firstOrNull { it.isLetterOrDigit() }
         if (letter != null) Text(letter.uppercase(), style = Type.display.copy(fontSize = Type.big(64), color = Rize.TextMuted.copy(alpha = 0.55f))) else Mark(Rize.TextMuted.copy(alpha = 0.5f), 10.dp)
         val model = art ?: hash?.let { api.coverUrl(it, size) }
-        if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (model != null) AsyncImage(model = fadingIn(model), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
     }
+}
+
+/** The picture fades in when it had to be read; one already in memory shows at once. */
+@Composable
+private fun fadingIn(model: Any): coil3.request.ImageRequest {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val still = Look.reduceMotion
+    return remember(model, still) { coil3.request.ImageRequest.Builder(ctx).data(model).crossfade(if (still) 0 else 160).build() }
 }
 
 @Composable
@@ -86,7 +95,8 @@ fun IconBtn(icon: ImageVector, desc: String, modifier: Modifier = Modifier, tint
     val haptic = rememberHaptic()
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, RizeMotion.snappy(), label = "press")
-    Box(modifier.size(size).scale(scale)
+    val beat = beat(icon)   // the heart beats when it fills up
+    Box(modifier.size(size).graphicsLayer { scaleX = scale * beat; scaleY = scale * beat }
         .pointerInput(onClick) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); onClick() }) },
         contentAlignment = Alignment.Center) {
         Icon(icon, desc, tint = tint, modifier = Modifier.size(iconSize))
@@ -125,14 +135,16 @@ fun AccentButton(text: String, modifier: Modifier = Modifier, @Suppress("UNUSED_
 
 @Composable
 fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = Rize.TextSecondary, onClick: () -> Unit) =
-    Box(modifier.heightIn(min = 44.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }.padding(horizontal = 14.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.semantics { role = androidx.compose.ui.semantics.Role.Button }.tapCard { onClick() }.heightIn(min = 44.dp).clip(Corner).border(1.dp, Rize.Border, Corner).padding(horizontal = 14.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Text(text, style = Type.tech.copy(color = color, fontSize = Type.small(15)), maxLines = 1, softWrap = false)
     }
 
 @Composable
 fun MChip(text: String, selected: Boolean, @Suppress("UNUSED_PARAMETER") color: Color = Rize.Accent, onClick: () -> Unit) {
     val haptic = rememberHaptic()
-    Box(Modifier.clip(Corner).background(if (selected) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (selected) Rize.Kakugan else Rize.Border, Corner)
+    val fill by androidx.compose.animation.animateColorAsState(if (selected) Rize.KakuganDeep else Rize.Surface, RizeMotion.tween(140), label = "chip")
+    val line by androidx.compose.animation.animateColorAsState(if (selected) Rize.Kakugan else Rize.Border, RizeMotion.tween(140), label = "chipline")
+    Box(Modifier.clip(Corner).background(fill).border(1.5.dp, line, Corner)
         .clickable { haptic(Haptic.Tick); onClick() }.padding(horizontal = 12.dp, vertical = 7.dp)) {
         Text(text, style = Type.tech.copy(color = if (selected) Rize.Text else Rize.TextSecondary), maxLines = 1, softWrap = false)
     }
@@ -327,7 +339,7 @@ fun OverrideDialog(t: Track, onDone: () -> Unit) {
     AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
         title = { Text(tr("Corrigir faixa", "Fix song"), style = Type.h2) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("Substitui o áudio de “${t.title}” para todos. Cole um link do YouTube, SoundCloud ou Bandcamp.", "Replaces the audio of “${t.title}” for everyone. Paste a link from YouTube, SoundCloud or Bandcamp."), style = Type.sub)
+            Text(tr("Substitui o áudio de “${t.title}” para todos. Cole um link de vídeo, SoundCloud ou Bandcamp.", "Replaces the audio of “${t.title}” for everyone. Paste a link to a video, SoundCloud or Bandcamp."), style = Type.sub)
             OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://www.youtube.com/watch?v=…") }, modifier = Modifier.fillMaxWidth())
         } },
         confirmButton = { TextButton(enabled = url.startsWith("https://"), onClick = {
