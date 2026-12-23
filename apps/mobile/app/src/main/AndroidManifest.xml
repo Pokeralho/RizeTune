@@ -38,13 +38,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Share a Spotify / YouTube playlist link → import -->
-            <intent-filter android:label="Importar no RizeTune">
+            <intent-filter android:label="@string/share_import">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
             <!-- Share photos / videos → send in the private chat -->
-            <intent-filter android:label="Mandar na conversa">
+            <intent-filter android:label="@string/share_chat">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />

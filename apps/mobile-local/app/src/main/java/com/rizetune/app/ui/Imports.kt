@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.Links
 import com.rizetune.app.data.friendlyError
@@ -47,23 +48,23 @@ fun ImportDialog(prefill: String, onDone: (playlistId: Int?) -> Unit) {
     val link = Links.find(url)
     AlertDialog(onDismissRequest = { if (!busy) onDone(null) }, containerColor = Rize.Surface, shape = Corner,
         modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
-        title = { Column { Kicker("Spotify · Deezer · Apple Music · YouTube"); Text("Importar playlist", style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
+        title = { Column { Kicker("Spotify · Deezer · Apple Music · YouTube"); Text(tr("Importar playlist", "Import playlist"), style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Cole o link de uma playlist ou álbum. As músicas que já estão no celular entram direto; as outras tocam pela internet e ⇩ guarda no celular.", style = Type.sub)
+                Text(tr("Cole o link de uma playlist ou álbum. As músicas que já estão no celular entram direto; as outras tocam pela internet e ⇩ guarda no celular.", "Paste the link of a playlist or album. Songs already on your phone go straight in; the others play over the internet, and ⇩ keeps them on your phone."), style = Type.sub)
                 OutlinedTextField(url, { url = it; err = null }, label = { Text("Link", style = Type.tech) }, maxLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                if (url.isNotBlank() && link == null) Text("Esse link não é de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube.", style = Type.sub.copy(color = Rize.TextMuted))
-                if (link != null && Links.sourceName(link) == "Spotify" && link.contains("playlist")) Text("Playlists grandes do Spotify levam até um minuto: o app lê a lista inteira.", style = Type.sub.copy(color = Rize.TextMuted))
-                OutlinedTextField(name, { name = it }, label = { Text("Nome (opcional)", style = Type.tech) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                if (url.isNotBlank() && link == null) Text(tr("Esse link não é de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube.", "This is not a link to a playlist or album from Spotify, Deezer, Apple Music or YouTube."), style = Type.sub.copy(color = Rize.TextMuted))
+                if (link != null && Links.sourceName(link) == "Spotify" && link.contains("playlist")) Text(tr("Playlists grandes do Spotify levam até um minuto: o app lê a lista inteira.", "Big Spotify playlists take up to a minute: the app reads the whole list."), style = Type.sub.copy(color = Rize.TextMuted))
+                OutlinedTextField(name, { name = it }, label = { Text(tr("Nome (opcional)", "Name (optional)"), style = Type.tech) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
                 if (busy) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = Rize.Kakugan, strokeWidth = 2.dp)
-                    Text(progress?.let { (n, t) -> if (t > 0) "Lendo a playlist… $n de $t" else "Lendo a playlist… $n" } ?: "Lendo a playlist…", style = Type.tech)
+                    Text(progress?.let { (n, t) -> if (t > 0) tr("Lendo a playlist… $n de $t", "Reading the playlist… $n of $t") else tr("Lendo a playlist… $n", "Reading the playlist… $n") } ?: tr("Lendo a playlist…", "Reading the playlist…"), style = Type.tech)
                 }
             }
         },
         confirmButton = {
-            AccentButton(if (busy) "Importando…" else "Importar") {
+            AccentButton(if (busy) tr("Importando…", "Importing…") else tr("Importar", "Import")) {
                 val l = link ?: return@AccentButton
                 if (busy) return@AccentButton
                 busy = true; err = null; progress = null
@@ -71,12 +72,12 @@ fun ImportDialog(prefill: String, onDone: (playlistId: Int?) -> Unit) {
                     com.rizetune.app.data.catching { app.api.importLink(ctx, l, name, onProgress = { n, t -> progress = n to t }) }
                         .onSuccess { r ->
                             haptic(Haptic.Success)
-                            val got = plural(r.total, "música", "músicas")
+                            val got = plural(r.total, tr("música", "song"), tr("músicas", "songs"))
                             app.store.toast.tryEmit(buildString {
                                 append("“${r.name}”: $got")
-                                if (r.existing > 0) append(" · ${r.existing} já no celular")
-                                if (r.missingOf > 0) append(" · o ${r.source} só liberou ${r.total} de ${r.missingOf}")
-                                else if (r.cut) append(" · o ${r.source} só liberou ${r.total}")
+                                if (r.existing > 0) append(tr(" · ${r.existing} já no celular", " · ${r.existing} already on your phone"))
+                                if (r.missingOf > 0) append(tr(" · o ${r.source} só liberou ${r.total} de ${r.missingOf}", " · ${r.source} only let us read ${r.total} of ${r.missingOf}"))
+                                else if (r.cut) append(tr(" · o ${r.source} só liberou ${r.total}", " · ${r.source} only let us read ${r.total}"))
                             })
                             app.refresh(); onDone(r.playlistId)
                         }
@@ -84,5 +85,5 @@ fun ImportDialog(prefill: String, onDone: (playlistId: Int?) -> Unit) {
                 }
             }
         },
-        dismissButton = { GhostButton("Cancelar") { if (!busy) onDone(null) } })
+        dismissButton = { GhostButton(tr("Cancelar", "Cancel")) { if (!busy) onDone(null) } })
 }

@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -131,8 +133,8 @@ private fun TabBar(nav: Nav) {
     val haptic = rememberHaptic()
     val active = when (nav.stack.first()) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Station -> 3; Route.Settings -> 4; else -> -1 }.let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
     Row(Modifier.fillMaxWidth().height(60.dp).background(Ink.Void).drawBehind { drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 4.dp)) {
-        listOf(Triple("Início", Ico.NavHome, Route.Home), Triple("Buscar", Ico.NavSearch, Route.Search), Triple("Biblioteca", Ico.NavLibrary, Route.Library()),
-            Triple("Recap", Ico.NavRecap, Route.Station), Triple("Ajustes", Ico.NavSettings, Route.Settings))
+        listOf(Triple(tr("Início", "Home"), Ico.NavHome, Route.Home), Triple(tr("Buscar", "Search"), Ico.NavSearch, Route.Search), Triple(tr("Biblioteca", "Library"), Ico.NavLibrary, Route.Library()),
+            Triple("Recap", Ico.NavRecap, Route.Station), Triple(tr("Ajustes", "Settings"), Ico.NavSettings, Route.Settings))
             .forEachIndexed { i, (label, icon, route) -> NavTab(label, icon, i == active) { haptic(Haptic.Tick); nav.tab(route) } }
     }
 }
@@ -222,10 +224,10 @@ private fun MiniPlayer(open: () -> Unit) {
                 Cover(shown.album.coverHash, 128, Modifier.size(42.dp), art = shown.localArt)
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = Type.title.copy(color = Ink.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (jam != null) "● No ar • Jam ${jam!!.code}" else shown.artist.name, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (jam != null) tr("● No ar • Jam ${jam!!.code}", "● On air • Jam ${jam!!.code}") else shown.artist.label, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 PlayButton(ui.playing, 44.dp, palette = Ink) { app.hub.toggle() }
-                IconBtn(Ico.Next, "Próxima", tint = Ink.Text, iconSize = 22.dp) { haptic(Haptic.Tick); dir = -1; app.hub.next() }
+                IconBtn(Ico.Next, tr("Próxima", "Next"), tint = Ink.Text, iconSize = 22.dp) { haptic(Haptic.Tick); dir = -1; app.hub.next() }
             }
         }
         // the zipper along the top edge (display only — the strip itself owns the swipe gestures)

@@ -1,6 +1,8 @@
 // Playback engine: queue, shuffle modes, WebAudio DSP, Waveseek, lyrics, mood, Now Playing, mini player, visualizer.
+import { tr } from './i18n.js';
 import { $, $$, LOCAL, S, api, calm, countdown, coverClass, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
+import { Listener } from './rhythm.js';
 import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
 // Two decks: the next song is preloaded on the idle one, so changes are gapless (or crossfaded) and skips never cut abruptly.
@@ -32,8 +34,8 @@ export function localTracks(files) {
     localFiles.set(id, URL.createObjectURL(f));
     const base = f.name.replace(/\.[^.]+$/, '');
     const m = /^(?:\d{1,3}[\s.-]+)?(.+?)\s+-\s+(.+)$/.exec(base);
-    return { id, title: m ? m[2] : base, trackNo: null, durationMs: null, artist: { id: 0, name: m ? m[1] : 'Arquivo local' },
-      album: { id: 0, title: 'No computador', coverHash: null }, audio: { codec: f.name.split('.').pop().toUpperCase(), lossless: /flac|wav|aiff?/i.test(f.name) },
+    return { id, title: m ? m[2] : base, trackNo: null, durationMs: null, artist: { id: 0, name: m ? m[1] : tr('Arquivo local') },
+      album: { id: 0, title: tr('No computador'), coverHash: null }, audio: { codec: f.name.split('.').pop().toUpperCase(), lossless: /flac|wav|aiff?/i.test(f.name) },
       replayGain: {}, local: true };
   });
 }
@@ -57,7 +59,7 @@ export function syncPlayingClass() {
   const on = isPlaying() || loadPending > 0;
   if (document.body.classList.contains('playing') !== on) document.body.classList.toggle('playing', on);
   if (document.body.classList.contains('fetching') !== fetching()) document.body.classList.toggle('fetching', fetching());
-  if (ariaOn !== on) { ariaOn = on; $$('[data-act="toggle"]').forEach((b) => b.setAttribute('aria-label', on ? 'Pausar' : 'Tocar')); } // screen readers match the icon
+  if (ariaOn !== on) { ariaOn = on; $$('[data-act="toggle"]').forEach((b) => b.setAttribute('aria-label', on ? tr('Pausar') : tr('Tocar'))); } // screen readers match the icon
 }
 
 export const positionMs = () => Math.round(posSec() * 1000);
@@ -74,7 +76,7 @@ export const EQ_PRESETS = {
 };
 export const dsp = Object.assign({ enabled: true, bands: [...EQ_PRESETS.Flat], preamp: 0, replayGain: true, rate: 1, keepPitch: true, crossfade: 0 },
   JSON.parse(localStorage.getItem('rm_dsp') || '{}'));
-let ctx, filters = [], preamp, rgGain, limiter, analyser, volGain;
+let ctx, filters = [], preamp, rgGain, limiter, analyser, tap, volGain;
 // Player volume: its own gain AFTER the analyser, so visualizers keep full scale at any volume. Perceptual (squared) curve.
 const num = (k, d) => { try { const v = parseFloat(localStorage.getItem(k)); return Number.isFinite(v) ? v : d; } catch { return d; } };
 export const vol = { level: Math.max(0, Math.min(1, num('rm_vol', 1))), muted: num('rm_mute', 0) === 1 };
@@ -110,6 +112,7 @@ function ensureGraph() {
     limiter.threshold.value = -1; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.12;
     analyser = ctx.createAnalyser();
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.6;
+    tap = ctx.createAnalyser(); tap.fftSize = 8192; // raw samples for the rhythm: room for a few slow frames
     for (const d of decks) {
       const rg = ctx.createGain(), fade = ctx.createGain();
       fade.gain.value = d === audio ? 1 : 0;
@@ -119,11 +122,22 @@ function ensureGraph() {
     let n = preamp;
     for (const x of [...filters, rgGain, limiter]) { n.connect(x); n = x; }
     volGain = ctx.createGain();
-    n.connect(analyser); analyser.connect(volGain); volGain.connect(ctx.destination);
+    n.connect(analyser); n.connect(tap); analyser.connect(volGain); volGain.connect(ctx.destination);
     applyDsp(); applyVolume(false);
   } catch (e) { console.warn('WebAudio unavailable', e); }
 }
 export function getAnalyser() { return analyser; }
+/** The rhythm at the moment the speakers play now (rhythm.js), or null before the first play. Runs only while asked every frame. */
+let listener, heardAt = 0;
+export function rhythm() {
+  if (!tap) return null;
+  listener ??= new Listener(tap);
+  const now = performance.now();
+  if (now - heardAt > 3) { heardAt = now; listener.frame(isPlaying()); } // several visuals may ask in the same frame
+  return listener.r;
+}
+on('track', () => listener?.r.reset());
+onAudio('seeked', () => listener?.r.reset(true));
 export function getAudioGraph() { return { ctx, node: rgGain }; }
 
 /** Ramp a deck's fade gain (equal-power curve when crossfading). */
@@ -224,15 +238,15 @@ export async function playContext(tracks, index, source) {
 }
 
 export function addToQueue(tracks, next = false) {
-  if (P.jam) { tracks.forEach((t) => P.jam.send('jam.enqueue', { trackId: t.id })); toast('Adicionado à fila do Jam'); return; }
-  if (!current()) return playContext(tracks, 0, 'Fila');
+  if (P.jam) { tracks.forEach((t) => P.jam.send('jam.enqueue', { trackId: t.id })); toast(tr('Adicionado à fila do Jam')); return; }
+  if (!current()) return playContext(tracks, 0, tr('Fila'));
   const base = P.list.length;
   P.list.push(...tracks);
   const idx = tracks.map((_, i) => base + i);
   if (next) P.order.splice(P.pos + 1, 0, ...idx); else P.order.push(...idx);
   queueVer++;
   emit('queue');
-  toast(next ? 'Toca a seguir' : `${tracks.length > 1 ? tracks.length + ' faixas adicionadas' : 'Adicionada'} à fila`);
+  toast(next ? tr('Toca a seguir') : tracks.length > 1 ? tr`${tracks.length} faixas adicionadas à fila` : tr('Adicionada à fila'));
 }
 
 export function removeFromQueue(orderPos) {
@@ -261,7 +275,7 @@ export function setShuffle(mode, announce = true) {
       });
     } else apply(queued);
   }
-  if (announce) toast(mode === 'real' ? 'Shuffle ligado' : mode === 'smart' ? 'Smart Shuffle: do seu gosto, artistas espalhados' : 'Shuffle desligado');
+  if (announce) toast(mode === 'real' ? tr('Shuffle ligado') : mode === 'smart' ? tr('Smart Shuffle: do seu gosto, artistas espalhados') : tr('Shuffle desligado'));
 }
 export const cycleShuffle = () => setShuffle(P.shuffle === 'off' ? 'real' : P.shuffle === 'real' ? 'smart' : 'off');
 
@@ -276,9 +290,9 @@ export async function playEndless(tracks, source, more) {
   return p;
 }
 export async function playWithRadio(t) {
-  if (P.jam) return playContext([t], 0, 'Busca');
+  if (P.jam) return playContext([t], 0, tr('Busca'));
   const prev = P.shuffle; P.shuffle = 'off';
-  const p = playContext([t], 0, `Rádio • ${t.title}`);
+  const p = playContext([t], 0, tr`Rádio • ${t.title}`);
   P.shuffle = prev; P.radio = true;
   p.then(() => topUpRadio(true), () => {}); // after the song starts: the radio search never competes with the first play
   return p;
@@ -300,11 +314,11 @@ async function topUpRadio(force = false) {
 
 export async function startRadio(seedTrack) {
   const tracks = await api(`/api/radio?seed=${seedTrack.id}&limit=50`);
-  if (!tracks.length) return toast('Sem faixas suficientes para a rádio');
+  if (!tracks.length) return toast(tr('Sem faixas suficientes para a rádio'));
   const prev = P.shuffle; P.shuffle = 'off';
-  await playContext(tracks, 0, `Rádio • ${seedTrack.title}`);
+  await playContext(tracks, 0, tr`Rádio • ${seedTrack.title}`);
   P.shuffle = prev;
-  toast('Smart Radio iniciada');
+  toast(tr('Smart Radio iniciada'));
 }
 
 // ---------------------------------------------------------------- playback
@@ -435,11 +449,11 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
     if (seq === loadSeq && err.name !== 'AbortError') {
       document.body.classList.remove('playing');
       // a dead song in the middle of a queue (removed video, no version found): say so and keep the music going
-      const blocked = /bloqueando esta rede/.test(err.message); // the network, not this song: the next ones would fail too
+      const blocked = /bloqueando esta rede|blocking this network/.test(err.message); // the network, not this song: the next ones would fail too
       const more = !blocked && P.pos < P.order.length - 1 && !P.jam && autoplay;
-      const why = err.status === 404 || /not found/i.test(err.message) ? "não está mais disponível" : err.message;
+      const why = err.status === 404 || /not found/i.test(err.message) ? tr('não está mais disponível') : err.message;
       if (blocked) emit('yt-blocked'); // PC app: offers the Google sign-in (js/ytlogin.js)
-      toast(`Não deu para tocar “${t.title}”: ${why}${more && failStreak < 2 ? '. Indo para a próxima' : ''}`, 'error');
+      toast(more && failStreak < 2 ? tr`Não deu para tocar “${t.title}”: ${why}. Indo para a próxima` : tr`Não deu para tocar “${t.title}”: ${why}`, 'error');
       if (more && failStreak++ < 2) setTimeout(() => { if (seq === loadSeq) { flushEvent(false); P.pos++; load(); } }, 900);
     }
     console.warn('play failed:', err?.name, err?.message);
@@ -492,7 +506,7 @@ export function next() {
   if (P.jam) return P.jam.send('jam.next', { fromTrackId: current()?.id });
   if (P.pos < P.order.length - 1) { flushEvent(false); P.pos++; load({ via: 'next' }); }
   else if (P.shuffle === 'smart' && current()) { startRadio(current()); }
-  else toast('Fim da fila');
+  else toast(tr('Fim da fila'));
 }
 export function prev() {
   if (P.jam) return P.jam.send('jam.prev');
@@ -522,11 +536,11 @@ function sleepNow() {
   sleep.at = 0; sleep.timer = 0; emit('sleep');
   if (!isPlaying()) return;
   fade(audio, 0, 8, true); // a slow 8 s fade, then pause (the next ▶ fades back in as usual)
-  setTimeout(() => { if (isPlaying()) pause(); toast('Timer: boa noite'); }, 8100);
+  setTimeout(() => { if (isPlaying()) pause(); toast(tr('Timer: boa noite')); }, 8100);
 }
 const autoAdvance = (crossfade = 0) => {
   flushEvent(true);
-  if (sleep.endOfTrack) { sleep.endOfTrack = false; emit('sleep'); document.body.classList.remove('playing'); toast('Timer: fim da faixa'); return; }
+  if (sleep.endOfTrack) { sleep.endOfTrack = false; emit('sleep'); document.body.classList.remove('playing'); toast(tr('Timer: fim da faixa')); return; }
   if (P.jam) { P.jam.send('jam.next', { fromTrackId: current()?.id }); return; }
   if (P.pos < P.order.length - 1) { P.pos++; load({ crossfade, via: 'auto' }); }
   else if (P.shuffle === 'smart' && current()) startRadio(current());
@@ -564,7 +578,7 @@ onAudio('error', () => {
   if (!t || audio._track?.id !== t.id || !e || e.code === 1 || P.jam) return; // 1 = aborted by us (song change)
   if (rescue.id !== t.id || (rescue.ok && Date.now() - rescue.ok > 20_000)) rescue = { id: t.id, n: 0, ok: 0 };
   if (rescue.n++ < 1 && !(t.id < 0 && localFiles.has(t.id))) { load({ startMs: (audio.currentTime || 0) * 1000, fresh: true }); return; }
-  toast(`Não deu para continuar “${t.title}”`, 'error');
+  toast(tr`Não deu para continuar “${t.title}”`, 'error');
   if (P.pos < P.order.length - 1) next();
 });
 
@@ -597,10 +611,10 @@ function abForTrack(t) {
   Object.assign(ab, { id: t.id, a: s?.a ?? null, b: s?.b ?? null, on: !!s, keep: !!s });
   clearTimeout(abTimer); abTimer = 0;
   emit('ab', ab);
-  if (s) toast(`Loop A-B lembrado: ${clock(s.a)} a ${clock(s.b)}`);
+  if (s) toast(tr`Loop A-B lembrado: ${clock(s.a)} a ${clock(s.b)}`);
   return !!s;
 }
-const noJam = () => { if (!P.jam) return true; toast('O loop A-B fica desligado durante um Jam'); return false; };
+const noJam = () => { if (!P.jam) return true; toast(tr('O loop A-B fica desligado durante um Jam')); return false; };
 /** Mark A or B at `sec` (default: now). With both marks the loop starts; marking B at the playhead goes back to A. */
 export function abMark(which, sec = audio.currentTime) {
   const t = current();
@@ -611,8 +625,8 @@ export function abMark(which, sec = audio.currentTime) {
   const L = abRange() && makeLoop(ab.a, ab.b, dur);
   if (L) Object.assign(ab, { a: L.a, b: L.b, on: true });
   abChanged();
-  toast(L ? `Repetindo ${clock(L.a)} a ${clock(L.b)} · Shift+L liga e desliga`
-    : which === 'a' ? `Início marcado em ${clock(ab.a)} · agora marque o fim (B)` : `Fim marcado em ${clock(ab.b)} · agora marque o início (A)`);
+  toast(L ? tr`Repetindo ${clock(L.a)} a ${clock(L.b)} · Shift+L liga e desliga`
+    : which === 'a' ? tr`Início marcado em ${clock(ab.a)} · agora marque o fim (B)` : tr`Fim marcado em ${clock(ab.b)} · agora marque o início (A)`);
 }
 /** Set both marks (typed times, dragged markers). Returns the loop used, or null when it doesn't fit the song. */
 export function abSet(a, b, { on = true } = {}) {
@@ -628,10 +642,10 @@ export function abSet(a, b, { on = true } = {}) {
 /** Shift+L and the menu: loop on or off (off = the song carries on normally from where it is). */
 export function abToggle() {
   if (!noJam()) return;
-  if (!abRange() || ab.id !== current()?.id) { toast('Marque o início (A) e o fim (B) no botão de loop'); return; }
+  if (!abRange() || ab.id !== current()?.id) { toast(tr('Marque o início (A) e o fim (B) no botão de loop')); return; }
   ab.on = !ab.on;
   abChanged();
-  toast(ab.on ? `Loop ligado · ${clock(ab.a)} a ${clock(ab.b)}` : 'Loop desligado');
+  toast(ab.on ? tr`Loop ligado · ${clock(ab.a)} a ${clock(ab.b)}` : tr('Loop desligado'));
 }
 /** Forget this song's marks (and its remembered loop). */
 export function abClear() {
@@ -700,7 +714,7 @@ export function flushEvent(completed) {
   const playedMs = Math.round((audio.currentTime || 0) * 1000);
   const ev = { clientEventId: crypto.randomUUID(), trackId: P.started.track.id, startedAt: P.started.at, playedMs,
     completed, skipped: !completed && playedMs < 15000, device: 'web',
-    source: P.jam ? 'jam' : /^rádio/i.test(P.source) ? 'smart' : P.shuffle !== 'off' ? 'shuffle' : 'library',
+    source: P.jam ? 'jam' : /^r[áa]dio /i.test(P.source) ? 'smart' : P.shuffle !== 'off' ? 'shuffle' : 'library',
     ...(P.jam ? { jamId: P.jam.code } : {}) };
   P.started = null;
   if (playedMs < 1000) return;
@@ -870,8 +884,8 @@ async function loadLyrics(t, gate) {
   lyrics = null; lyricIdx = -2; JA.roma = []; miniLyric(-1);
   const boxes = $$('[data-lyrics]');
   jaPaint(false);
-  if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = '<p class="lyric-empty rt-tech"><i class="rt-mark"></i> Arquivo local</p>')); return; }
-  boxes.forEach((b) => (b.innerHTML = countdown('Buscando letra')));
+  if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = `<p class="lyric-empty rt-tech"><i class="rt-mark"></i> ${tr('Arquivo local')}</p>`)); return; }
+  boxes.forEach((b) => (b.innerHTML = countdown(tr('Buscando letra'))));
   await gate;
   if (current()?.id !== t.id) return;
   let l;
@@ -879,7 +893,7 @@ async function loadLyrics(t, gate) {
   if (current()?.id !== t.id) return;
   lyrics = l;
   const ja = isJapanese(l.lines);
-  const empty = { pending: 'Ainda procurando a letra (LRCLIB)', error: 'Não consegui buscar a letra. Toque para tentar de novo.', off: 'A busca de letras está desligada nos Ajustes' }[l.status] ?? 'Sem letra para esta faixa';
+  const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
   const html = !l.lines.length
     ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>`
     : l.lines.map((x, i) => {
@@ -950,10 +964,10 @@ function recenter() { miniLyric(lyricIdx); lyricIdx = -2; startLoop(); }
 function jaBar(box) {
   if (box.previousElementSibling?.classList.contains('ja-bar')) return box.previousElementSibling;
   const bar = document.createElement('div');
-  bar.className = 'ja-bar'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', 'Letra em japonês');
+  bar.className = 'ja-bar'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', tr('Letra em japonês'));
   for (const k of ['pane', 'ppane']) if (box.dataset[k]) bar.dataset[k] = box.dataset[k]; // shown and hidden with its box
   bar.hidden = box.hidden;
-  bar.innerHTML = `<span class="ja-k rt-kanji" aria-hidden="true">あ</span>${[['orig', 'Original'], ['roma', 'Romaji'], ['both', 'Os dois']]
+  bar.innerHTML = `<span class="ja-k rt-kanji" aria-hidden="true">あ</span>${[['orig', 'Original'], ['roma', 'Romaji'], ['both', tr('Os dois')]]
     .map(([m, label]) => `<button type="button" role="radio" data-ja-mode="${m}" aria-checked="false">${label}</button>`).join('')}<span class="ja-st" aria-live="polite"></span>`;
   bar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-ja-mode]'); if (!b) return;
@@ -971,7 +985,7 @@ function jaPaint(on, state = 'none') {
     if (!bar) continue;
     bar.classList.toggle('on', on);
     for (const b of bar.querySelectorAll('[data-ja-mode]')) b.setAttribute('aria-checked', String(b.dataset.jaMode === JA.mode));
-    bar.querySelector('.ja-st').textContent = state === 'loading' ? 'Preparando romaji' : '';
+    bar.querySelector('.ja-st').textContent = state === 'loading' ? tr('Preparando romaji') : '';
   }
 }
 function syncLyrics(ms) {
@@ -1122,7 +1136,7 @@ function vizSize(canvas) {
 let vizRO = null;
 export async function startVisualizer(canvas) {
   ensureGraph();
-  if (!ctx) return toast('Visualizador indisponível neste navegador');
+  if (!ctx) return toast(tr('Visualizador indisponível neste navegador'));
   const gen = ++vizGen;
   cancelAnimationFrame(vizRaf); vizRaf = 0; // never two render loops at once
   try {
@@ -1148,11 +1162,11 @@ export async function startVisualizer(canvas) {
     vizSwitchAt = performance.now();
     const loop = (now) => {
       if (gen !== vizGen) return;
-      if (!document.hidden) { viz.render(); if (now - vizSwitchAt > 30_000 && isPlaying()) nextPreset(4, false); }
+      if (!document.hidden) { viz.render(); if (now - vizSwitchAt > 30_000 && isPlaying()) { const r = rhythm(); if (!r?.locked || (r.bar === 0 && r.beat > 0.8)) nextPreset(4, false); } /* on the first beat of a bar */ }
       vizRaf = requestAnimationFrame(loop);
     };
     vizRaf = requestAnimationFrame(loop);
-  } catch (e) { toast('Falha ao carregar MilkDrop: ' + e.message, 'error'); }
+  } catch (e) { toast(tr`Falha ao carregar MilkDrop: ${e.message}`, 'error'); }
 }
 let vizLast = '', vizSwitchAt = 0;
 /** New random preset (never the same one twice in a row). Manual switches announce the name; automatic ones stay quiet. */

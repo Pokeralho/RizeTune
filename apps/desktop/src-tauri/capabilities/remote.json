@@ -26,6 +26,7 @@
     "core:window:allow-set-position",
     "allow-set-opacity",
     "allow-apply-update",
+    "allow-set-lang",
     "allow-discord-set",
     "allow-discord-clear",
     "allow-discord-status",

@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.rizetune.app.both
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.DeviceMusic
 import com.rizetune.app.data.Track
@@ -35,8 +37,8 @@ fun DeviceMusicTab() {
 
     if (!granted) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            EmptyNote("Toque as músicas que já estão no seu celular — sem enviar nada para o servidor.")
-            AccentButton("Permitir acesso") { ask.launch(perm) }
+            EmptyNote(tr("Toque as músicas que já estão no seu celular — sem enviar nada para o servidor.", "Play the songs already on your phone, without sending anything to the server."))
+            AccentButton(tr("Permitir acesso", "Allow access")) { ask.launch(perm) }
         }
         return
     }
@@ -44,8 +46,8 @@ fun DeviceMusicTab() {
     LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
         item {
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (list.isNotEmpty()) AccentButton("Tocar tudo") { app.hub.playContext(list, 0, "No aparelho") }
-                if (list.isNotEmpty()) GhostButton(uploading?.let { "Enviando ${it.first}/${it.second}" } ?: "Enviar todas", color = Rize.Ok) {
+                if (list.isNotEmpty()) AccentButton(tr("Tocar tudo", "Play all")) { app.hub.playContext(list, 0, both("No aparelho", "On this device")) }
+                if (list.isNotEmpty()) GhostButton(uploading?.let { tr("Enviando ${it.first}/${it.second}", "Uploading ${it.first}/${it.second}") } ?: tr("Enviar todas", "Upload all"), color = Rize.Ok) {
                     if (uploading != null) return@GhostButton
                     app.scope.launch {
                         var ok = 0; var dup = 0; var fail = 0
@@ -55,14 +57,14 @@ fun DeviceMusicTab() {
                                 .onSuccess { if (it.has("error")) fail++ else if (it.optBoolean("existing")) dup++ else ok++ }.onFailure { fail++ }
                         }
                         uploading = null
-                        app.store.toast.tryEmit("${plural(ok, "enviada", "enviadas")} · $dup já no acervo${if (fail > 0) " · ${if (fail == 1) "1 falhou" else "$fail falharam"}" else ""}")
+                        app.store.toast.tryEmit(tr("${plural(ok, "enviada", "enviadas")} · $dup já no acervo${if (fail > 0) " · ${if (fail == 1) "1 falhou" else "$fail falharam"}" else ""}", "$ok uploaded · $dup already in the library${if (fail > 0) " · $fail failed" else ""}"))
                         app.store.libraryVersion.value++
                     }
                 }
             }
-            LiveMark("${plural(list.size, "música", "músicas")} no aparelho · tocam sem internet", Modifier.padding(bottom = 8.dp), color = Rize.Ok)
+            LiveMark(tr("${plural(list.size, "música", "músicas")} no aparelho · tocam sem internet", "${plural(list.size, "song", "songs")} on this device · play without internet"), Modifier.padding(bottom = 8.dp), color = Rize.Ok)
         }
-        if (list.isEmpty()) item { EmptyNote("Nenhuma música encontrada no aparelho.") }
-        itemsIndexed(list, key = { _, t -> t.id }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, "No aparelho") }) }
+        if (list.isEmpty()) item { EmptyNote(tr("Nenhuma música encontrada no aparelho.", "No music found on this device.")) }
+        itemsIndexed(list, key = { _, t -> t.id }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, both("No aparelho", "On this device")) }) }
     }
 }

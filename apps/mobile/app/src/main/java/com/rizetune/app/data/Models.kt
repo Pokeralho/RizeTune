@@ -1,10 +1,20 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.both
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class ArtistRef(val id: Int, val name: String)
 data class AlbumRef(val id: Int, val title: String, val year: Int?, val coverHash: String?)
+/** What a song says when its file has no artist or album tag. The Portuguese text is the value that is kept and compared; [label] is the one to show. */
+val NO_ARTIST = both("Desconhecido", "Unknown artist")
+val NO_ALBUM = both("No aparelho", "On this device")
+fun artistEn(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.en else name
+fun albumEn(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.en else title
+fun artistLabel(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.text else name
+fun albumLabel(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.text else title
+val ArtistRef.label get() = artistLabel(name)
+val AlbumRef.label get() = albumLabel(title)
 data class AudioInfo(val codec: String?, val container: String?, val lossless: Boolean, val bitrate: Int?, val sampleRate: Int?, val bitDepth: Int?, val sizeBytes: Long)
 
 data class Track(

@@ -1,6 +1,7 @@
 // Início (home) shelves and the Smart Shuffle strategy for the player. The ranking lives in recs.js / smartshuffle.js
 // (pure, tested); this file fetches the signals, renders the shelves and wires clicks, keys and the online extras.
-import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, emit, esc, menu, on, toast } from './core.js';
+import { lang, tr } from './i18n.js';
+import { $, $$, ICON, LOCAL, S, api, calm, coverAttrs, coverClass, emit, esc, menu, nTracks, on, toast } from './core.js';
 import { P, addToQueue, current, playContext, playEndless, setOrderStrategy, setShuffle } from './player.js';
 import { buildHome, buildTaste, shuffleWeight, savedArtists, suggestionsFor, topArtists } from './recs.js';
 import { smartOrder, withSuggestions } from './smartshuffle.js';
@@ -65,14 +66,14 @@ function paintSuggestSwitch() {
     b.addEventListener('click', () => {
       localStorage.setItem(SUGGEST_KEY, suggestOn() ? '0' : '1');
       if (P.shuffle === 'smart' && P.list.length) setShuffle('smart', false);
-      toast(suggestOn() ? 'Smart Shuffle com sugestões' : 'Smart Shuffle só com a lista');
+      toast(suggestOn() ? tr('Smart Shuffle com sugestões') : tr('Smart Shuffle só com a lista'));
       paintSuggestSwitch();
     });
   }
   b.hidden = P.shuffle !== 'smart';
   b.setAttribute('aria-pressed', String(suggestOn()));
-  b.textContent = suggestOn() ? '+ Sugestões' : 'Sem sugestões';
-  b.title = suggestOn() ? 'Smart Shuffle mistura sugestões na fila. Toque para tocar só a lista' : 'Toque para o Smart Shuffle misturar sugestões na fila';
+  b.textContent = suggestOn() ? tr('+ Sugestões') : tr('Sem sugestões');
+  b.title = suggestOn() ? tr('Smart Shuffle mistura sugestões na fila. Toque para tocar só a lista') : tr('Toque para o Smart Shuffle misturar sugestões na fila');
 }
 on('shuffle', paintSuggestSwitch);
 queueMicrotask(paintSuggestSwitch);
@@ -95,19 +96,18 @@ export async function homeData() {
   ]);
   // songs played from the internet count as listening too (they only join the taste, not the library)
   const home = buildHome({ tracks: net ? [...s.tracks, ...net.tracks] : s.tracks, events: net ? [...s.events, ...net.events] : s.events, likes: S.likes, grades: S.grades, saved });
-  if (!s.hasHistory && recent.length) home.shelves.unshift({ key: 'continue', title: 'Continue de onde parou', kind: 'tracks', items: recent });
+  if (!s.hasHistory && recent.length) home.shelves.unshift({ key: 'continue', title: tr('Continue de onde parou'), kind: 'tracks', items: recent });
   return (lastHome = { tracks: s.tracks, albums, home: { ...home, saved } });
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function trackCard(key, t, i) {
   const g = gradeOf(t.id);
   return `<div class="shelf-item" role="listitem">
-    <button type="button" class="card dcard" data-dcard="${key}" data-i="${i}" aria-label="Tocar ${esc(t.title)}, de ${esc(t.artist.name)}">
+    <button type="button" class="card dcard" data-dcard="${key}" data-i="${i}" aria-label="${tr`Tocar ${esc(t.title)}, de ${esc(t.artist.name)}`}">
       <span class="cover cover-md${coverClass(t.album.coverHash)}" ${coverAttrs(t.album.coverHash, 256)}>${g ? gradeBadge(g, ' on-cover') : ''}<i class="dcard-play">${PLAY}</i></span>
-      <span class="cap"><span class="t1">${esc(t.title)}</span><span class="t2">${t.online ? '<span class="net-tag">Internet</span> ' : ''}${esc(t.artist.name)}</span></span>
+      <span class="cap"><span class="t1">${esc(t.title)}</span><span class="t2">${t.online ? `<span class="net-tag">Internet</span> ` : ''}${esc(t.artist.name)}</span></span>
     </button>
-    <button type="button" class="dcard-more" data-dmore="${key}" data-i="${i}" aria-label="Mais opções para ${esc(t.title)}">${ICON.more}</button>
+    <button type="button" class="dcard-more" data-dmore="${key}" data-i="${i}" aria-label="${tr`Mais opções para ${esc(t.title)}`}">${ICON.more}</button>
   </div>`;
 }
 function mixCover(tracks) {
@@ -118,28 +118,28 @@ function mixCover(tracks) {
 }
 function mixCard(key, m, i) {
   return `<div class="shelf-item" role="listitem">
-    <button type="button" class="card dcard mix" data-dcard="${key}" data-i="${i}" aria-label="Tocar ${esc(m.title)}: ${esc(m.sub)}">
-      ${mixCover(m.tracks)}<span class="mix-tag">${m.daypart ? 'Agora' : 'Mix'}</span><i class="dcard-play">${PLAY}</i></span>
-      <span class="cap"><span class="t1">${esc(m.title)}</span><span class="t2">${esc(m.sub)} · ${plural(m.tracks.length, 'faixa', 'faixas')}</span></span>
+    <button type="button" class="card dcard mix" data-dcard="${key}" data-i="${i}" aria-label="${tr`Tocar ${esc(m.title)}: ${esc(m.sub)}`}">
+      ${mixCover(m.tracks)}<span class="mix-tag">${m.daypart ? tr('Agora') : 'Mix'}</span><i class="dcard-play">${PLAY}</i></span>
+      <span class="cap"><span class="t1">${esc(m.title)}</span><span class="t2">${esc(m.sub)} · ${nTracks(m.tracks.length)}</span></span>
     </button>
-    <button type="button" class="dcard-more" data-dmore="${key}" data-i="${i}" aria-label="Mais opções para ${esc(m.title)}">${ICON.more}</button>
+    <button type="button" class="dcard-more" data-dmore="${key}" data-i="${i}" aria-label="${tr`Mais opções para ${esc(m.title)}`}">${ICON.more}</button>
   </div>`;
 }
 function releaseCard(key, r, i) {
-  const d = r.date.split('-').reverse().slice(0, 2).join('/');
+  const d = lang === 'en' ? new Date(`${r.date}T12:00`).toLocaleDateString(lang, { month: 'short', day: 'numeric' }) : r.date.split('-').reverse().slice(0, 2).join('/');
   return `<div class="shelf-item" role="listitem">
-    <button type="button" class="card dcard" data-dcard="${key}" data-i="${i}" aria-label="Tocar ${esc(r.title)}, de ${esc(r.artist)}">
+    <button type="button" class="card dcard" data-dcard="${key}" data-i="${i}" aria-label="${tr`Tocar ${esc(r.title)}, de ${esc(r.artist)}`}">
       <span class="cover cover-md${r.cover ? '' : ' empty'}" ${r.cover ? `style="background-image:url('${esc(r.cover)}')"` : ''}><i class="dcard-play">${PLAY}</i></span>
-      <span class="cap"><span class="t1">${esc(r.title)}</span><span class="t2">${esc(r.artist)} · ${r.type === 'single' ? 'single' : r.type === 'ep' ? 'EP' : 'álbum'} de ${d}</span></span>
+      <span class="cap"><span class="t1">${esc(r.title)}</span><span class="t2">${esc(r.artist)} · ${r.type === 'single' ? tr`single de ${d}` : r.type === 'ep' ? tr`EP de ${d}` : tr`álbum de ${d}`}</span></span>
     </button>
   </div>`;
 }
 const shelfHead = (key, title, sub, playable, extra = '') => `
   <div class="section-h shelf-h">
     <div class="shelf-title"><h2 id="sh-${key}">${esc(title)}</h2>${sub ? `<p class="shelf-sub">${esc(sub)}</p>` : ''}</div>
-    <div class="shelf-tools">${extra}${playable ? `<button type="button" class="btn-ghost rt-tech shelf-play" data-dplay="${key}" aria-label="Tocar ${esc(title)}">${PLAY}Tocar</button>` : ''}
-      <button type="button" class="ctl tiny shelf-nav" data-dscroll="-1" aria-label="Rolar ${esc(title)} para trás" disabled><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <button type="button" class="ctl tiny shelf-nav" data-dscroll="1" aria-label="Rolar ${esc(title)} para a frente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    <div class="shelf-tools">${extra}${playable ? `<button type="button" class="btn-ghost rt-tech shelf-play" data-dplay="${key}" aria-label="${tr`Tocar ${esc(title)}`}">${PLAY}${tr('Tocar')}</button>` : ''}
+      <button type="button" class="ctl tiny shelf-nav" data-dscroll="-1" aria-label="${tr`Rolar ${esc(title)} para trás`}" disabled><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" class="ctl tiny shelf-nav" data-dscroll="1" aria-label="${tr`Rolar ${esc(title)} para a frente`}"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   </div>`;
 const shelfHtml = (key, title, sub, cards, playable, extra) => `<section class="shelf" data-shelf="${key}" aria-labelledby="sh-${key}">
   ${shelfHead(key, title, sub, playable, extra)}<div class="shelf-row" role="list">${cards}</div></section>`;
@@ -149,7 +149,7 @@ function shelfMarkup(s) {
   shelves.set(s.key, { kind: s.kind, items: s.items, source });
   if (s.kind === 'mixes') return shelfHtml(s.key, s.title, s.sub, s.items.map((m, i) => mixCard(s.key, m, i)).join(''), false);
   let sub = s.sub;
-  if (s.key === 'grades') sub = `Suas notas ${gradeInfo(4).short} para cima`;
+  if (s.key === 'grades') sub = tr`Suas notas ${gradeInfo(4).short} para cima`;
   return shelfHtml(s.key, s.title, sub, s.items.map((t, i) => trackCard(s.key, t, i)).join(''), true);
 }
 
@@ -159,15 +159,15 @@ export function homeShelves(d, { playlistCard, albumCard, playlists = [] }) {
   const { home } = d;
   const pls = playlists.slice(0, 12), albums = d.albums;
   const libRows = `
-    ${pls.length ? shelfHtml('playlists', 'Suas playlists', '', pls.map((p) => `<div class="shelf-item" role="listitem">${playlistCard(p)}</div>`).join(''), false, '<a href="#/library/playlists" class="rt-tech shelf-all">Ver tudo</a>') : ''}
-    ${albums.length ? shelfHtml('albums', 'Adicionados recentemente', '', albums.map((a) => `<div class="shelf-item" role="listitem">${albumCard(a)}</div>`).join(''), false, '<a href="#/library/albums" class="rt-tech shelf-all">Ver tudo</a>') : ''}`;
+    ${pls.length ? shelfHtml('playlists', tr('Suas playlists'), '', pls.map((p) => `<div class="shelf-item" role="listitem">${playlistCard(p)}</div>`).join(''), false, `<a href="#/library/playlists" class="rt-tech shelf-all">${tr('Ver tudo')}</a>`) : ''}
+    ${albums.length ? shelfHtml('albums', tr('Adicionados recentemente'), '', albums.map((a) => `<div class="shelf-item" role="listitem">${albumCard(a)}</div>`).join(''), false, `<a href="#/library/albums" class="rt-tech shelf-all">${tr('Ver tudo')}</a>`) : ''}`;
   if (!d.tracks.length && !NET) {
-    return `<div class="empty-state rt-tone"><p>Biblioteca vazia. Use <a href="#/search">Buscar</a> para trazer músicas para a rádio.</p></div>`;
+    return `<div class="empty-state rt-tone"><p>${tr('Biblioteca vazia. Use <a href="#/search">Buscar</a> para trazer músicas para a rádio.')}</p></div>`;
   }
   const start = home.firstRun && d.tracks.length ? `<section class="panel-card home-start">
-      <h3>Esta página aprende com você</h3>
-      <p class="dim">Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.</p>
-      <div class="actions"><button class="btn-primary" data-play-all="all" data-mode="smart">Começar com Smart Shuffle</button><a class="btn-ghost rt-tech" href="#/search">Buscar uma música</a></div>
+      <h3>${tr('Esta página aprende com você')}</h3>
+      <p class="dim">${tr('Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.')}</p>
+      <div class="actions"><button class="btn-primary" data-play-all="all" data-mode="smart">${tr('Começar com Smart Shuffle')}</button><a class="btn-ghost rt-tech" href="#/search">${tr('Buscar uma música')}</a></div>
     </section>` : '';
   const parts = home.shelves.map(shelfMarkup);
   // online extras land in these slots once they arrive (PC app only)
@@ -178,20 +178,23 @@ export function homeShelves(d, { playlistCard, albumCard, playlists = [] }) {
 }
 
 // ---------------------------------------------------------------- discovery: play songs you don't have
-const FAR = ['Bem perto', 'Um pouco mais longe', 'Qualquer estilo'];
+const FAR = [tr('Bem perto'), tr('Um pouco mais longe'), tr('Qualquer estilo')];
 const far = () => { try { return Math.min(2, Math.max(0, +localStorage.getItem('rt_far') || 0)); } catch { return 0; } };
+// styles are kept by their key in STYLES (local/online.js); only the name on screen changes with the language
+const styleName = (k) => (k === 'Eletrônica' ? tr('Eletrônica') : k);
+/** P.source of a discovery queue: "Novidades" or "Novidades • Rock" (the dial finds its style by it). */
+const newSource = (style) => (style ? tr`Novidades • ${styleName(style)}` : tr('Novidades'));
 /** The first suggestion on screen (Kakugan's hero shows it while nothing plays). */
 export const firstPick = () => disc?.items[0] ?? null;
 /** Mark the style that is playing; in Sintonia the dial's needle goes to it. */
 function paintDial(root = document) {
   const box = $('[data-dsc-genres]', root); if (!box?.children.length) return;
-  const src = /^Novidades(?: • (.+))?$/i.exec(current() ? P.source : ''), keys = $$('[data-dsc-genre]', box);
-  const at = src ? Math.max(0, keys.findIndex((b) => b.dataset.dscGenre.toLowerCase() === (src[1] ?? '').toLowerCase())) : -1;
+  const keys = $$('[data-dsc-genre]', box), at = current() ? keys.findIndex((b) => newSource(b.dataset.dscGenre) === P.source) : -1;
   keys.forEach((b, i) => b.setAttribute('aria-pressed', i === at));
   box.style.setProperty('--at', Math.max(0, at)); box.style.setProperty('--n', keys.length);
   const t = current();
-  $('[data-dial-now]', root).textContent = keys[Math.max(0, at)].dataset.dscGenre || 'Seu gosto';
-  $('[data-dial-sub]', root).textContent = src && t ? `Tocando ${t.title}, de ${t.artist.name}` : 'Escolha um estilo e a rádio começa';
+  $('[data-dial-now]', root).textContent = styleName(keys[Math.max(0, at)].dataset.dscGenre) || tr('Seu gosto');
+  $('[data-dial-sub]', root).textContent = at >= 0 && t ? tr`Tocando ${t.title}, de ${t.artist.name}` : tr('Escolha um estilo e a rádio começa');
 }
 on('queue', () => paintDial());
 let disc = null; // { items, ctx: { seeds, genre, known, avoid } }
@@ -199,17 +202,17 @@ const skeleton = (n) => Array.from({ length: n }, () => '<div class="shelf-item 
 function discoverPanel() {
   return `<section class="shelf dsc" data-shelf="discover" aria-labelledby="sh-discover">
     <div class="dsc-head">
-      <div class="shelf-title"><h2 id="sh-discover">Conheça músicas novas</h2><p class="shelf-sub" data-dsc-why aria-live="polite">Procurando o que você ainda não ouviu</p></div>
-      <div class="actions"><button type="button" class="btn-primary" data-dsc-play disabled>Tocar novidades</button><button type="button" class="btn-ghost rt-tech" data-dsc-more disabled>Trocar sugestões</button></div>
+      <div class="shelf-title"><h2 id="sh-discover">${tr('Conheça músicas novas')}</h2><p class="shelf-sub" data-dsc-why aria-live="polite">${tr('Procurando o que você ainda não ouviu')}</p></div>
+      <div class="actions"><button type="button" class="btn-primary" data-dsc-play disabled>${tr('Tocar novidades')}</button><button type="button" class="btn-ghost rt-tech" data-dsc-more disabled>${tr('Trocar sugestões')}</button></div>
     </div>
     <div class="shelf-row" role="list" data-dsc-row>${skeleton(6)}</div>
-    <div class="dsc-by"><p class="shelf-sub" id="dsc-by">Ou escolha um estilo para tocar</p>
-      <p class="dial-now" aria-hidden="true"><b data-dial-now>Seu gosto</b><span data-dial-sub></span></p>
+    <div class="dsc-by"><p class="shelf-sub" id="dsc-by">${tr('Ou escolha um estilo para tocar')}</p>
+      <p class="dial-now" aria-hidden="true"><b data-dial-now>${tr('Seu gosto')}</b><span data-dial-sub></span></p>
       <div class="chips dsc-genres" role="group" aria-labelledby="dsc-by" data-dsc-genres></div></div>
-    <label class="dsc-far"><span>Distância do seu gosto</span><input type="range" min="0" max="2" step="1" value="${far()}" data-dsc-far aria-valuetext="${FAR[far()]}"><output data-dsc-far-out>${FAR[far()]}</output></label>
+    <label class="dsc-far"><span>${tr('Distância do seu gosto')}</span><input type="range" min="0" max="2" step="1" value="${far()}" data-dsc-far aria-valuetext="${FAR[far()]}"><output data-dsc-far-out>${FAR[far()]}</output></label>
   </section>`;
 }
-const listNames = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+const listNames = (l) => (l.length < 2 ? l.join('') : tr`${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
 async function discoverContext(home, net) {
   const [known, yt] = await Promise.all([api('/api/local/known').catch(() => ({ keys: [] })), net.ytTaste()]);
   const T = home.taste;
@@ -229,12 +232,12 @@ async function fillDiscover(root, net, ctx) {
     if (!box.isConnected) return;
     if (!items.length) throw new Error('nada novo por aqui agora');
     disc = { items, ctx };
-    shelves.set('discover', { kind: 'tracks', items, source: 'Novidades' });
+    shelves.set('discover', { kind: 'tracks', items, source: newSource() });
     row.innerHTML = items.map((t, i) => trackCard('discover', t, i)).join('');
     row.scrollLeft = 0;
     const via = [...new Set(items.map((t) => t.via).filter(Boolean))].slice(0, 3);
     emit('picks');
-    why.textContent = far() === 2 ? 'De estilos variados, fora do que você costuma ouvir' : via.length ? `Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : 'O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara';
+    why.textContent = far() === 2 ? tr('De estilos variados, fora do que você costuma ouvir') : via.length ? tr`Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : tr('O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara');
     play.disabled = more.disabled = false;
     bindDiscoverRow(box);
     net.warm(net.wantOf(items[0].id));
@@ -242,18 +245,18 @@ async function fillDiscover(root, net, ctx) {
     if (!box.isConnected) return;
     if (!disc || !row.querySelector('[data-dcard]')) row.innerHTML = '';
     console.warn('novidades', e);
-    why.textContent = 'Não consegui buscar novidades agora. Confira a internet e tente de novo'; // the last ones stay on screen
-    more.disabled = false; more.textContent = 'Tentar de novo';
+    why.textContent = tr('Não consegui buscar novidades agora. Confira a internet e tente de novo'); // the last ones stay on screen
+    more.disabled = false; more.textContent = tr('Tentar de novo');
     return;
   }
-  more.textContent = 'Trocar sugestões';
+  more.textContent = tr('Trocar sugestões');
 }
 const bindDiscoverRow = (box) => { const r = $('.shelf-row', box); if (r) r.tabIndex = -1; };
 /** From song i on, then more of the same kind for as long as the user listens. */
 function playDiscover(i = 0, d = disc) {
   if (!d?.items.length) return;
   const heardNow = new Set();
-  return playEndless(d.items.slice(i), d.genre ? `Novidades • ${d.genre}` : 'Novidades', async (sofar) => {
+  return playEndless(d.items.slice(i), newSource(d.genre), async (sofar) => {
     const net = await onlineMod();
     sofar.forEach((t) => heardNow.add(net.songKey(t.artist.name, t.title)));
     return net.discover({ ...d.ctx, far: d.genre ? 0 : far(), known: new Set([...d.ctx.known, ...heardNow]), n: 8 });
@@ -269,7 +272,7 @@ async function playGenre(btn) {
     const items = await net.discover({ ...ctx, n: 12 });
     if (!items.length) throw new Error('nada novo nesse estilo agora');
     await playDiscover(0, { items, ctx, genre: btn.dataset.dscGenre });
-  } catch (e) { console.warn('novidades', e); toast(`Não consegui buscar ${btn.dataset.dscGenre} agora. Confira a internet e tente de novo`, 'error'); } finally { btn.removeAttribute('aria-busy'); }
+  } catch (e) { console.warn('novidades', e); toast(tr`Não consegui buscar ${styleName(btn.dataset.dscGenre)} agora. Confira a internet e tente de novo`, 'error'); } finally { btn.removeAttribute('aria-busy'); }
 }
 
 // ---------------------------------------------------------------- interactions
@@ -279,7 +282,7 @@ async function playShelf(key, i = -1) {
   if (s.kind === 'mixes') { const m = s.items[i]; return playContext(m.tracks, -1, `Mix • ${m.title}`); }
   if (s.kind === 'releases') {
     const r = s.items[i];
-    try { const tracks = await (await onlineMod()).albumTracks(r.id); if (tracks.length) playContext(tracks, 0, `${r.type === 'single' ? 'Single' : 'Álbum'} • ${r.title}`); }
+    try { const tracks = await (await onlineMod()).albumTracks(r.id); if (tracks.length) playContext(tracks, 0, `${r.type === 'single' ? 'Single' : tr('Álbum')} • ${r.title}`); }
     catch (e) { toast(e.message, 'error'); }
     return;
   }
@@ -292,9 +295,9 @@ function moreMenu(btn) {
   if (s.kind !== 'mixes') return trackMenu(btn, s.items[i], 'home');
   const m = s.items[i];
   menu(btn, [
-    { label: 'Tocar', icon: ICON.radio, action: () => playShelf(btn.dataset.dmore, i) },
-    { label: 'Adicionar à fila', icon: ICON.queue, action: () => addToQueue(m.tracks) },
-    { label: 'Salvar como playlist…', icon: ICON.plus, action: () => createPlaylistModal(m.tracks.map((t) => t.id)) },
+    { label: tr('Tocar'), icon: ICON.radio, action: () => playShelf(btn.dataset.dmore, i) },
+    { label: tr('Adicionar à fila'), icon: ICON.queue, action: () => addToQueue(m.tracks) },
+    { label: tr('Salvar como playlist…'), icon: ICON.plus, action: () => createPlaylistModal(m.tracks.map((t) => t.id)) },
   ]);
 }
 document.addEventListener('click', (e) => {
@@ -367,7 +370,7 @@ async function mountOnline(root, home) {
   if (!net?.ONLINE) return;
   const alive = () => root.isConnected;
   const genres = $('[data-dsc-genres]', root);
-  if (genres) genres.innerHTML = ['', ...Object.keys(net.STYLES)].map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(name || 'Seu gosto')}</button>`).join('') + '<i class="dial-needle" aria-hidden="true"></i>';
+  if (genres) genres.innerHTML = ['', ...Object.keys(net.STYLES)].map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(styleName(name) || tr('Seu gosto'))}</button>`).join('') + '<i class="dial-needle" aria-hidden="true"></i>';
   paintDial(root);
   const ctx = await discoverContext(home, net);
   if (!alive()) return;
@@ -376,8 +379,8 @@ async function mountOnline(root, home) {
   const slotYt = $('[data-online-slot="yt"]', root);
   if (slotYt && ctx.yt?.songs.length >= 4) {
     const items = ctx.yt.songs.slice(0, 24).map((w) => net.dto(w));
-    shelves.set('yt', { kind: 'tracks', items, source: 'Do seu YouTube' });
-    slotYt.outerHTML = shelfHtml('yt', 'Do seu YouTube', 'As músicas que você mais ouve e curte por lá', items.map((t, i) => trackCard('yt', t, i)).join(''), true);
+    shelves.set('yt', { kind: 'tracks', items, source: tr('Do seu YouTube') });
+    slotYt.outerHTML = shelfHtml('yt', tr('Do seu YouTube'), tr('As músicas que você mais ouve e curte por lá'), items.map((t, i) => trackCard('yt', t, i)).join(''), true);
     bindRow($('[data-shelf="yt"]', root));
   }
   const seed = home.similarSeed;
@@ -393,8 +396,8 @@ async function mountOnline(root, home) {
       } else {
         const slot = $('[data-online-slot="similar"]', root);
         if (slot) {
-          shelves.set('similar', { kind: 'tracks', items, source: `Parecido com ${seed.name}` });
-          slot.outerHTML = shelfHtml('similar', `Parecido com ${seed.name}`, 'Da internet, perto do que você tem ouvido', items.map((t, k) => trackCard('similar', t, k)).join(''), true);
+          shelves.set('similar', { kind: 'tracks', items, source: tr`Parecido com ${seed.name}` });
+          slot.outerHTML = shelfHtml('similar', tr`Parecido com ${seed.name}`, tr('Da internet, perto do que você tem ouvido'), items.map((t, k) => trackCard('similar', t, k)).join(''), true);
           bindRow($('[data-shelf="similar"]', root));
         }
       }
@@ -406,7 +409,7 @@ async function mountOnline(root, home) {
   const slot = $('[data-online-slot="releases"]', root);
   if (!rel.length || !slot || !alive()) return;
   shelves.set('releases', { kind: 'releases', items: rel.slice(0, 16) });
-  slot.outerHTML = shelfHtml('releases', 'Novidades dos seus artistas', 'Lançamentos dos últimos meses, da internet', rel.slice(0, 16).map((r, i) => releaseCard('releases', r, i)).join(''), false);
+  slot.outerHTML = shelfHtml('releases', tr('Novidades dos seus artistas'), tr('Lançamentos dos últimos meses, da internet'), rel.slice(0, 16).map((r, i) => releaseCard('releases', r, i)).join(''), false);
   bindRow($('[data-shelf="releases"]', root));
 }
 

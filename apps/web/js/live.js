@@ -1,4 +1,5 @@
 // Realtime: WebSocket (ticket auth, reconnect), Connect (devices/remote/handoff), Jam (clock-synced shared session).
+import { tr } from './i18n.js';
 import { LOCAL, S, api, emit, on, toast } from './core.js';
 import { P, audio, onAudio, current, isPlaying, loadExternal, next, pause, play, playContext, positionMs, prev, seekMs, setVolume, toggle } from './player.js';
 
@@ -16,7 +17,7 @@ export async function getTrack(id) {
 const deviceName = () => {
   const ua = navigator.userAgent;
   if (window.__TAURI__ || window.__TAURI_INTERNALS__) return 'RizeTune PC';
-  const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navegador';
+  const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : tr('Navegador');
   const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : 'Linux';
   return `${b} • ${os}`;
 };
@@ -98,7 +99,7 @@ async function runCommand(cmd, from) {
     case 'load': {
       const tracks = await Promise.all(cmd.trackIds.map(getTrack));
       await loadExternal(tracks[cmd.index ?? 0], { list: tracks, index: cmd.index ?? 0, positionMs: cmd.positionMs ?? 0, play: cmd.play !== false, source: `Connect • ${from.name}` });
-      toast(`Tocando aqui — transferido de ${from.name}`);
+      toast(tr`Tocando aqui — transferido de ${from.name}`);
       break;
     }
   }
@@ -108,11 +109,11 @@ export function remote(deviceId, cmd) { send({ type: 'connect.command', target: 
 /** Handoff: send the current queue + position to another device and pause here. */
 export function transferTo(deviceId) {
   const t = current();
-  if (!t) return toast('Nada tocando para transferir');
+  if (!t) return toast(tr('Nada tocando para transferir'));
   const ids = P.order.slice(P.pos, P.pos + 200).map((i) => P.list[i].id);
   remote(deviceId, { action: 'load', trackIds: ids, index: 0, positionMs: positionMs() + 250, play: true });
   pause();
-  toast('Transferido');
+  toast(tr('Transferido'));
 }
 
 // ---------------------------------------------------------------- Jam
@@ -166,7 +167,7 @@ function leaveJamLocal() {
   L.jam = null; P.jam = null; sessionStorage.removeItem('rm_jam');
   audio.playbackRate = 1;
   emit('jam', null);
-  toast('Você saiu do Jam');
+  toast(tr('Você saiu do Jam'));
 }
 
 // play from a list while in Jam → replace the shared track

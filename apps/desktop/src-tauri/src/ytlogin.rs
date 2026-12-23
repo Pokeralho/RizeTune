@@ -143,7 +143,7 @@ pub async fn yt_login_open(app: AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let url = tauri::Url::parse(START).map_err(|e| e.to_string())?;
     let win = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(url))
-        .title("Entrar no YouTube — RizeTune")
+        .title(crate::tr("Entrar no YouTube — RizeTune", "Log in to YouTube — RizeTune"))
         .inner_size(500.0, 720.0)
         .min_inner_size(380.0, 520.0)
         .center()

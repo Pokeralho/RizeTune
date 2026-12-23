@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.content.ContentUris
 import android.content.Context
 import android.os.Build
@@ -46,11 +47,11 @@ data class ImportResult(val playlistId: Int, val total: Int, val existing: Int, 
 
 /** A playlist cover picked on the phone is copied whole: past this it is refused. */
 private const val MAX_COVER = 20L * 1024 * 1024
-private const val OFFLINE_ONLY = "Indisponível na edição local (sem servidor)"
+private val OFFLINE_ONLY get() = tr("Indisponível na edição local (sem servidor)", "Not available in the local edition (no server)")
 
 /** Kept for source compatibility: the local edition is always "signed in". */
 class Session(ctx: Context) {
-    val user: User? = User(1, "você", false)
+    val user: User? get() = User(1, tr("você", "you"), false)
     val server: String = "local"
     val token: String? = null
     val deviceId: String = "android-local"
@@ -121,7 +122,7 @@ class Api(private val session: Session, private val ctx: Context) {
                 val path = c.getString(14) ?: ""
                 dirCounts.merge(dirOf(path), 1, Int::plus)
                 val mime = c.getString(8) ?: ""
-                val artist = c.getString(2)?.takeUnless { it.isBlank() || it == "<unknown>" } ?: "Artista desconhecido"
+                val artist = c.getString(2)?.takeUnless { it.isBlank() || it == "<unknown>" } ?: NO_ARTIST.pt
                 val albumArtist = if (iAlbumArtist >= 0) c.getString(iAlbumArtist)?.takeUnless { it.isBlank() } else null
                 val albumId = c.getLong(5)
                 val ext = name.substringAfterLast('.', "").uppercase()
@@ -131,7 +132,7 @@ class Api(private val session: Session, private val ctx: Context) {
                     id = id.toInt(), title = c.getString(1)?.takeUnless { it.isBlank() } ?: name.substringBeforeLast('.'),
                     trackNo = c.getInt(7).takeIf { it > 0 }?.rem(1000), durationMs = c.getLong(6),
                     artist = ArtistRef(c.getLong(3).toInt(), artist),
-                    album = AlbumRef(albumId.toInt(), c.getString(4)?.takeUnless { it.isBlank() } ?: "Sem álbum", c.getInt(11).takeIf { it > 0 }, albumId.toString()),
+                    album = AlbumRef(albumId.toInt(), c.getString(4)?.takeUnless { it.isBlank() } ?: NO_ALBUM.pt, c.getInt(11).takeIf { it > 0 }, albumId.toString()),
                     audio = AudioInfo(ext.ifEmpty { "AUDIO" }, mime, lossless, if (iBitrate >= 0) c.getInt(iBitrate).takeIf { it > 0 } else null, null, null, c.getLong(9)),
                     replayGainDb = null, bpm = null, energy = null, genre = if (iGenre >= 0) c.getString(iGenre)?.takeUnless { it.isBlank() } else null,
                     hasWaveform = false, lyrics = null, sha256 = null,
@@ -178,7 +179,7 @@ class Api(private val session: Session, private val ctx: Context) {
 
     suspend fun tracks(limit: Int = 100_000) = all().take(limit)
     suspend fun track(id: Int) = all().first { it.id == id }
-    suspend fun albums() = toAlbums(all()).sortedWith(compareBy({ it.title == "Sem álbum" }, { norm(it.artist.name) }, { it.year ?: 0 }, { norm(it.title) }))
+    suspend fun albums() = toAlbums(all()).sortedWith(compareBy({ it.title == NO_ALBUM.pt }, { norm(it.artist.name) }, { it.year ?: 0 }, { norm(it.title) }))
     suspend fun recentlyAdded() = toAlbums(all()).sortedByDescending { a -> a.tracks.maxOf { it.raw.optLong("addedAt") } }
     suspend fun album(id: Int) = toAlbums(all().filter { it.album.id == id }).first()
     suspend fun artists() = all().groupBy { it.artist.id }.map { (id, ts) -> Artist(id, ts.first().artist.name, ts.map { it.album.id }.distinct().size) }.sortedBy { norm(it.name) }
@@ -260,7 +261,7 @@ class Api(private val session: Session, private val ctx: Context) {
      */
     suspend fun importLink(ctx: Context, url: String, name: String?, onProgress: (Int, Int) -> Unit): ImportResult {
         val r = Links.read(ctx, http, online, url, onProgress)
-        if (r.items.isEmpty()) throw IllegalStateException("playlist vazia ou privada")
+        if (r.items.isEmpty()) throw IllegalStateException(tr("playlist vazia ou privada", "the playlist is empty or private"))
         val mine = HashMap<String, Int>()
         for (t in all()) mine.putIfAbsent(importKey(t.artist.name, t.title), t.id)
         var existing = 0
@@ -294,7 +295,7 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun updatePlaylist(id: Int, name: String, description: String, color: String) = store.editPlaylist(id, name, description, color)
     /** "Ordenar" ([PL_SORTS] keys): applies a new stored order. */
     suspend fun sortPlaylist(id: Int, by: String) {
-        val order = sortedEntryIds(playlist(id).tracks, by) ?: throw IllegalArgumentException("ordem desconhecida")
+        val order = sortedEntryIds(playlist(id).tracks, by) ?: throw IllegalArgumentException(tr("ordem desconhecida", "unknown order"))
         store.reorder(id, order)
     }
 
@@ -306,10 +307,10 @@ class Api(private val session: Session, private val ctx: Context) {
         val f = withContext(Dispatchers.IO) {
             val f = File(coversDir.apply { mkdirs() }, "pl$id-${System.currentTimeMillis()}")
             try {
-                val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("não deu para abrir a imagem")
+                val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException(tr("não deu para abrir a imagem", "couldn't open the image"))
                 input.use { i -> f.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024); var n = 0L
-                    while (true) { val r = i.read(buf); if (r < 0) break; n += r; if (n > MAX_COVER) throw IllegalStateException("imagem grande demais"); o.write(buf, 0, r) }
+                    while (true) { val r = i.read(buf); if (r < 0) break; n += r; if (n > MAX_COVER) throw IllegalStateException(tr("imagem grande demais", "image too large")); o.write(buf, 0, r) }
                 } }
             } catch (e: Throwable) { f.delete(); throw e }
             f
@@ -340,7 +341,7 @@ class Api(private val session: Session, private val ctx: Context) {
             cover.startsWith("/") -> cover.takeIf { own && File(it).exists() }?.let { "file://$it" }
             else -> cover
         }
-        return Playlist(id, name, description, false, "você", true, true, ts.size, mosaicCovers(ts), if (withTracks) ts else emptyList(),
+        return Playlist(id, name, description, false, ME, true, true, ts.size, mosaicCovers(ts), if (withTracks) ts else emptyList(),
             shown, customCover = own && shown != null, color = color)
     }
 
@@ -438,7 +439,7 @@ class Api(private val session: Session, private val ctx: Context) {
 
     private fun loadLyrics(t: Track, key: String): Lyrics {
         // the song's own lyrics (.lrc beside it, or embedded tags) always win over anything cached from the internet
-        localLyrics(t)?.let { return parseLrc(it, "arquivo") }
+        localLyrics(t)?.let { return parseLrc(it, LYRICS_FILE) }
         val f = File(ctx.filesDir, "lyrics3/${md5(key)}.json").apply { parentFile?.mkdirs() }
         runCatching { JSONObject(f.readText()) }.getOrNull()?.let { j ->
             // a found text is kept forever; "not found" is retried after a day (LRCLIB keeps growing)
@@ -501,12 +502,12 @@ class Api(private val session: Session, private val ctx: Context) {
             ?: j.optString("plainLyrics").takeIf { !j.isNull("plainLyrics") && it.isNotBlank() }
             ?: if (j.optBoolean("instrumental")) "[00:00.00]♪ (instrumental)" else null
 
-        var artist = t.artist.name.takeUnless { it == "Artista desconhecido" }
+        var artist = t.artist.name.takeUnless { it == NO_ARTIST.pt }
         var title = cleanTitle(t.title)
         // files named "Artist - Title" with no tags
         if (artist == null && " - " in title) { artist = title.substringBefore(" - ").trim(); title = title.substringAfter(" - ").trim() }
         val secs = (t.durationMs / 1000).takeIf { it > 0 }
-        val album = t.album.title.takeUnless { it == "Sem álbum" || it == t.title }
+        val album = t.album.title.takeUnless { it == NO_ALBUM.pt || it == t.title }
 
         if (artist != null) {
             val q = mapOf("track_name" to title, "artist_name" to artist)
@@ -535,7 +536,7 @@ class Api(private val session: Session, private val ctx: Context) {
         .replace(Regex("""\s*[(\[]?\s*(feat\.?|ft\.?|featuring)\s.*$""", RegexOption.IGNORE_CASE), "")
         .trim().ifEmpty { s }
 
-    suspend fun waveform(id: Int): FloatArray = throw ApiException(404, "sem waveform")
+    suspend fun waveform(id: Int): FloatArray = throw ApiException(404, tr("sem waveform", "no waveform"))
 
     // ---------------------------------------------------------------- media URIs
     fun streamUrl(id: Int, profile: String? = null) = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toLong()).toString()
@@ -583,7 +584,7 @@ class Api(private val session: Session, private val ctx: Context) {
         val lib = all()
         val here = LinkedHashMap<Int, String>().apply { for (t in lib) if (t.id > 0) put(t.id, songKey(t.artist.name, t.title)) }
         val (kept, total) = withContext(Dispatchers.Default) { backupCoverage(j, here) }
-        if (lib.isEmpty() && total > 0) throw IllegalStateException("libere o acesso às músicas antes de restaurar")
+        if (lib.isEmpty() && total > 0) throw IllegalStateException(tr("libere o acesso às músicas antes de restaurar", "allow access to your music before restoring"))
         if (!force && kept * 2 < total) throw RestoreMismatch(kept, total)
         val remapped = withContext(Dispatchers.Default) { sanitizeBackupCovers(remapBackup(j, here), coversDir) }
         val downloads = store.import(remapped)
@@ -683,7 +684,7 @@ fun parseLrc(text: String?, source: String? = null): Lyrics {
  * and every later read of likes / playlists / history would fail (empty Home, Recap and Smart Radio until a wipe).
  */
 fun validateBackup(j: JSONObject) {
-    require(j.optString("app").let { it.startsWith("rizetune-local") || it.startsWith("radio-morioh-local") /* backups from before the rename */ }) { "arquivo de backup inválido" }
+    require(j.optString("app").let { it.startsWith("rizetune-local") || it.startsWith("radio-morioh-local") /* backups from before the rename */ }) { tr("arquivo de backup inválido", "invalid backup file") }
     fun song(o: JSONObject) { if (o.has("o")) o.getJSONObject("o").getString("key") }
     try {
         j.optJSONArray("likes")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { it.getInt("id"); it.getLong("at"); song(it) } }
@@ -691,7 +692,7 @@ fun validateBackup(j: JSONObject) {
             for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
                 p.getInt("id"); p.getString("name")
                 // colour: "#RRGGBB" or null (web Local playlists too); an unknown string reads as none
-                if (p.has("color") && !p.isNull("color") && p.get("color") !is String) throw org.json.JSONException("cor ${p.opt("color")}")
+                if (p.has("color") && !p.isNull("color") && p.get("color") !is String) throw org.json.JSONException(tr("cor ${p.opt("color")}", "color ${p.opt("color")}"))
                 val e = p.getJSONArray("entries"); for (k in 0 until e.length()) e.getJSONObject(k).let { it.getLong("e"); it.getInt("t"); song(it) }
             }
         }
@@ -703,14 +704,14 @@ fun validateBackup(j: JSONObject) {
         if (j.has("grades") && !j.isNull("grades")) j.getJSONObject("grades").let { d ->
             for (k in d.keys()) {
                 if (k.toIntOrNull() == null) throw org.json.JSONException("id $k")
-                d.getJSONObject(k).let { if (it.getInt("g") !in 1..MAX_GRADE) throw org.json.JSONException("nota ${it.opt("g")}"); it.getLong("at"); song(it) }
+                d.getJSONObject(k).let { if (it.getInt("g") !in 1..MAX_GRADE) throw org.json.JSONException(tr("nota ${it.opt("g")}", "rating ${it.opt("g")}")); it.getLong("at"); song(it) }
             }
         }
         // id → "artist|title" (how another device finds the same song)
         if (j.has("index") && !j.isNull("index")) j.getJSONObject("index").let { d ->
             for (k in d.keys()) { if (k.toIntOrNull() == null) throw org.json.JSONException("id $k"); d.getString(k) }
         }
-    } catch (e: org.json.JSONException) { throw IllegalArgumentException("arquivo de backup corrompido", e) }
+    } catch (e: org.json.JSONException) { throw IllegalArgumentException(tr("arquivo de backup corrompido", "corrupted backup file"), e) }
 }
 
 /** A play is on disk at most this long after it was logged (also written when the app leaves the screen). */
@@ -796,7 +797,7 @@ class LocalStore(ctx: Context) {
     suspend fun setCover(id: Int, cover: String?): String? {
         var found = false; var old: String? = null
         mutatePl { l -> l.map { if (it.id == id) { found = true; old = it.cover; it.copy(cover = cover) } else it } }
-        if (!found) throw NoSuchElementException("a playlist não existe mais")
+        if (!found) throw NoSuchElementException(tr("a playlist não existe mais", "the playlist no longer exists"))
         return old
     }
     /** Returns the deleted playlist's cover (so a picture of its own can go too). */

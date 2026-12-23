@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -58,8 +59,8 @@ fun volumeRoot(dir: String): String {
 
 /** A friendly name for a storage root. */
 fun volumeLabel(root: String): String = when {
-    root.startsWith("/storage/emulated/") || root == "/sdcard" -> "Memória interna"
-    Regex("^/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$").matches(root) -> "Cartão SD"
+    root.startsWith("/storage/emulated/") || root == "/sdcard" -> tr("Memória interna", "Internal storage")
+    Regex("^/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$").matches(root) -> tr("Cartão SD", "SD card")
     else -> root.substringAfterLast('/').ifEmpty { root }
 }
 
@@ -192,7 +193,7 @@ fun groupAlbums(tracks: List<Track>): List<Track> {
     val keyed = tracks.map { t ->
         if (t.id in loose) {
             t.raw.put("albumArtist", t.artist.name)
-            t.copy(album = t.album.copy(title = "Sem álbum", year = null)) to "loose|" + albumKey(t.artist.name, "")
+            t.copy(album = t.album.copy(title = NO_ALBUM.pt, year = null)) to "loose|" + albumKey(t.artist.name, "")
         } else t to albumKey(t.raw.optString("albumArtist").ifBlank { t.artist.name }, t.album.title)
     }
     val groups = keyed.groupBy({ it.second }, { it.first }).toSortedMap()

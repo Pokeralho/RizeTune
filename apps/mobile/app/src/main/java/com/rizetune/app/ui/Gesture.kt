@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.Chat
 import com.rizetune.app.data.Gestures
@@ -102,8 +103,8 @@ fun LGestureLayer(content: @Composable () -> Unit) {
         if ((hit == null || toUser == null && hit.first != "L") && !(isL(pts, minDown, minRight) || Gestures.isPlainL(pts))) return@twoFingerStroke   // not a gesture we know: stay quiet
         val t = app.hub.current()
         when {
-            t == null -> app.store.toast.tryEmit("Nada tocando agora")
-            t.id < 0 -> app.store.toast.tryEmit("Essa música é só do celular — envie ao servidor primeiro (⋯ → Enviar ao servidor)")
+            t == null -> app.store.toast.tryEmit(tr("Nada tocando agora", "Nothing playing right now"))
+            t.id < 0 -> app.store.toast.tryEmit(tr("Essa música é só do celular — envie ao servidor primeiro (⋯ → Enviar ao servidor)", "This song is only on your phone. Upload it to the server first (⋯ → Upload to server)"))
             else -> {
                 haptic(Haptic.Success)
                 glyph = hit?.first?.takeIf { it.length == 1 } ?: if (hit == null) "L" else "✓"
@@ -111,8 +112,8 @@ fun LGestureLayer(content: @Composable () -> Unit) {
                 burst = t.title + (name?.let { " → $it" } ?: "")
                 scope.launch {
                     runCatching { Chat.share(trackId = t.id, convId = if (toUser == null) Chat.visible else null, toUserId = toUser) }
-                        .onSuccess { to -> burst = "${t.title} → ${to.ifEmpty { "enviado" }}" }
-                        .onFailure { burst = null; app.store.toast.tryEmit("Não enviou: ${it.message}") }
+                        .onSuccess { to -> burst = tr("${t.title} → ${to.ifEmpty { "enviado" }}", "${t.title} → ${to.ifEmpty { "sent" }}") }
+                        .onFailure { burst = null; app.store.toast.tryEmit(tr("Não enviou: ${it.message}", "Not sent: ${it.message}")) }
                 }
             }
         }
@@ -157,18 +158,18 @@ fun TutorialOverlay() {
         AnimatedContent(page, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "tut", modifier = Modifier.fillMaxSize()) { p ->
             Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 when (p) {
-                    0 -> TutPage(true, "Bem-vindo à RizeTune", "Início é sua home · Buscar acha qualquer música (até as raras, direto do YouTube) · Biblioteca guarda tudo · Conversa é só de vocês dois · Anteiku tem a Jam.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.")
-                    1 -> TutPage(true, "Conversas com a sua turma", "Mande fotos, vídeos, áudios (segure o microfone), figurinhas do WhatsApp (botão de figurinhas → Adicionar → Do WhatsApp) e playlists.\n\nFotos e vídeos podem ser de visualização única: abrem uma vez e somem.")
-                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai na hora para a outra pessoa.\n\nTente agora, em qualquer lugar da tela:") }
-                    else -> TutPage(true, "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
+                    0 -> TutPage(true, tr("Bem-vindo à RizeTune", "Welcome to RizeTune"), tr("Início é sua home · Buscar acha qualquer música (até as raras, direto do YouTube) · Biblioteca guarda tudo · Conversa é só de vocês dois · Anteiku tem a Jam.\n\nTudo — playlists, conversas, figurinhas, perfil — fica salvo no servidor.", "Home is where you start · Search finds any song (even rare ones, straight from YouTube) · Library keeps everything · Chat is just for you two · Anteiku has the Jam.\n\nEverything (playlists, chats, stickers, profile) is saved on the server."))
+                    1 -> TutPage(true, tr("Conversas com a sua turma", "Chats with your crew"), tr("Mande fotos, vídeos, áudios (segure o microfone), figurinhas do WhatsApp (botão de figurinhas → Adicionar → Do WhatsApp) e playlists.\n\nFotos e vídeos podem ser de visualização única: abrem uma vez e somem.", "Send photos, videos, voice messages (hold the microphone), WhatsApp stickers (stickers button → Add → From WhatsApp) and playlists.\n\nPhotos and videos can be view-once: they open one time and disappear."))
+                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, tr("O gesto L", "The L gesture"), if (Tutorial.practiced) tr("Certo, é isso", "Right, that's it") else tr("Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai na hora para a outra pessoa.\n\nTente agora, em qualquer lugar da tela:", "With two fingers, slide down and then right, drawing an L.\nThe song that is playing goes straight to the other person.\n\nTry it now, anywhere on the screen:")) }
+                    else -> TutPage(true, tr("Pronto", "Done"), tr("Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.", "It works on any screen of the app, even with the song or the visualizer open. You can see this tutorial again in Settings."))
                 }
             }
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) { repeat(pages) { Box(Modifier.size(if (it == page) 22.dp else 8.dp, 8.dp).clip(Corner).background(if (it == page) Rize.Accent else Rize.TextMuted)) } }
-            if (page < pages - 1) GhostButton("Pular") { Tutorial.done() }
+            if (page < pages - 1) GhostButton(tr("Pular", "Skip")) { Tutorial.done() }
             Spacer(Modifier.width(10.dp))
-            AccentButton(if (page == pages - 1) "Começar" else if (page == 2 && !Tutorial.practiced) "Depois" else "Próximo") { if (page == pages - 1) Tutorial.done() else page++ }
+            AccentButton(if (page == pages - 1) tr("Começar", "Start") else if (page == 2 && !Tutorial.practiced) tr("Depois", "Later") else tr("Próximo", "Next")) { if (page == pages - 1) Tutorial.done() else page++ }
         }
     }
 }

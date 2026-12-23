@@ -1,5 +1,6 @@
 // Amigos (invites + gestures) and Conversa (chat) for the web/PC.
-import { $, $$, S, api, chapter, coverAttrs, coverClass, emit, esc, fmt, modal, on, post, toast } from './core.js';
+import { lang, tr } from './i18n.js';
+import { $, $$, S, api, chapter, coverAttrs, coverClass, emit, esc, fmt, modal, nTracks, on, post, toast } from './core.js';
 import { playContext } from './player.js';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -17,39 +18,39 @@ const clean = (s) => String(s ?? '').replace(/[*_~`>\p{Cc}\u200B-\u200F\u2028-\u
 /** Same text as the Android app (People.kt): WhatsApp bold/monospace, links on their own line so they stay tappable. */
 export function inviteMessage(name, username, password) {
   const base = location.origin;
-  const me = clean(S.user?.displayName || S.user?.username || 'Alguém');
+  const me = clean(S.user?.displayName || S.user?.username || tr('Alguém'));
   return [
-    '*RizeTune* · convite',
+    tr('*RizeTune* · convite'),
     '',
-    `Oi, ${clean(name)}! *${me}* te chamou pra ouvir junto na RizeTune.`,
+    tr`Oi, ${clean(name)}! *${me}* te chamou pra ouvir junto na RizeTune.`,
     '',
-    '*Celular (Android)*',
+    tr('*Celular (Android)*'),
     `${base}/downloads/rizetune.apk`,
     '',
-    '*Computador* · Windows e Linux',
+    tr('*Computador* · Windows e Linux'),
     'https://github.com/Pokeralho/RizeTune/releases/latest',
     '',
-    '*Seu acesso*',
-    `Usuário: \`\`\`${clean(username)}\`\`\``,
-    `Senha: \`\`\`${String(password).replace(/[^\p{L}\p{N}-]/gu, '')}\`\`\``,
+    tr('*Seu acesso*'),
+    `${tr('Usuário')}: \`\`\`${clean(username)}\`\`\``,
+    `${tr('Senha')}: \`\`\`${String(password).replace(/[^\p{L}\p{N}-]/gu, '')}\`\`\``,
     '',
-    '_Depois de entrar, troque a senha em Ajustes._',
+    tr('_Depois de entrar, troque a senha em Ajustes._'),
   ].join('\n');
 }
 
 function credentialsModal(inv) {
   const text = inviteMessage(inv.displayName, inv.username, inv.password);
   let el; const close = modal(`
-    <p class="modal-kicker rt-tech">${inv.reset ? 'Nova senha' : 'Convite pronto'}</p>
+    <p class="modal-kicker rt-tech">${inv.reset ? tr('Nova senha') : tr('Convite pronto')}</p>
     <h2 class="invite-name">${esc(inv.displayName)}</h2>
-    <dl class="creds rt-tech"><dt>Usuário</dt><dd>${esc(inv.username)}</dd><dt>Senha</dt><dd>${esc(inv.password)}</dd></dl>
-    <p class="dim small">A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.</p>
+    <dl class="creds rt-tech"><dt>${tr('Usuário')}</dt><dd>${esc(inv.username)}</dd><dt>${tr('Senha')}</dt><dd>${esc(inv.password)}</dd></dl>
+    <p class="dim small">${tr('A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.')}</p>
     <div class="invite-actions">
-      <a class="btn-primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Enviar no WhatsApp</a>
-      <button class="btn-ghost" data-copy>Copiar convite</button>
-      <button class="btn-ghost" data-close>Pronto</button>
+      <a class="btn-primary" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${tr('Enviar no WhatsApp')}</a>
+      <button class="btn-ghost" data-copy>${tr('Copiar convite')}</button>
+      <button class="btn-ghost" data-close>${tr('Pronto')}</button>
     </div>`, { onMount: (m) => (el = m) });
-  $('[data-copy]', el).onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Convite copiado'); } catch { toast('Não deu pra copiar', 'error'); } };
+  $('[data-copy]', el).onclick = async () => { try { await navigator.clipboard.writeText(text); toast(tr('Convite copiado')); } catch { toast(tr('Não deu pra copiar'), 'error'); } };
   $('[data-close]', el).onclick = close;
 }
 
@@ -61,28 +62,28 @@ export async function peopleView() {
   const keyFor = (id) => Object.entries(gestures).find(([, v]) => v === id)?.[0];
   const people = peers.filter((p) => p.username !== 'admin');
   return `
-    ${chapter({ title: 'Amigos', kicker: 'Sua turma', sub: 'Chame alguém para a rádio e guarde um gesto para cada amigo.' })}
+    ${chapter({ title: tr('Amigos'), kicker: tr('Sua turma'), sub: tr('Chame alguém para a rádio e guarde um gesto para cada amigo.') })}
     <form class="invite-card" id="inviteForm" autocomplete="off">
-      <div><h2>Chamar alguém</h2><p class="dim small">Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.</p></div>
+      <div><h2>${tr('Chamar alguém')}</h2><p class="dim small">${tr('Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.')}</p></div>
       <div class="invite-row">
-        <input class="input" id="inviteName" maxlength="40" placeholder="Nome" aria-label="Nome de quem você quer chamar" required>
-        <button class="btn-primary" type="submit">Criar convite</button>
+        <input class="input" id="inviteName" maxlength="40" placeholder="${tr('Nome')}" aria-label="${tr('Nome de quem você quer chamar')}" required>
+        <button class="btn-primary" type="submit">${tr('Criar convite')}</button>
       </div>
     </form>
-    <div class="section-h"><h2>Pessoas</h2></div>
-    <p class="dim small" style="margin:-6px 0 14px">No celular, desenhe a letra com <b>dois dedos</b> em qualquer tela e a música que está tocando vai direto pra essa pessoa.</p>
+    <div class="section-h"><h2>${tr('Pessoas')}</h2></div>
+    <p class="dim small" style="margin:-6px 0 14px">${tr('No celular, desenhe a letra com <b>dois dedos</b> em qualquer tela e a música que está tocando vai direto pra essa pessoa.')}</p>
     <ul class="people">
       ${people.map((p) => {
         const i = inv.get(p.id), g = keyFor(p.id);
-        const status = !i ? `@${esc(p.username)}` : i.joined ? `@${esc(p.username)} • convidado por você` : `@${esc(p.username)} • ainda não entrou`;
+        const status = !i ? `@${esc(p.username)}` : i.joined ? `@${esc(p.username)} • ${tr('convidado por você')}` : `@${esc(p.username)} • ${tr('ainda não entrou')}`;
         return `<li class="person">
           ${avatar(p, 44)}
           <span class="meta"><span class="t1">${esc(peerName(p))}</span><span class="t2${i && !i.joined ? ' pending' : ''}">${status}</span></span>
-          ${i ? `<button class="btn-ghost rt-tech tiny-btn" data-reset="${p.id}">Nova senha</button>` : ''}
-          <a class="btn-ghost tiny-btn" href="#/chat/u${p.id}">Conversar</a>
-          <button class="gesture-slot${g ? ' on' : ''}" data-gesture="${p.id}" data-name="${esc(peerName(p))}" title="${g ? `Gesto: ${g}` : 'Escolher gesto'}">${g ? esc(g.length === 1 ? g : '•') : '+'}</button>
+          ${i ? `<button class="btn-ghost rt-tech tiny-btn" data-reset="${p.id}">${tr('Nova senha')}</button>` : ''}
+          <a class="btn-ghost tiny-btn" href="#/chat/u${p.id}">${tr('Conversar')}</a>
+          <button class="gesture-slot${g ? ' on' : ''}" data-gesture="${p.id}" data-name="${esc(peerName(p))}" title="${g ? tr`Gesto: ${g}` : tr('Escolher gesto')}">${g ? esc(g.length === 1 ? g : '•') : '+'}</button>
         </li>`;
-      }).join('') || '<li class="empty-state dim">Ninguém por aqui ainda — chame alguém aí em cima</li>'}
+      }).join('') || `<li class="empty-state dim">${tr('Ninguém por aqui ainda — chame alguém aí em cima')}</li>`}
     </ul>`;
 }
 
@@ -110,15 +111,15 @@ async function gesturePicker(userId, name, rerender) {
   const owner = (k) => { const id = gestures[k]; return id && id !== userId ? peerName(peers.find((p) => p.id === id)) : null; };
   const current = Object.entries(gestures).find(([, v]) => v === userId)?.[0];
   let el; const close = modal(`
-    <p class="modal-kicker rt-tech">Gesto</p><h2>Pra ${esc(name)}</h2>
-    <p class="dim small">Escolha uma letra — no celular é só desenhá-la com dois dedos.</p>
+    <p class="modal-kicker rt-tech">${tr('Gesto')}</p><h2>${tr`Pra ${esc(name)}`}</h2>
+    <p class="dim small">${tr('Escolha uma letra — no celular é só desenhá-la com dois dedos.')}</p>
     <div class="letter-grid">${LETTERS.map((k) => `<button class="letter${current === k ? ' on' : ''}${owner(k) ? ' taken' : ''}" data-k="${k}"><b>${k}</b>${owner(k) ? `<small>${esc(owner(k).slice(0, 6))}</small>` : ''}</button>`).join('')}</div>
-    <div class="invite-actions">${current ? '<button class="btn-ghost" data-rm>Remover gesto</button>' : ''}<button class="btn-ghost" data-close>Fechar</button></div>`, { onMount: (m) => (el = m) });
+    <div class="invite-actions">${current ? `<button class="btn-ghost" data-rm>${tr('Remover gesto')}</button>` : ''}<button class="btn-ghost" data-close>${tr('Fechar')}</button></div>`, { onMount: (m) => (el = m) });
   const save = async (key) => {
     for (const [k, v] of Object.entries(gestures)) if (v === userId) delete gestures[k];
     if (key) gestures[key] = userId;
     for (const k of Object.keys(shapes)) if (!(k in gestures)) delete shapes[k];
-    try { await post('/api/me/profile', { prefs: { gestures, gestureShapes: shapes } }, 'PATCH'); toast(key ? `${key} → ${name}` : 'Gesto removido'); close(); rerender(); }
+    try { await post('/api/me/profile', { prefs: { gestures, gestureShapes: shapes } }, 'PATCH'); toast(key ? `${key} → ${name}` : tr('Gesto removido')); close(); rerender(); }
     catch (err) { toast(err.message, 'error'); }
   };
   $$('[data-k]', el).forEach((b) => (b.onclick = () => save(b.dataset.k)));
@@ -130,25 +131,25 @@ async function gesturePicker(userId, name, rerender) {
 const C = { convs: [], peers: [], open: null, msgs: [], typingAt: 0, more: true };
 
 function preview(m) {
-  if (!m) return 'Diga oi';
-  if (m.deleted) return 'mensagem apagada';
-  const who = m.mine ? 'Você: ' : '';
-  return who + ({ text: m.body, image: 'Foto', video: 'Vídeo', audio: 'Áudio', sticker: 'Figurinha', track: `♪ ${m.track?.title ?? 'Música'}`, playlist: `☰ ${m.playlist?.name ?? 'Playlist'}` }[m.kind] ?? '');
+  if (!m) return tr('Diga oi');
+  if (m.deleted) return tr('mensagem apagada');
+  const what = ({ text: m.body, image: tr('Foto'), video: tr('Vídeo'), audio: tr('Áudio'), sticker: tr('Figurinha'), track: `♪ ${m.track?.title ?? tr('Música')}`, playlist: `☰ ${m.playlist?.name ?? 'Playlist'}` }[m.kind] ?? '');
+  return m.mine ? tr`Você: ${what}` : what;
 }
-const time = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const time = (iso) => new Date(iso).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
 
 function bubble(m) {
   let inner = '';
-  if (m.deleted) inner = '<i class="dim">mensagem apagada</i>';
-  else if (m.viewOnce) inner = `<span class="once">① ${m.mine ? 'Visualização única' : m.opened ? 'Aberta' : 'Abra no celular'}</span>`;
+  if (m.deleted) inner = `<i class="dim">${tr('mensagem apagada')}</i>`;
+  else if (m.viewOnce) inner = `<span class="once">① ${m.mine ? tr('Visualização única') : m.opened ? tr('Aberta') : tr('Abra no celular')}</span>`;
   else switch (m.kind) {
     case 'text': inner = esc(m.body).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); break;
     case 'image': inner = `<img src="${m.media?.url}" alt="" loading="lazy" ${m.media?.w ? `width="${m.media.w}" height="${m.media.h}"` : ''}>`; break;
-    case 'sticker': inner = `<img class="sticker" src="${m.media?.url}" alt="figurinha" loading="lazy">`; break;
+    case 'sticker': inner = `<img class="sticker" src="${m.media?.url}" alt="${tr('figurinha')}" loading="lazy">`; break;
     case 'video': inner = `<video src="${m.media?.url}" poster="${m.media?.posterUrl ?? ''}" controls preload="none"></video>`; break;
     case 'audio': inner = `<audio src="${m.media?.url}" controls preload="none"></audio>`; break;
-    case 'track': inner = m.track ? `<button class="share-card" data-play-track="${m.id}"><span class="cover cover-sm${coverClass(m.track.album.coverHash)}" ${coverAttrs(m.track.album.coverHash, 128)}></span><span class="meta"><span class="t1">${esc(m.track.title)}</span><span class="t2">${esc(m.track.artist.name)} • ${fmt(m.track.durationMs)}</span></span><span class="play-dot">▶</span></button>` : '<i class="dim">música removida</i>'; break;
-    case 'playlist': inner = m.playlist ? `<a class="share-card" href="#/playlist/${m.playlist.id}"><span class="cover cover-sm"></span><span class="meta"><span class="t1">${esc(m.playlist.name)}</span><span class="t2">${m.playlist.trackCount} ${m.playlist.trackCount === 1 ? 'faixa' : 'faixas'}</span></span></a>` : '<i class="dim">playlist removida</i>'; break;
+    case 'track': inner = m.track ? `<button class="share-card" data-play-track="${m.id}"><span class="cover cover-sm${coverClass(m.track.album.coverHash)}" ${coverAttrs(m.track.album.coverHash, 128)}></span><span class="meta"><span class="t1">${esc(m.track.title)}</span><span class="t2">${esc(m.track.artist.name)} • ${fmt(m.track.durationMs)}</span></span><span class="play-dot">▶</span></button>` : `<i class="dim">${tr('música removida')}</i>`; break;
+    case 'playlist': inner = m.playlist ? `<a class="share-card" href="#/playlist/${m.playlist.id}"><span class="cover cover-sm"></span><span class="meta"><span class="t1">${esc(m.playlist.name)}</span><span class="t2">${nTracks(m.playlist.trackCount)}</span></span></a>` : `<i class="dim">${tr('playlist removida')}</i>`; break;
   }
   if (m.body && m.kind !== 'text' && !m.deleted) inner += `<p class="caption">${esc(m.body)}</p>`;
   const bare = ['sticker'].includes(m.kind);
@@ -158,7 +159,7 @@ function bubble(m) {
 function renderMsgs(stick = true) {
   const box = $('#msgs'); if (!box) return;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-  box.innerHTML = C.msgs.length ? [...C.msgs].reverse().map(bubble).join('') : '<li class="empty-state dim">Mandem mensagens, músicas, playlists…</li>';
+  box.innerHTML = C.msgs.length ? [...C.msgs].reverse().map(bubble).join('') : `<li class="empty-state dim">${tr('Mandem mensagens, músicas, playlists…')}</li>`;
   if (stick && (nearBottom || !box.dataset.ready)) box.scrollTop = box.scrollHeight;
   box.dataset.ready = '1';
 }
@@ -167,9 +168,9 @@ function renderConvList() {
   const l = $('#convList'); if (!l) return;
   const startable = C.peers.filter((p) => p.username !== 'admin' && !C.convs.some((c) => c.peers.some((x) => x.id === p.id)));
   l.innerHTML = C.convs.map((c) => `<li><a class="conv${c.id === C.open ? ' on' : ''}" href="#/chat/${c.id}">${avatar(c.peers[0], 42)}
-      <span class="meta"><span class="t1">${esc(c.peers.map(peerName).join(', ') || 'Conversa')}</span><span class="t2">${esc(preview(c.last))}</span></span>
+      <span class="meta"><span class="t1">${esc(c.peers.map(peerName).join(', ') || tr('Conversa'))}</span><span class="t2">${esc(preview(c.last))}</span></span>
       ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</a></li>`).join('')
-    + (startable.length ? `<li class="conv-h rt-tech dim">Começar conversa</li>` + startable.map((p) => `<li><a class="conv" href="#/chat/u${p.id}">${avatar(p, 36)}<span class="meta"><span class="t1">${esc(peerName(p))}</span></span></a></li>`).join('') : '');
+    + (startable.length ? `<li class="conv-h rt-tech dim">${tr('Começar conversa')}</li>` + startable.map((p) => `<li><a class="conv" href="#/chat/u${p.id}">${avatar(p, 36)}<span class="meta"><span class="t1">${esc(peerName(p))}</span></span></a></li>`).join('') : '');
 }
 
 export async function chatView(arg) {
@@ -183,18 +184,18 @@ export async function chatView(arg) {
   return `
     <div class="chat">
       <aside class="chat-side">
-        <div class="chat-side-h"><h1 class="ch-mini">Conversa</h1><a class="btn-ghost tiny-btn" href="#/people">+ Chamar</a></div>
+        <div class="chat-side-h"><h1 class="ch-mini">${tr('Conversa')}</h1><a class="btn-ghost tiny-btn" href="#/people">${tr('+ Chamar')}</a></div>
         <ul id="convList" class="conv-list"></ul>
       </aside>
       <section class="chat-main">
         ${conv ? `
-        <header class="chat-h"><a class="ctl chat-back" href="#/chat/list" aria-label="Conversas"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>${avatar(conv.peers[0], 40)}<span class="meta"><span class="t1">${esc(conv.peers.map(peerName).join(', '))}</span><span class="t2 rt-tech" id="typing">Mande a música que está tocando ↓</span></span></header>
+        <header class="chat-h"><a class="ctl chat-back" href="#/chat/list" aria-label="${tr('Conversas')}"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>${avatar(conv.peers[0], 40)}<span class="meta"><span class="t1">${esc(conv.peers.map(peerName).join(', '))}</span><span class="t2 rt-tech" id="typing">${tr('Mande a música que está tocando ↓')}</span></span></header>
         <ol id="msgs" class="msgs"></ol>
         <form id="composer" class="composer" autocomplete="off">
-          <button type="button" class="ctl" data-send-now title="Mandar a música que está tocando"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></button>
-          <input id="msgInput" class="input" maxlength="4000" placeholder="Mensagem">
-          <button class="ctl send" type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/></svg></button>
-        </form>` : `<div class="empty-state dim" style="margin:auto">Escolha uma conversa — ou chame alguém em <a href="#/people">Amigos</a></div>`}
+          <button type="button" class="ctl" data-send-now title="${tr('Mandar a música que está tocando')}"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></button>
+          <input id="msgInput" class="input" maxlength="4000" placeholder="${tr('Mensagem')}">
+          <button class="ctl send" type="submit" aria-label="${tr('Enviar')}"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/></svg></button>
+        </form>` : `<div class="empty-state dim" style="margin:auto">${tr('Escolha uma conversa — ou chame alguém em <a href="#/people">Amigos</a>')}</div>`}
       </section>
     </div>`;
 }
@@ -214,13 +215,13 @@ export function setupChat() {
   $('#msgInput')?.focus();
   $('[data-send-now]')?.addEventListener('click', async () => {
     const t = (await import('./player.js')).current();
-    if (!t) return toast('Nada tocando agora');
-    try { const r = await post('/api/chat/share', { trackId: t.id, conversationId: C.open }); upsert(r.message); toast(`♪ ${t.title} → ${r.to || 'enviado'}`); } catch (err) { toast(err.message, 'error'); }
+    if (!t) return toast(tr('Nada tocando agora'));
+    try { const r = await post('/api/chat/share', { trackId: t.id, conversationId: C.open }); upsert(r.message); toast(`♪ ${t.title} → ${r.to || tr('enviado')}`); } catch (err) { toast(err.message, 'error'); }
   });
   $('#msgs')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-play-track]'); if (!b) return;
     const m = C.msgs.find((x) => x.id === +b.dataset.playTrack);
-    if (m?.track) playContext([m.track], 0, `Conversa • ${m.sender || ''}`);
+    if (m?.track) playContext([m.track], 0, tr`Conversa • ${m.sender || ''}`);
   });
   $('#msgs')?.addEventListener('scroll', async (e) => {
     const box = e.target;
@@ -249,8 +250,8 @@ on('chat', (ev) => {
     refreshConvs();
   } else if (ev.type === 'chat.typing' && viewing && ev.conversationId === C.open) {
     const el = $('#typing'); if (!el) return;
-    el.textContent = 'Digitando…'; el.classList.add('live');
-    clearTimeout(C.typingT); C.typingT = setTimeout(() => { el.textContent = 'Mande a música que está tocando ↓'; el.classList.remove('live'); }, 4000);
+    el.textContent = tr('Digitando…'); el.classList.add('live');
+    clearTimeout(C.typingT); C.typingT = setTimeout(() => { el.textContent = tr('Mande a música que está tocando ↓'); el.classList.remove('live'); }, 4000);
   }
 });
 on('chat-unread', (n) => $$('[data-chat-badge]').forEach((b) => { b.textContent = n || ''; b.hidden = !n; }));

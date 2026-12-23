@@ -173,7 +173,7 @@ for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel
   try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch (e) {}
 }
 const subs = new Map();
-const S = { api: 0, theme: null, reducedMotion: false, track: null, state: { playing: false, positionMs: 0, durationMs: 0, volume: 1, visible: true }, lyric: '', at: 0, sampleRate: 48000 };
+const S = { api: 0, theme: null, reducedMotion: false, track: null, state: { playing: false, positionMs: 0, durationMs: 0, volume: 1, visible: true }, lyric: '', at: 0, sampleRate: 48000, rhythm: null, lang: 'pt-BR' };
 const send = (m) => host.postMessage(m, '*');
 const emit = (type, data) => { for (const k of [type, '*']) for (const fn of subs.get(k) || []) { try { fn(data, type); } catch (e) { console.error(e); } } };
 addEventListener('message', (e) => {
@@ -181,12 +181,12 @@ addEventListener('message', (e) => {
   const m = e.data;
   if (!m || typeof m.type !== 'string') return;
   switch (m.type) {
-    case 'hello': S.api = m.api; S.theme = m.theme; S.reducedMotion = !!m.reducedMotion; send({ type: 'ready' }); break;
+    case 'hello': S.api = m.api; S.theme = m.theme; S.reducedMotion = !!m.reducedMotion; S.lang = m.lang || S.lang; send({ type: 'ready' }); break;
     case 'theme': S.theme = m.theme; S.reducedMotion = !!m.reducedMotion; break;
     case 'track': S.track = m.track; break;
     case 'state': S.state = m.state; S.at = performance.now(); break;
     case 'lyric': S.lyric = m.text || ''; break;
-    case 'audio': S.sampleRate = m.sampleRate || S.sampleRate; break;
+    case 'audio': S.sampleRate = m.sampleRate || S.sampleRate; S.rhythm = m.rhythm || null; break;
   }
   emit(m.type, m.type === 'lyric' ? S.lyric : m.type === 'state' ? S.state : m.type === 'track' ? S.track : m.type === 'theme' ? S.theme : m);
 });
@@ -198,6 +198,8 @@ window.RizeTune = Object.freeze({
   log(...a) { send({ type: 'log', text: a.map(String).join(' ') }); },
   get track() { return S.track; }, get state() { return S.state; }, get theme() { return S.theme; },
   get lyric() { return S.lyric; }, get reducedMotion() { return S.reducedMotion; }, get sampleRate() { return S.sampleRate; },
+  /** What the song is doing at the moment it is heard: hits, beat, tempo, bands (docs/EXTENSIONS.md). Null before the first sound. */
+  get rhythm() { return S.rhythm; }, get lang() { return S.lang; },
   /** Current position, moved forward locally between state messages. */
   position() { const s = S.state; return s.playing ? Math.min(s.durationMs || Infinity, s.positionMs + performance.now() - S.at) : s.positionMs; },
   bands(freq, n, opts) { return bands(freq, n, Object.assign({ sampleRate: S.sampleRate }, opts)); },

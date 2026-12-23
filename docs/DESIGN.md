@@ -11,7 +11,7 @@ no pill-shaped UI, no cyan/magenta). Every motif below comes from the series' vi
 **system**, not as stickers. No character art, logos or screenshots from the anime or manga: only typography, ink,
 screentone, numbers and color.
 
-The interface is in Portuguese. UI names are quoted as they appear, with an English gloss where it helps.
+The interface is in English and Brazilian Portuguese. UI names are quoted in Portuguese, the source language, with an English gloss where it helps.
 
 ## 1. Duality: sides of the same page
 
@@ -105,7 +105,7 @@ Outfit and JetBrains Mono are not used. Lyrics: Inter 700, active line in `--ink
 | :--- | :--- |
 | On-demand recap (cards + PNG) | **Rize Recap** (CCG report) |
 | Social hub (Jam, Connect, Recap) | **Anteiku**, the café where everyone meets |
-| Procedural visualizer | **Kagune** (crimson/bone tendrils) |
+| Procedural visualizer | **Kagune** (3D scaled tendrils around the cover, moved by the beat) |
 | Warm EQ preset | **Anteiku Warm** |
 | Optional web ingestion | **Caçar** (hunt): optional yt-dlp web ingestion, off by default |
 | Theme sides | **Ghoul / Humano / CCG** |

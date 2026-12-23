@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.tr
 import com.rizetune.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -196,7 +197,7 @@ fun PlayButton(playing: Boolean, size: Dp, modifier: Modifier = Modifier, palett
         Box(modifier.size(size).padding(size * 0.06f).graphicsLayer { scaleX = k; scaleY = k }.background(palette.Text, androidx.compose.foundation.shape.CircleShape)
             .semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Button; onClick { tap(); true } }
             .pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { haptic(Haptic.Light); tap() }) }, contentAlignment = Alignment.Center) {
-            Icon(if (playing) Ico.Pause else Ico.Play, if (playing) "Pausar" else "Tocar", tint = palette.Void, modifier = Modifier.size(size * 0.42f))
+            Icon(if (playing) Ico.Pause else Ico.Play, if (playing) tr("Pausar", "Pause") else tr("Tocar", "Play"), tint = palette.Void, modifier = Modifier.size(size * 0.42f))
         }
         return
     }
@@ -221,7 +222,7 @@ fun PlayButton(playing: Boolean, size: Dp, modifier: Modifier = Modifier, palett
             drawCircle(Color(0xFF0B0A0A), r, c, style = Stroke(r * 0.07f))             // limbal ring
             drawCircle(Bone.copy(alpha = 0.18f), pr * 0.9f, c, style = Stroke(1.dp.toPx()))
         }
-        Icon(if (playing) Ico.Pause else Ico.Play, if (playing) "Pausar" else "Tocar", tint = Bone, modifier = Modifier.size(size * 0.3f))
+        Icon(if (playing) Ico.Pause else Ico.Play, if (playing) tr("Pausar", "Pause") else tr("Tocar", "Play"), tint = Bone, modifier = Modifier.size(size * 0.3f))
     }
 }
 
@@ -332,7 +333,7 @@ fun LedgerNo(n: Int, current: Boolean, modifier: Modifier = Modifier) = Box(modi
 /** Hairline `--rule` separator under a ledger line. */
 fun Modifier.drawLedgerRule(): Modifier = drawBehind { drawLine(Rize.Rule, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx()) }
 
-/** "1 faixa" / "2 faixas": count + the right noun (pt-BR). Use for every count shown in the UI. */
+/** "1 faixa" / "2 faixas": count + the right noun in the current language: pass the nouns through tr(). Use for every count shown in the UI. */
 fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 fun plural(n: Long, one: String, many: String) = "$n ${if (n == 1L) one else many}"
 

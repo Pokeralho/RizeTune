@@ -1,5 +1,8 @@
 package com.rizetune.app.live
 
+import com.rizetune.app.data.trServer
+import com.rizetune.app.both
+import com.rizetune.app.tr
 import com.rizetune.app.data.Api
 import com.rizetune.app.data.Session
 import com.rizetune.app.data.Track
@@ -125,8 +128,8 @@ class Live(private val api: Api, private val session: Session, private val hub: 
                 val id = m.getString("deviceId"); val st = m.optJSONObject("state")
                 devices.value = devices.value.map { if (it.id == id) it.copy(title = st?.optString("title"), artist = st?.optString("artist"), playing = st?.optBoolean("playing") == true) else it }
             }
-            "connect.command" -> runCommand(m.getJSONObject("cmd"), m.optJSONObject("from")?.optString("name") ?: "outro dispositivo")
-            "connect.error" -> toasts.tryEmit(m.optString("error"))
+            "connect.command" -> runCommand(m.getJSONObject("cmd"), m.optJSONObject("from")?.optString("name") ?: tr("outro dispositivo", "another device"))
+            "connect.error" -> toasts.tryEmit(trServer(m.optString("error")))
             "jam.state" -> {
                 val j = m.getJSONObject("jam")
                 val first = hub.jam.value == null
@@ -135,8 +138,8 @@ class Live(private val api: Api, private val session: Session, private val hub: 
                 hub.applyJam(parseJam(j)) { track(it) }
                 if (first) toasts.tryEmit("ON AIR • Jam ${j.getString("code")}")
             }
-            "jam.left" -> leftJam("Você saiu do Jam")
-            "jam.error" -> { toasts.tryEmit(m.optString("error")); if (hub.jam.value != null) leftJam(null) else jamCode = null }
+            "jam.left" -> leftJam(tr("Você saiu do Jam", "You left the Jam"))
+            "jam.error" -> { toasts.tryEmit(trServer(m.optString("error"))); if (hub.jam.value != null) leftJam(null) else jamCode = null }
             else -> events.tryEmit(m) // ingest.progress, track.ready, library.updated, playlist.updated…
         }
     }
@@ -152,7 +155,7 @@ class Live(private val api: Api, private val session: Session, private val hub: 
         return JamState(j.getString("code"), (0 until mem.length()).map { mem.getJSONObject(it).let { x -> x.getInt("userId") to x.getString("username") } },
             (0 until on.length()).map { on.getInt(it) }.toSet(), if (j.isNull("trackId")) null else j.getInt("trackId"), j.getBoolean("playing"),
             j.getLong("positionMs"), j.getLong("anchor"), (0 until q.length()).map { q.getJSONObject(it).let { x -> Triple(x.getInt("trackId"), x.getString("addedBy"), x.getString("key")) } },
-            la?.let { "${it.optString("by")} ${it.optString("what")}" })
+            la?.let { it.optString("by") to it.optString("what") })
     }
 
     private fun leftJam(msg: String?) {
@@ -187,18 +190,18 @@ class Live(private val api: Api, private val session: Session, private val hub: 
             "load" -> {
                 val ids = cmd.getJSONArray("trackIds")
                 val list = (0 until ids.length()).map { track(ids.getInt(it)) }
-                hub.loadExternal(list, cmd.optInt("index"), cmd.optLong("positionMs"), cmd.optBoolean("play", true), "Connect • $from")
-                toasts.tryEmit("Tocando aqui — transferido de $from")
+                hub.loadExternal(list, cmd.optInt("index"), cmd.optLong("positionMs"), cmd.optBoolean("play", true), both("Connect • $from"))
+                toasts.tryEmit(tr("Tocando aqui — transferido de $from", "Playing here — transferred from $from"))
             }
         }
     }
     fun remote(deviceId: String, action: String) = sendOrWarn(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", action)))
     fun transferTo(deviceId: String): Boolean {
         val q = hub.ui.value.queue.drop(hub.exo.currentMediaItemIndex.coerceAtLeast(0)).take(200)
-        if (q.isEmpty()) { toasts.tryEmit("Nada tocando para transferir"); return false }
+        if (q.isEmpty()) { toasts.tryEmit(tr("Nada tocando para transferir", "Nothing playing to transfer")); return false }
         val sent = sendOrWarn(JSONObject().put("type", "connect.command").put("target", deviceId).put("cmd", JSONObject().put("action", "load")
             .put("trackIds", JSONArray(q.map { it.id })).put("index", 0).put("positionMs", hub.positionMs() + 250).put("play", true)))
-        if (sent) { hub.pause(); toasts.tryEmit("Transferido") } // otherwise keep playing here: nothing reached the other device
+        if (sent) { hub.pause(); toasts.tryEmit(tr("Transferido", "Transferred")) } // otherwise keep playing here: nothing reached the other device
         return sent
     }
 
@@ -209,7 +212,7 @@ class Live(private val api: Api, private val session: Session, private val hub: 
     fun dequeue(key: String) = sendOrWarn(JSONObject().put("type", "jam.dequeue").put("key", key))
 
     private companion object {
-        const val OFFLINE = "Sem conexão com o servidor"
+        val OFFLINE get() = tr("Sem conexão com o servidor", "No connection to the server")
         const val REPORT_MS = 300L
     }
 }

@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -163,7 +164,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     suspend fun similar(t: Track): List<YtItem> = withContext(Dispatchers.IO) {
         val w = wantOf(t) ?: Want("seed:" + dedupeKey(t.artist.name, t.title), t.title, t.artist.name, null, t.durationMs, null)
         val video = picked.get(w.key) ?: candidates(w).first()
-        val id = VIDEO_ID.find(video)?.groupValues?.get(1) ?: error("sem vídeo de referência")
+        val id = VIDEO_ID.find(video)?.groupValues?.get(1) ?: error(tr("sem vídeo de referência", "no reference video"))
         playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 60).filter { !it.url.contains(id) && it.durationMs in 1..900_000 }
     }
 
@@ -268,7 +269,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     fun download(w: Want) {
         if (progress.value.containsKey(w.key) || done.value.containsKey(w.key)) return
         val dk = dedupeKey(w.artist, w.title)
-        if (!downloading.add(dk)) { events.tryEmit("“${w.title}” já está baixando"); return }
+        if (!downloading.add(dk)) { events.tryEmit(tr("“${w.title}” já está baixando", "“${w.title}” is already downloading")); return }
         progress.update { it + (w.key to 0f) }
         scope.launch {
             try {
@@ -276,12 +277,12 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
                 if (have != null) {
                     // kept in the index too: after a restart the song still shows as on the phone (its own tags stay)
                     catching { synchronized(this@Online) { writeIndex(linkKey(readIndex(), have, w.key, w.artist, w.title)) } }
-                    done.update { it + (w.key to have) }; events.tryEmit("“${w.title}” já está no celular"); return@launch
+                    done.update { it + (w.key to have) }; events.tryEmit(tr("“${w.title}” já está no celular", "“${w.title}” is already on your phone")); return@launch
                 }
                 val id = save(w)
-                done.update { it + (w.key to id) }; events.tryEmit("“${w.title}” salva no celular"); onLibraryChanged?.invoke()
+                done.update { it + (w.key to id) }; events.tryEmit(tr("“${w.title}” salva no celular", "“${w.title}” saved to your phone")); onLibraryChanged?.invoke()
             } catch (e: CancellationException) { throw e
-            } catch (e: Throwable) { events.tryEmit("Não deu para baixar “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}")
+            } catch (e: Throwable) { events.tryEmit(tr("Não deu para baixar “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}", "Couldn't download “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}"))
             } finally { progress.update { it - w.key }; downloading.remove(dk) }
         }
     }
@@ -320,9 +321,9 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/RizeTune"); put(MediaStore.Audio.Media.IS_PENDING, 1)
                 put(MediaStore.Audio.Media.TITLE, w.title); put(MediaStore.Audio.Media.ARTIST, w.artist); w.album?.let { put(MediaStore.Audio.Media.ALBUM, it) }
             }
-            val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: error("sem espaço para salvar")
+            val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), cv) ?: error(tr("sem espaço para salvar", "no space left to save"))
             try {
-                (ctx.contentResolver.openOutputStream(uri) ?: error("sem acesso à pasta Music")).use { out -> tmp.inputStream().use { it.copyTo(out, 256 * 1024) } }
+                (ctx.contentResolver.openOutputStream(uri) ?: error(tr("sem acesso à pasta Music", "no access to the Music folder"))).use { out -> tmp.inputStream().use { it.copyTo(out, 256 * 1024) } }
                 ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
             } catch (e: Throwable) { ctx.contentResolver.delete(uri, null, null); throw e }
             uri.lastPathSegment!!.toInt()
@@ -331,7 +332,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             val f = File(dir, name)
             try { tmp.copyTo(f, overwrite = true) } catch (e: Throwable) { f.delete(); throw e }
             val uri = suspendCancellableCoroutine<Uri?> { c -> MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mime)) { _, u -> c.resumeWith(Result.success(u)) } }
-            uri?.lastPathSegment?.toIntOrNull() ?: run { f.delete(); error("o Android não indexou o arquivo") }
+            uri?.lastPathSegment?.toIntOrNull() ?: run { f.delete(); error(tr("o Android não indexou o arquivo", "Android did not index the file")) }
         }
 
     private fun deezerExtra(id: Long, meta: JSONObject) {
@@ -361,7 +362,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             r.body.byteStream().use { inp ->
                 // a server that ignores Range answers 200 with the whole file: skip what we already have
-                if (r.code == 200 && start > 0) { var skip = start; while (skip > 0) { val n = inp.skip(skip); if (n <= 0) throw IOException("download interrompido"); skip -= n } }
+                if (r.code == 200 && start > 0) { var skip = start; while (skip > 0) { val n = inp.skip(skip); if (n <= 0) throw IOException(tr("download interrompido", "download interrupted")); skip -= n } }
                 while (true) {
                     val k = inp.read(buf); if (k < 0) break
                     out.write(buf, 0, k); pos += k; report()
@@ -377,7 +378,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
             try {
                 get(range, pos)
                 if (total <= 0) break                       // unknown size: one response carried the rest of the file
-                if (pos == before) throw IOException("download interrompido")
+                if (pos == before) throw IOException(tr("download interrompido", "download interrupted"))
                 attempts = 0
             } catch (e: UrlRefused) {
                 if (refreshed) throw e

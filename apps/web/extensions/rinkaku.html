@@ -2,127 +2,130 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="rizetune-extension" content='{"id":"rinkaku","name":"Rinkaku","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Tentáculos carmesim que crescem com o grave e chicoteiam na batida.","permissions":[]}'>
+<meta name="rizetune-extension" content='{"id":"rinkaku","name":"Rinkaku","version":"2.0.0","type":"visualizer","author":"RizeTune","description":"Tentáculos carmesim que crescem com o grave e chicoteiam na batida.","permissions":[]}'>
 <title>Rinkaku</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
-  canvas { display: block; width: 100%; height: 100%; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #name { position: absolute; right: 4vmin; top: 6vmin; font: 26vmin/1.04 "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif; writing-mode: vertical-rl; color: #ece4d8; opacity: 0.05; }
 </style>
 </head>
 <body>
+<div id="name" aria-hidden="true">鱗赫</div>
 <canvas id="c"></canvas>
 <script>
-// Rinkaku: four scaled tendrils rising from below, plus two deeper ones behind. The bass sets their length and width,
-// the mids how much they curl, a beat makes them lash. Ribbons are plain filled polygons: cheap on any GPU.
-const R = window.RizeTune;
-const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
-let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
-let W = 0, H = 0, S = 0;
-let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
-let t = 0, bass = 0, mid = 0, high = 0, mean = 0.2, pulse = 0, lastBeat = 0, lash = 1;
-const SEG = 30;
-// x: base position (fraction of width), a: lean, ph: phase, w: width scale, l: length scale, back: drawn behind
-const TENDRILS = [
-  { x: 0.30, a: -0.42, ph: 0.0, w: 0.80, l: 0.95, back: true },
-  { x: 0.72, a: 0.46, ph: 2.1, w: 0.80, l: 0.90, back: true },
-  { x: 0.40, a: -0.20, ph: 1.3, w: 1.00, l: 1.05 },
-  { x: 0.60, a: 0.22, ph: 3.7, w: 1.00, l: 1.00 },
-  { x: 0.46, a: -0.62, ph: 5.2, w: 0.72, l: 0.80 },
-  { x: 0.55, a: 0.66, ph: 0.7, w: 0.72, l: 0.82 },
+// Rinkaku: six scaled tentacles that rise from below in space. The energy decides how far they reach, each one listens to
+// its own bands, a kick runs up the body as light and as a bulge, a snare whips them, and they sway on the tempo.
+const R = window.RizeTune, cv = document.getElementById('c');
+const SEG = 48, ROUND = 18, FAR = 3.4;
+const ARMS = [
+  { x: -0.50, l: 2.35, r: 0.125, z: -0.62, b: [24, 38], ph: 2.1 }, { x: 0.52, l: 2.2, r: 0.12, z: -0.7, b: [28, 44], ph: 4.0 },
+  { x: -0.30, l: 2.3, r: 0.185, z: -0.05, b: [0, 7], ph: 0.0 }, { x: 0.34, l: 2.1, r: 0.19, z: -0.1, b: [4, 12], ph: 2.9 },
+  { x: -0.95, l: 1.65, r: 0.155, z: 0.2, b: [10, 20], ph: 5.2 }, { x: 1.0, l: 1.7, r: 0.15, z: 0.22, b: [14, 26], ph: 1.2 },
 ];
-const L = new Float32Array((SEG + 1) * 2), Rt = new Float32Array((SEG + 1) * 2);
-
-function fit() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight; S = Math.min(W, H);
-  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  wake();
+const HEAD = `#version 300 es
+precision highp float;
+const float PI = 3.14159265;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; } return s; }
+`;
+const VS = HEAD + `layout(location = 0) in vec2 aUV; uniform vec4 uP[49], uN[49]; uniform vec4 uView; out vec3 vPos, vNor, vTan, vUV;
+void main() {
+  int k = int(aUV.x + 0.5); vec4 p = uP[k], n = uN[k]; vec3 t = normalize(uP[min(k + 1, 48)].xyz - uP[max(k - 1, 0)].xyz), b = normalize(cross(t, n.xyz)), m = cross(b, t);
+  float a = aUV.y * 2.0 * PI; vec3 pos = p.xyz + (cos(a) * m * 0.82 + sin(a) * b) * p.w;
+  vPos = pos; vNor = normalize(cos(a) * m / 0.82 + sin(a) * b); vTan = t; vUV = vec3(float(k) / 48.0, aUV.y, n.w);
+  float w = uView.z - pos.z; gl_Position = vec4(pos.xy * uView.xy, w * (0.5 - pos.z * 0.2), w);
+}`;
+const FS = HEAD + `in vec3 vPos, vNor, vTan, vUV; out vec4 o; uniform vec4 uWave[6], uView; uniform vec3 uBg, uHot, uDeep, uFg; uniform float uKick, uHat, uLevel, uDrop, uSeed, uDark;
+vec2 scale(vec2 p) {
+  for (int j = 1; j >= 0; j--) { float row = floor(p.y) - float(j); vec2 q = vec2(p.x + 0.5 * mod(row, 2.0), p.y - row); q.x = fract(q.x) - 0.5; float y = q.y / 1.72, w = 0.60 * sqrt(max(0.0, 1.0 - pow(y, 2.4))) - abs(q.x); if (w > 0.0) return vec2(0.35 + 0.65 * y + 0.35 * sqrt(w), w); }
+  return vec2(0.0);
 }
-function theme(th) { if (th) { T = th; document.body.style.background = T.bg; } wake(); }
-R.on('hello', () => theme(R.theme));
-R.on('theme', theme);
-R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
-R.on('state', wake);
-addEventListener('resize', fit);
+void main() {
+  vec3 N = normalize(vNor), T = normalize(vTan), B = normalize(cross(N, T)), V = normalize(vec3(0, 0, uView.z) - vPos); float u = vUV.x;
+  vec2 s = vec2(vUV.y * 10.0, vUV.z * 1.7), h = scale(s); float e = 0.05, hx = scale(s + vec2(e, 0)).x - h.x, hy = scale(s + vec2(0, e)).x - h.x;
+  N = normalize(N - B * clamp(hx / e, -3.0, 3.0) * 0.36 - T * clamp(hy / e, -3.0, 3.0) * 0.28); float groove = smoothstep(0.0, 0.16, h.y), hue = noise(floor(s) * 0.7 + uSeed) * 0.5 + 0.5 * h.x;
+  float run = 0.0; for (int i = 0; i < 6; i++) { float d = (u - uWave[i].x) / 0.06; run += uWave[i].y * exp(-d * d); }
+  vec2 vq = vec2(sin(vUV.y * 2.0 * PI), cos(vUV.y * 2.0 * PI)) * 1.3 + vec2(vUV.z * 0.32, uSeed); float vein = pow(1.0 - abs(2.0 * fbm(vq + fbm(vq * 1.7) * 0.9) - 1.0), 9.0);
+  vec3 hide = mix(uDeep * 0.35, uHot * 0.62, smoothstep(0.0, 0.7, u) * 0.7 + 0.3 * hue); hide = mix(hide, mix(uHot, uFg, 0.35), smoothstep(0.82, 1.0, u) * 0.7); hide = mix(hide * 1.7, hide, uDark);
+  vec3 L1 = normalize(vec3(-0.5, 0.8, 0.8)), L2 = normalize(vec3(0.6, -0.35, -0.35)); float d1 = max(0.0, dot(N, L1)), rim = pow(1.0 - max(0.0, dot(N, V)), 3.0), sp = pow(max(0.0, dot(N, normalize(L1 + V))), 36.0 + 60.0 * hue);
+  vec3 c = hide * (0.16 + 1.15 * d1 + 0.5 * max(0.0, dot(N, L2))) * mix(0.32, 1.0, groove);
+  c += vec3(1.0, 0.90, 0.84) * sp * (0.12 + 0.75 * hue * hue + 0.6 * uHat * hue) * groove + uHot * rim * (0.28 + 0.4 * uLevel + 0.3 * uKick + 0.4 * uDrop);
+  c += uHot * (vein * (0.5 + 0.5 * groove) + (1.0 - groove) * 0.55) * (0.10 + 0.4 * uLevel + 1.5 * run + 0.6 * uDrop) + mix(uHot, vec3(1.0, 0.8, 0.7), 0.7) * vein * run * run + uHot * run * run * 0.16;
+  float far = clamp(-vPos.z * 0.75, 0.0, 0.75); c = mix(c, uBg, far); c = mix(uBg, c, smoothstep(-1.35, -0.45, vPos.y));
+  o = vec4(c, 1.0);
+}`;
+// behind them: a pool of light at the base, and what drifts up with the music
+const BACK = HEAD + `out vec4 o; uniform vec2 uRes; uniform vec3 uHot, uDeep; uniform float uTime, uKick, uLevel, uDrop, uFlow, uDark;
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / uRes.y; float base = exp(-length(vec2(p.x * 0.55, p.y + 1.15)) * 1.9), s = smoothstep(0.40, 0.95, fbm(vec2(p.x * 1.4, p.y * 1.0 - uFlow * 0.9) + fbm(p * 1.6 + uTime * 0.04) * 1.8));
+  float a = base * (0.55 + 0.55 * uKick + 0.6 * uDrop) + s * (0.10 + 0.5 * base + 0.25 * uLevel); vec3 c = mix(uDeep, uHot, clamp(base * (0.35 + 0.6 * uKick) + 0.2 * s, 0.0, 1.0));
+  float m = 0.0; for (int k = 0; k < 3; k++) { float z = 5.0 + 4.0 * float(k); vec2 q = p * z + vec2(sin(p.y * 1.5 + float(k)) * 0.4, -uFlow * (5.0 + 2.0 * float(k))), i = floor(q), f = fract(q) - 0.5; float n = hash(i + float(k) * 17.0); vec2 at = (vec2(hash(i + 3.1), hash(i + 7.7)) - 0.5) * 0.7; m += step(0.80, n) * smoothstep(0.09 * n, 0.02, length(f - at)); }
+  a = clamp(a * mix(0.55, 1.0, uDark) + m * 0.7 * smoothstep(1.1, -0.6, p.y), 0.0, 1.0); o = vec4(mix(c, uHot, clamp(m, 0.0, 1.0)) * a, a);
+}`;
+const FULL = '#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.9999, 1.0); }';
 
+let T = { bg: '#0b0a0a', fg: '#ece4d8', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
+const Q = { bands: new Float32Array(48), kick: 0, snare: 0, hat: 0, bass: 0, level: 0, energy: 0, drop: 0, phase: 0, kicks: 0, snares: 0, drops: 0, beats: 0, bar: 0, bpm: 0, locked: false };
+let fresh = -1e9, last = 0, raf = 0, time = 0, clock = 0, flow = 0, wild = 0, side = 1, kicks = 0, snares = 0, drops = 0, wi = 0, scale = 1, slow = 16;
+const waves = Array.from({ length: 6 }, () => ({ at: 9, s: 0, side: 1, snare: false })), open = ARMS.map(() => ({ x: 0.1, v: 0 })), P = ARMS.map(() => new Float32Array((SEG + 1) * 4)), N = ARMS.map(() => new Float32Array((SEG + 1) * 4));
+const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
+const make = (vs, fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) R.log(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.linkProgram(p); const memo = {}; return { p, u: (n) => (memo[n] ??= gl.getUniformLocation(p, n)) }; };
+let arm, back, mesh, none, count;
+if (gl) {
+  arm = make(VS, FS); back = make(FULL, BACK); none = gl.createVertexArray(); mesh = gl.createVertexArray(); gl.bindVertexArray(mesh);
+  const uv = [], ix = []; for (let k = 0; k <= SEG; k++) for (let j = 0; j <= ROUND; j++) { uv.push(k, j / ROUND); if (k < SEG && j < ROUND) { const a = k * (ROUND + 1) + j, b = a + ROUND + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW); count = ix.length;
+}
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const dress = (t) => { if (t) T = t; document.body.style.background = T.bg; document.getElementById('name').style.color = T.fg; wake(); };
+R.on('hello', () => dress(R.theme)); R.on('theme', dress);
+R.on('audio', (m) => { if (m.rhythm) Object.assign(Q, m.rhythm); fresh = performance.now(); wake(); });
+R.on('state', () => wake()); addEventListener('resize', () => wake());
 function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+const wave = (s, d, snare) => { waves[wi] = { at: 0, s, side: d, snare }; wi = (wi + 1) % 6; };
+
 function frame(now) {
   raf = 0;
-  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
-  const live = now - fresh < 200, calm = R.reducedMotion;
-  const b = live ? R.bands(freq, 24, { min: 30, max: 12000 }) : new Float32Array(24);
-  const lo = (b[0] + b[1] + b[2] + b[3]) / 4, md = (b[6] + b[7] + b[8] + b[9] + b[10] + b[11]) / 6, hi = (b[16] + b[18] + b[20]) / 3;
-  mean += (lo - mean) * Math.min(1, dt * 1.5);
-  if (live && lo > 0.3 && lo > mean * 1.18 && now - lastBeat > 220) { pulse = 1; lastBeat = now; lash = -lash; }
-  pulse *= Math.exp(-dt / 0.22);
-  bass += (lo - bass) * Math.min(1, dt * (lo > bass ? 14 : 3));
-  mid += (md - mid) * Math.min(1, dt * 4);
-  high += (hi - high) * Math.min(1, dt * 6);
-  const speed = calm ? 0.25 : 0.55 + 1.6 * mid + 0.8 * pulse;
-  t += dt * speed * (live ? 1 : Math.max(0, bass * 4)); // paused: the motion runs down with the energy
-  draw();
-  if (live || bass > 0.004 || pulse > 0.01) raf = requestAnimationFrame(frame);
-  else last = 0;
+  const gap = now - (last || now - 16), dt = Math.min(0.05, gap / 1000), live = now - fresh < 200, calm = R.reducedMotion ? 0.3 : 1; last = now; time += dt;
+  if (!live) { const k = Math.exp(-dt * 4); for (const x of ['kick', 'snare', 'hat', 'bass', 'level', 'energy', 'drop']) Q[x] *= k; for (let i = 0; i < 48; i++) Q.bands[i] *= k; }
+  const beat = Q.locked && Q.bpm ? 60 / Q.bpm : 0.6, on = Math.min(1, Q.level * 5);
+  if (Q.kicks !== kicks) { kicks = Q.kicks; side = -side; wave(0.45 + 0.55 * Q.kick, side, false); }
+  if (Q.snares !== snares) { snares = Q.snares; wave(0.5 + 0.5 * Q.snare, -side, true); }
+  if (Q.drops !== drops) { drops = Q.drops; for (const x of open) x.v += 6; }
+  for (const w of waves) w.at += dt / (beat * 0.85);
+  let rate = Q.locked ? Q.bpm / 60 : 0.35 + 1.3 * on; if (Q.locked && live) { const d = Q.beats + Q.phase - clock; rate *= 1 + Math.max(-0.4, Math.min(0.4, d - Math.round(d))) * 0.9; }
+  clock += dt * rate * (0.1 + 0.9 * on) * (calm < 1 ? 0.5 : 1); flow += dt * (0.03 + 0.12 * Q.level + 0.4 * Q.kick * Q.kick + 0.5 * Q.drop) * calm; wild += (Math.min(1, Q.energy * 2.1 + Q.drop * 0.5) - wild) * (1 - Math.exp(-dt * 1.6));
+  let move = 0;
+  ARMS.forEach((a, i) => { let e = 0; for (let k = a.b[0]; k < a.b[1]; k++) e += Q.bands[k]; e /= a.b[1] - a.b[0]; const x = open[i], to = 0.12 + 0.46 * wild + 0.42 * e + 0.16 * Q.kick * calm + 0.3 * Q.drop; for (let k = 0, h = dt / 3; k < 3; k++) { x.v += ((to - x.x) * 120 - x.v * 12) * h; x.x += x.v * h; } move += Math.abs(x.v); bend(i, a, Math.min(1.4, Math.max(0.05, x.x)), e, calm); });
+  if (live && gap < 200) { slow += (gap - slow) * 0.05; if (slow > 22 && scale > 0.5) { scale *= 0.85; slow = 16; } }
+  draw(calm);
+  if (live || move > 0.01 || Q.level > 0.004) wake(); else last = 0;
 }
-
-function ribbon(tn, calm) {
-  const len = H * (0.42 + 0.5 * bass) * tn.l * (1 + 0.08 * pulse);
-  const width = S * 0.06 * tn.w * (0.8 + 0.5 * bass);
-  const amp = (calm ? 0.5 : 1) * (0.5 + 1.4 * mid);
-  let x = W * tn.x, y = H + width, a = -Math.PI / 2 + tn.a * (0.75 + 0.3 * bass);
-  const step = len / SEG;
-  for (let i = 0; i <= SEG; i++) {
-    const u = i / SEG;
-    const w = width * Math.pow(1 - u, 0.85) * (1 + 0.15 * Math.sin(u * 9 - t * 2 + tn.ph)) + 0.6;
-    const nx = -Math.sin(a), ny = Math.cos(a);
-    L[i * 2] = x + nx * w / 2; L[i * 2 + 1] = y + ny * w / 2;
-    Rt[i * 2] = x - nx * w / 2; Rt[i * 2 + 1] = y - ny * w / 2;
-    // curl grows towards the tip; the beat throws every tip to one side
-    a += (Math.sin(t * 1.1 + tn.ph + u * 3.2) * 0.075 + Math.sin(t * 2.3 + tn.ph * 1.7 + u * 7) * 0.03) * amp * (0.3 + u * 1.4)
-      + lash * pulse * 0.05 * u * (calm ? 0.3 : 1);
-    x += Math.cos(a) * step; y += Math.sin(a) * step;
+function bend(i, arm, reach, e, calm) {
+  const p = P[i], n = N[i], asp = innerWidth / Math.max(1, innerHeight), out = arm.x < 0 ? -1 : 1, t = clock * Math.PI / 2, len = arm.l * (0.62 + 1.02 * reach), Rr = arm.r * (0.8 + 0.28 * reach + 0.08 * Q.kick) * Math.min(1, 0.55 + asp * 0.35), swing = (0.14 + 0.26 * wild + 0.2 * e) * calm;
+  let x = arm.x * Math.min(1.5, asp) * 0.92, y = -1.28, z = arm.z, along = 0, nx = 0, ny = 0, nz = 1; const du = 1 / SEG;
+  for (let k = 0; k <= SEG; k++) {
+    const u = k * du; let th = Math.PI / 2 - out * 0.34 * smooth(u * 1.8) + out * (2.5 + 1.6 * (1 - smooth(reach)) + 0.4 * Math.sin(arm.ph * 3)) * smooth((u - 0.50) / 0.56) ** 1.4 * (i % 3 === 1 ? -1 : 1) + swing * u ** 0.6 * (Math.sin(u * 4.8 - t + arm.ph) + 0.4 * Math.sin(u * 9 - t * 2 + arm.ph * 1.7)), fat = 0;
+    for (const w of waves) { if (w.at > 1.6) continue; const d = (u - w.at) / 0.15, g = Math.exp(-d * d) * w.s * Math.sqrt(u + 0.03) * calm; th += g * w.side * (w.snare ? 0.55 : 0.32); fat += g * (w.snare ? 0.08 : 0.24); }
+    const ph = 0.5 * Math.sin(u * 3.4 - t * 0.5 + arm.ph * 2.3) * u + 0.35 * smooth((u - 0.35) / 0.6), cp = Math.cos(ph), dx = Math.cos(th) * cp, dy = Math.sin(th) * cp, dz = Math.sin(ph), rad = Rr * (1 - u) ** 0.85 * (1 + fat) + 0.002;
+    const dot = nx * dx + ny * dy + nz * dz; nx -= dot * dx; ny -= dot * dy; nz -= dot * dz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    p.set([x, y, z, rad], k * 4); n.set([nx, ny, nz, along], k * 4); x += dx * len * du; y += dy * len * du; z += dz * len * du; along += len * du / Math.max(rad, Rr * 0.16);
   }
 }
-function fillRibbon() {
-  g.beginPath();
-  g.moveTo(L[0], L[1]);
-  for (let i = 1; i <= SEG; i++) g.lineTo(L[i * 2], L[i * 2 + 1]);
-  for (let i = SEG; i >= 0; i--) g.lineTo(Rt[i * 2], Rt[i * 2 + 1]);
-  g.closePath(); g.fill();
+function draw(calm) {
+  if (!gl) return;
+  const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2e6 / Math.max(1, W * H))) * scale, w = Math.max(2, Math.round(W * d)), h = Math.max(2, Math.round(H * d)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const F = { uTime: time % 3600, uKick: Q.kick * calm, uHat: Q.hat * calm, uLevel: Q.level, uDrop: Q.drop * calm, uFlow: flow % 500, uDark: T.dark ? 1 : 0 }, C = { uBg: rgb(T.bg), uHot: rgb(T.accent), uDeep: rgb(T.accentDeep), uFg: rgb(T.fg) };
+  const use = (g) => { gl.useProgram(g.p); for (const k in F) gl.uniform1f(g.u(k), F[k]); for (const k in C) gl.uniform3fv(g.u(k), C[k]); gl.uniform2f(g.u('uRes'), w, h); gl.uniform4f(g.u('uView'), FAR * h / w, FAR, FAR, 0); };
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(none); use(back); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(mesh); use(arm); gl.uniform4fv(arm.u('uWave'), waves.flatMap((v) => [v.at, v.at > 1.4 ? 0 : v.s * (v.snare ? 0.55 : 1) * calm, 0, 0]));
+  ARMS.forEach((a, i) => { gl.uniform4fv(arm.u('uP'), P[i]); gl.uniform4fv(arm.u('uN'), N[i]); gl.uniform1f(arm.u('uSeed'), i * 7.3); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0); });
 }
-function draw() {
-  g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
-  // the name, set vertically and faint, at the right edge
-  g.save();
-  g.fillStyle = R.rgba(T.fg, 0.05); g.font = `${Math.round(S * 0.26)}px "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif`;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('鱗', W - S * 0.16, H * 0.3); g.fillText('赫', W - S * 0.16, H * 0.3 + S * 0.27);
-  g.restore();
-  // an ink pool at the base, a little wider on the beat
-  const pool = g.createRadialGradient(W / 2, H, 0, W / 2, H, S * (0.45 + 0.15 * pulse));
-  pool.addColorStop(0, R.rgba(T.accentDeep, 0.65)); pool.addColorStop(1, R.rgba(T.accentDeep, 0));
-  g.fillStyle = pool; g.fillRect(0, 0, W, H);
-  const calm = R.reducedMotion;
-  for (const back of [true, false]) {
-    for (const tn of TENDRILS) {
-      if (!!tn.back !== back) continue;
-      ribbon(tn, calm);
-      g.fillStyle = back ? T.accentDeep : T.accent; fillRibbon();
-      if (back) continue;
-      // scales: thin cuts across the ribbon, and a bright edge along one side
-      g.strokeStyle = R.rgba(T.bg, 0.45); g.lineWidth = 1.5;
-      g.beginPath();
-      for (let i = 3; i < SEG - 2; i += 3) { g.moveTo(L[i * 2], L[i * 2 + 1]); g.lineTo(Rt[(i + 1) * 2], Rt[(i + 1) * 2 + 1]); }
-      g.stroke();
-      g.strokeStyle = R.rgba(T.fg, 0.18 + 0.35 * high); g.lineWidth = 1;
-      g.beginPath(); g.moveTo(L[0], L[1]);
-      for (let i = 1; i < SEG; i++) g.lineTo(L[i * 2], L[i * 2 + 1]);
-      g.stroke();
-    }
-  }
-}
-fit();
+wake();
 </script>
 </body>
 </html>

@@ -38,7 +38,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Share a playlist / album link from Spotify, Deezer, Apple Music or YouTube → import -->
-            <intent-filter android:label="Importar no RizeTune">
+            <intent-filter android:label="@string/share_import">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

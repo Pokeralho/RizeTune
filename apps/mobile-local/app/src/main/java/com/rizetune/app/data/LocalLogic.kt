@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -196,7 +197,7 @@ fun gradesJson(m: Map<Int, Grade>): JSONObject = JSONObject().apply {
  * replaced; re-grading the downloaded copy keeps the song from the internet, as likes do.
  */
 fun withGrade(m: Map<Int, Grade>, id: Int, g: Int?, online: JSONObject?, now: Long, same: (Int, Grade) -> Boolean = { k, _ -> k == id }): Map<Int, Grade> {
-    require(g == null || g in 1..MAX_GRADE) { "nota inválida" }
+    require(g == null || g in 1..MAX_GRADE) { tr("nota inválida", "invalid rating") }
     val (old, rest) = m.entries.partition { (k, v) -> k == id || same(k, v) }
     val out = LinkedHashMap<Int, Grade>()
     rest.forEach { out[it.key] = it.value }
@@ -343,7 +344,7 @@ fun backupCoverage(j: JSONObject, here: Map<Int, String>): Pair<Int, Int> {
 
 /** A restore that would leave most of the backup behind (the library not loaded yet, another phone's files). */
 class RestoreMismatch(val kept: Int, val total: Int) :
-    IllegalStateException("só $kept de $total músicas do backup foram encontradas neste aparelho — confira se a biblioteca terminou de carregar")
+    IllegalStateException(tr("só $kept de $total músicas do backup foram encontradas neste aparelho — confira se a biblioteca terminou de carregar", "only $kept of $total songs in the backup were found on this device. Check that the library has finished loading"))
 
 // ---------------------------------------------------------------- playlist covers
 private val OWN_COVER = Regex("^pl\\d+-\\d+$")
@@ -403,8 +404,8 @@ fun editedPl(p: LocalStore.Pl, name: String, description: String?, color: String
     p.copy(name = name.trim().take(100).ifEmpty { p.name }, description = description?.trim()?.take(500)?.ifEmpty { null }, color = plColor(color))
 
 /** "Ordenar" keys, as on the web Local. */
-val PL_SORTS = listOf("title" to "Por título", "artist" to "Por artista", "album" to "Por álbum", "added" to "Adicionadas recentemente",
-    "duration" to "Por duração", "reverse" to "Inverter ordem", "shuffle" to "Embaralhar de vez")
+val PL_SORTS get() = listOf("title" to tr("Por título", "By title"), "artist" to tr("Por artista", "By artist"), "album" to tr("Por álbum", "By album"), "added" to tr("Adicionadas recentemente", "Recently added"),
+    "duration" to tr("Por duração", "By length"), "reverse" to tr("Inverter ordem", "Reverse order"), "shuffle" to tr("Embaralhar de vez", "Shuffle for good"))
 
 /**
  * The entry ids of [ts] (a playlist's songs) in the order [by] asks for, compared like the web Local

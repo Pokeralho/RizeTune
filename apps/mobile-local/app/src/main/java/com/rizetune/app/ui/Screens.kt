@@ -37,6 +37,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
+import com.rizetune.app.data.by
+import com.rizetune.app.data.aboutLabel
+import com.rizetune.app.data.albumEn
+import com.rizetune.app.data.albumLabel
+import com.rizetune.app.data.artistLabel
+import com.rizetune.app.both
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.R
 import com.rizetune.app.data.Album
@@ -65,7 +73,7 @@ fun <T> load(vararg keys: Any?, block: suspend () -> T): State<Result<T>?> {
 fun Loading(r: Result<*>?) {
     when {
         r == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { Countdown() }
-        r.isFailure -> EmptyState("Não consegui ler as músicas do aparelho.\n${r.exceptionOrNull()?.message ?: ""}")
+        r.isFailure -> EmptyState(tr("Não consegui ler as músicas do aparelho.\n${r.exceptionOrNull()?.message ?: ""}", "Couldn't read the songs on this device.\n${r.exceptionOrNull()?.message ?: ""}"))
     }
 }
 
@@ -104,13 +112,13 @@ fun PermissionScreen() {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EyeBars(Modifier.fillMaxWidth(0.7f).height(64.dp), n = 41)
             Text(wordmark(), style = Type.display.copy(fontSize = Type.big(46)))
-            Kicker("edição local • sem conta • sem servidor")
-            Text("Toca as músicas que já estão no seu celular. Nada é enviado para lugar nenhum — curtidas, playlists e histórico ficam só aqui.",
+            Kicker(tr("edição local • sem conta • sem servidor", "local edition • no account • no server"))
+            Text(tr("Toca as músicas que já estão no seu celular. Nada é enviado para lugar nenhum — curtidas, playlists e histórico ficam só aqui.", "Plays the songs already on your phone. Nothing is sent anywhere: liked songs, playlists and history stay only here."),
                 style = Type.sub.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
-            AccentButton("Permitir acesso às músicas", Modifier.fillMaxWidth()) { ask.launch(perms) }
+            AccentButton(tr("Permitir acesso às músicas", "Allow access to your music"), Modifier.fillMaxWidth()) { ask.launch(perms) }
             if (denied) {
-                Text("Sem essa permissão o app não enxerga suas músicas.", style = Type.sub.copy(color = Rize.Error))
-                GhostButton("Abrir configurações do app") {
+                Text(tr("Sem essa permissão o app não enxerga suas músicas.", "Without this permission the app can't see your songs."), style = Type.sub.copy(color = Rize.Error))
+                GhostButton(tr("Abrir configurações do app", "Open app settings")) {
                     ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}")))
                 }
             }
@@ -147,71 +155,70 @@ fun HomeScreen() {
     val prof by ProfileStore.profile
     val user = prof?.displayName?.takeIf { it.isNotBlank() }
     val hour = LocalTime.now().hour
-    val greet = when { hour < 5 -> "Boa madrugada"; hour < 12 -> "Bom dia"; hour < 18 -> "Boa tarde"; else -> "Boa noite" }
+    val greet = when { hour < 5 -> tr("Boa madrugada", "Up late"); hour < 12 -> tr("Bom dia", "Good morning"); hour < 18 -> tr("Boa tarde", "Good afternoon"); else -> tr("Boa noite", "Good evening") }
     val all = data?.getOrNull()?.second
-    fun shuffleAll() { all?.let { app.hub.playContext(it, -1, "Biblioteca • aleatório", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
+    fun shuffleAll() { all?.let { app.hub.playContext(it, -1, both("Biblioteca • aleatório", "Library • shuffled"), shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
     // Capa opens with covers: the first shelf of songs leaves the list and becomes the wall
     val wall = if (Look.skin == "capa") feed?.shelves?.firstOrNull { it.tracks.size >= 3 } else null
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            val hello = listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, "faixa", "faixas") } ?: "— faixas")
+            val hello = listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, tr("faixa", "song"), tr("faixas", "songs")) } ?: tr("— faixas", "— songs"))
             // Kakugan opens with the song, Sintonia with the dial; the page title gives way to the wordmark
             val opening = !all.isNullOrEmpty() && (Look.skin == "kakugan" || Look.skin == "sintonia")
             if (opening) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(wordmark(), style = WordmarkStyle, modifier = Modifier.weight(1f))
                 Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
-            } else ScreenTitle("Início", hello) {
+            } else ScreenTitle(tr("Início", "Home"), hello) {
                 Box(Modifier.clip(CircleShape).clickable { nav.tab(Route.Settings) }) { Avatar(38) }
             }
             if (opening && Look.skin == "kakugan") {
                 val pick = feed?.shelves?.firstOrNull { it.tracks.isNotEmpty() }
-                PosterHero(pick?.tracks?.first() ?: all?.firstOrNull()) { pick?.let { app.hub.playContext(it.tracks, 0, it.title) } ?: all?.let { app.hub.playContext(it, 0, "Biblioteca") } }
+                PosterHero(pick?.tracks?.first() ?: all?.firstOrNull()) { pick?.let { app.hub.playContext(it.tracks, 0, it.name) } ?: all?.let { app.hub.playContext(it, 0, both("Biblioteca", "Library")) } }
             }
-            if (opening && Look.skin == "sintonia") Dial(listOf(Station("Tudo", "Biblioteca • aleatório") { shuffleAll() }) + feed?.shelves.orEmpty().flatMap { s ->
-                if (s.mixes.isNotEmpty()) s.mixes.map { m -> Station(m.title.removePrefix("Mix de "), mixSource(m)) { playMix(m) } }
-                else listOf(Station(s.title, s.title) { app.hub.playContext(s.tracks, -1, s.title) })
+            if (opening && Look.skin == "sintonia") Dial(listOf(Station(tr("Tudo", "Everything"), both("Biblioteca • aleatório", "Library • shuffled")) { shuffleAll() }) + feed?.shelves.orEmpty().flatMap { s ->
+                if (s.mixes.isNotEmpty()) s.mixes.map { m -> Station(m.short.text, m.source) { playMix(m) } }
+                else listOf(Station(s.title, s.name) { app.hub.playContext(s.tracks, -1, s.name) })
             })
-            wall?.let { s -> CoverWall(s.tracks) { i -> app.hub.playContext(s.tracks, i, s.title) } }
+            wall?.let { s -> CoverWall(s.tracks) { i -> app.hub.playContext(s.tracks, i, s.name) } }
             // two clear actions: shuffle the whole collection, or a Smart Radio seeded by what is playing
             // (the Smart Shuffle mode is still one tap away on the Now Playing shuffle button)
             FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // under Kakugan's poster the main button is the poster's own
-                if (opening && Look.skin == "kakugan") GhostButton("Aleatório") { shuffleAll() } else AccentButton("Aleatório") { shuffleAll() }
+                if (opening && Look.skin == "kakugan") GhostButton(tr("Aleatório", "Shuffle")) { shuffleAll() } else AccentButton(tr("Aleatório", "Shuffle")) { shuffleAll() }
                 GhostButton("Smart Radio") { (ui.track ?: all?.randomOrNull())?.let { app.hub.startRadio(it) } }
-                GhostButton("⇣ Importar playlist") { ImportState.open() }
+                GhostButton(tr("⇣ Importar playlist", "⇣ Import playlist")) { ImportState.open() }
             }
             WeatherCard()
         }
         val f = feed
         if (f != null && f.firstRun && !all.isNullOrEmpty()) item { FirstRunCard(all) }
         f?.shelves?.filter { it !== wall }?.forEach { s ->
-            val sub = if (s.key == "grades") "Suas notas ${GradeScale.short(4)} para cima" else s.sub
+            val sub = if (s.key == "grades") tr("Suas notas ${GradeScale.short(4)} para cima", "Your songs rated ${GradeScale.short(4)} and up") else s.sub
             item(key = "sh-${s.key}") {
-                ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.title) }
+                ShelfHead(s.title, sub) { s.mixes.firstOrNull()?.let(::playMix) ?: app.hub.playContext(s.tracks, -1, s.name) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (s.mixes.isNotEmpty()) items(s.mixes, key = { it.key }) { m -> MixCard(m) { playMix(m) } }
                     else itemsIndexed(s.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-                        ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.title) }
+                        ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(s.tracks, i, s.name) }
                     }
                 }
             }
         }
         if (pls.isNotEmpty()) {
-            item { SectionHeader("Suas playlists", "Ver tudo") { nav.go(Route.Library("playlists")) } }
+            item { SectionHeader(tr("Suas playlists", "Your playlists"), tr("Ver tudo", "See all")) { nav.go(Route.Library("playlists")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(pls.take(8)) { p -> PlaylistCard(p, Modifier.width(140.dp)) { nav.go(Route.Playlist(p.id)) } } } }
         }
         val r = data
         if (r == null || r.isFailure) item { Loading(r) }
         r?.getOrNull()?.let { (albums, _) ->
-            item { SectionHeader("Adicionados recentemente", "Ver tudo") { nav.go(Route.Library("albums")) } }
+            item { SectionHeader(tr("Adicionados recentemente", "Recently added"), tr("Ver tudo", "See all")) { nav.go(Route.Library("albums")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums.take(20)) { a -> AlbumCard(a, Modifier.width(140.dp)) { nav.go(Route.Album(a.id)) } } } }
-            if (albums.isEmpty()) item { EmptyState("Nenhuma música encontrada no aparelho.\nCopie MP3/FLAC/M4A para a pasta Music do celular — elas aparecem aqui sozinhas.") }
+            if (albums.isEmpty()) item { EmptyState(tr("Nenhuma música encontrada no aparelho.\nCopie MP3/FLAC/M4A para a pasta Music do celular — elas aparecem aqui sozinhas.", "No music found on this device.\nCopy MP3/FLAC/M4A files to your phone's Music folder and they show up here on their own.")) }
         }
     }
 }
 
-private fun mixSource(m: Mix) = "Mix • ${m.title.removePrefix("Mix de ")}"
-private fun playMix(m: Mix) = App.instance.hub.playContext(m.tracks, -1, mixSource(m))
+private fun playMix(m: Mix) = App.instance.hub.playContext(m.tracks, -1, m.source)
 
 /** No history yet: what Início will do, and two ways to start. */
 @Composable
@@ -219,19 +226,19 @@ private fun FirstRunCard(all: List<Track>) {
     val app = App.instance
     val nav = LocalNav.current
     Column(Modifier.padding(top = 24.dp).fillMaxWidth().inkPanel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Kicker("Feito para você")
-        Text("Esta página aprende com você", style = Type.h2)
-        Text("Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.", style = Type.sub)
+        Kicker(tr("Feito para você", "Made for you"))
+        Text(tr("Esta página aprende com você", "This page learns from you"), style = Type.h2)
+        Text(tr("Toque algumas músicas, curta as que gostar e dê notas. Depois de poucas faixas aparecem aqui seus mixes, as mais tocadas e o que vale redescobrir.", "Play some songs, like the ones you enjoy and rate them. After a few songs, your mixes, your most played and what's worth rediscovering show up here."), style = Type.sub)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentButton("Começar com Smart Shuffle") { app.hub.playContext(all, -1, "Biblioteca • Smart Shuffle", shuffle = com.rizetune.app.playback.Shuffle.SMART) }
-            GhostButton("Buscar uma música") { nav.tab(Route.Search) }
+            AccentButton(tr("Começar com Smart Shuffle", "Start with Smart Shuffle")) { app.hub.playContext(all, -1, both("Biblioteca • Smart Shuffle", "Library • Smart Shuffle"), shuffle = com.rizetune.app.playback.Shuffle.SMART) }
+            GhostButton(tr("Buscar uma música", "Search for a song")) { nav.tab(Route.Search) }
         }
     }
 }
 
 @Composable
 private fun ShelfHead(title: String, sub: String?, onPlay: () -> Unit) = Column {
-    SectionHeader(title, "Tocar", onPlay)
+    SectionHeader(title, tr("Tocar", "Play"), onPlay)
     sub?.let { Text(it, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.offset(y = (-6).dp).padding(bottom = 4.dp)) }
 }
 
@@ -250,7 +257,7 @@ private fun ShelfTrackCard(t: Track, grade: Int?, current: Boolean, onPlay: () -
         }
         Column {
             Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(t.artist.name, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.artist.label, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -264,12 +271,12 @@ private fun MixCard(m: Mix, onPlay: () -> Unit) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (covers.size >= 4) Column { for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(covers[r * 2 + c], 128, Modifier.weight(1f).fillMaxHeight()) } }
             else Cover(covers.firstOrNull(), 512, Modifier.fillMaxSize())
-            Text(if (m.daypart != null) "Agora" else "Mix", style = Type.tech.copy(color = Rize.OnAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            Text(if (m.daypart != null) tr("Agora", "Now") else "Mix", style = Type.tech.copy(color = Rize.OnAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                 modifier = Modifier.align(Alignment.TopStart).clip(Corner).background(Rize.KakuganBtn).padding(horizontal = 8.dp, vertical = 3.dp))
         }
         Column {
             Text(m.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${m.sub} · ${plural(m.tracks.size, "faixa", "faixas")}", style = Type.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(tr("${m.sub} · ${plural(m.tracks.size, "faixa", "faixas")}", "${m.sub} · ${plural(m.tracks.size, "song", "songs")}"), style = Type.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -277,7 +284,7 @@ private fun MixCard(m: Mix, onPlay: () -> Unit) {
 @Composable
 fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Cover(a.coverHash, 512, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel())
-    Column { Text(a.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text((a.artist.name + (a.year?.let { " · $it" } ?: "")), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Column { Text(albumLabel(a.title), style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text((a.artist.label + (a.year?.let { " · $it" } ?: "")), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -291,7 +298,7 @@ fun PlaylistCard(p: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit
         if (p.collaborative) Mark(Rize.Accent2, 6.dp)
         Text(p.name, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    Text("${plural(p.trackCount, "faixa", "faixas")} · ${p.owner}", style = Type.sub, maxLines = 1)
+    Text(tr("${plural(p.trackCount, "faixa", "faixas")} · ${p.by}", "${plural(p.trackCount, "song", "songs")} · ${p.by}"), style = Type.sub, maxLines = 1)
 }
 
 // ---------------------------------------------------------------- Buscar (search in the phone's library)
@@ -324,15 +331,15 @@ fun SearchScreen() {
                 launch { catching { online.youtubePlaylists(q) }.onSuccess { ytPl = it }.onFailure { ytPl = emptyList() } }
             }
         } finally { searching = false }
-        if (dzErr != null && ytErr != null) onlineErr = friendlyError(dzErr).let { if (it == "Sem internet") "Sem internet, a busca online volta quando a conexão voltar" else it }
+        if (dzErr != null && ytErr != null) onlineErr = friendlyError(dzErr).let { if (it == com.rizetune.app.data.noInternet()) tr("Sem internet, a busca online volta quando a conexão voltar", "No internet. Online search comes back when the connection does") else it }
         // the search settled: resolve the top result now, so a tap on it plays at once
         val top = disc.firstOrNull()?.let { online.wantOf(it) } ?: yt.firstOrNull()?.let { online.wantOf(it) }
         top?.let { online.prefetch(it) }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            ScreenTitle("Buscar", "Música, artista, álbum ou um link de playlist")
-            OutlinedTextField(q, { q = it }, placeholder = { Text("Música, artista, álbum ou link…") }, singleLine = true, shape = Corner, modifier = Modifier.fillMaxWidth(),
+            ScreenTitle(tr("Buscar", "Search"), tr("Música, artista, álbum ou um link de playlist", "Song, artist, album or a playlist link"))
+            OutlinedTextField(q, { q = it }, placeholder = { Text(tr("Música, artista, álbum ou link…", "Song, artist, album or link…")) }, singleLine = true, shape = Corner, modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Ico.Search, null, tint = Rize.TextMuted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rize.BorderFocus, unfocusedBorderColor = Rize.Border, focusedContainerColor = Rize.Surface, unfocusedContainerColor = Rize.Surface))
         }
@@ -340,43 +347,43 @@ fun SearchScreen() {
         val pasted = com.rizetune.app.data.Links.find(q)
         if (pasted != null) item {
             Column(Modifier.padding(top = 16.dp).fillMaxWidth().border(1.dp, Rize.BorderFocus, Corner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Kicker("Link de playlist · ${com.rizetune.app.data.Links.sourceName(pasted)}")
-                Text("Importe para o celular: as músicas que você já tem entram direto, as outras tocam pela internet.", style = Type.sub)
-                AccentButton("⇣ Importar playlist") { ImportState.open(pasted) }
+                Kicker(tr("Link de playlist · ${com.rizetune.app.data.Links.sourceName(pasted)}", "Playlist link · ${com.rizetune.app.data.Links.sourceName(pasted)}"))
+                Text(tr("Importe para o celular: as músicas que você já tem entram direto, as outras tocam pela internet.", "Import it to your phone: songs you already have go straight in, the others play over the internet."), style = Type.sub)
+                AccentButton(tr("⇣ Importar playlist", "⇣ Import playlist")) { ImportState.open(pasted) }
             }
         }
-        else if (q.isBlank()) item { EmptyState("Busque músicas, artistas e álbuns — ou cole o link de uma\nplaylist do Spotify, Deezer, Apple Music ou YouTube.") }
+        else if (q.isBlank()) item { EmptyState(tr("Busque músicas, artistas e álbuns — ou cole o link de uma\nplaylist do Spotify, Deezer, Apple Music ou YouTube.", "Search for songs, artists and albums, or paste the link of a\nplaylist from Spotify, Deezer, Apple Music or YouTube.")) }
         r?.let {
             if (it.tracks.isNotEmpty()) {
-                item { SectionHeader("Faixas · ${it.tracks.size}") }
+                item { SectionHeader(tr("Faixas · ${it.tracks.size}", "Songs · ${it.tracks.size}")) }
                 itemsIndexed(it.tracks.take(50)) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playWithRadio(t) }) }
             }
             if (it.albums.isNotEmpty()) {
-                item { SectionHeader("Álbuns") }
+                item { SectionHeader(tr("Álbuns", "Albums")) }
                 item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(it.albums) { a -> AlbumCard(a, Modifier.width(140.dp)) { nav.go(Route.Album(a.id)) } } } }
             }
             if (it.artists.isNotEmpty()) {
-                item { SectionHeader("Artistas") }
+                item { SectionHeader(tr("Artistas", "Artists")) }
                 items(it.artists) { a ->
                     Row(Modifier.fillMaxWidth().clip(Corner).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
-                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns"), style = Type.tech) }
+                        Column { Text(artistLabel(a.name), style = Type.title); Text(plural(a.albumCount, tr("álbum", "album"), tr("álbuns", "albums")), style = Type.tech) }
                     }
                 }
             }
         }
         if (q.isNotBlank() && pasted == null) {
-            item { SectionHeader("Baixar da internet") }
+            item { SectionHeader(tr("Baixar da internet", "Download from the internet")) }
             if (searching && disc.isEmpty()) item { Loading(null) }
             onlineErr?.let { item { Text(it, style = Type.sub.copy(color = Rize.Error)) } }
             items(disc, key = { "dz" + it.deezerId }) { d ->
                 OnlineRow(d.cover, d.title, "${d.artist} · ${d.album}", d.durationMs, false, remember(d) { app.api.online.wantOf(d) })
             }
             if (ytPl.isNotEmpty()) {
-                item { SectionHeader("Playlists no YouTube") }
+                item { SectionHeader(tr("Playlists no YouTube", "Playlists on YouTube")) }
                 items(ytPl, key = { "pl" + it.url }) { p -> YtPlaylistRow(p) }
             }
-            if (yt.isNotEmpty()) item { SectionHeader("No YouTube") }
+            if (yt.isNotEmpty()) item { SectionHeader(tr("No YouTube", "On YouTube")) }
             items(yt, key = { "yt" + it.url }) { y ->
                 OnlineRow(y.thumb, y.title, y.channel, y.durationMs, true, remember(y) { app.api.online.wantOf(y) })
             }
@@ -397,10 +404,10 @@ private fun YtPlaylistRow(p: com.rizetune.app.data.YtList) {
         app.scope.launch {
             catching { app.api.online.playlistItems(p.url) }
                 .onSuccess { items ->
-                    if (items.isEmpty()) app.store.toast.tryEmit("Playlist vazia")
-                    else { app.store.toast.tryEmit("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”"); app.hub.playOnline(items, "YouTube • ${p.title}") }
+                    if (items.isEmpty()) app.store.toast.tryEmit(tr("Playlist vazia", "Empty playlist"))
+                    else { app.store.toast.tryEmit(tr("Tocando ${plural(items.size, "música", "músicas")} de “${p.title}”", "Playing ${plural(items.size, "song", "songs")} from “${p.title}”")); app.hub.playOnline(items, both("YouTube • ${p.title}")) }
                 }
-                .onFailure { app.store.toast.tryEmit("Não abriu a playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}") }
+                .onFailure { app.store.toast.tryEmit(tr("Não abriu a playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
             loading = false
         }
     }
@@ -411,11 +418,11 @@ private fun YtPlaylistRow(p: com.rizetune.app.data.YtList) {
         }
         Column(Modifier.weight(1f)) {
             Text(p.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Playlist · ${p.channel}" + (if (p.count > 0) " · " + plural(p.count, "música", "músicas") else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Playlist · ${p.channel}" + (if (p.count > 0) " · " + plural(p.count, tr("música", "song"), tr("músicas", "songs")) else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(40.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(enabled = !loading) { play() }, contentAlignment = Alignment.Center) {
             if (loading) Countdown(compact = true)
-            else Icon(Ico.Play, "Tocar playlist", tint = Rize.Text, modifier = Modifier.size(18.dp))
+            else Icon(Ico.Play, tr("Tocar playlist", "Play playlist"), tint = Rize.Text, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -441,19 +448,19 @@ private fun OnlineRow(cover: String?, title: String, sub: String, durationMs: Lo
             haptic(Haptic.Light); app.hub.playWithRadio(queued)
         }, contentAlignment = Alignment.Center) {
             if (loadingThis) Countdown(compact = true)
-            else Icon(Ico.Play, "Ouvir agora", tint = Rize.Text, modifier = Modifier.size(18.dp))
+            else Icon(Ico.Play, tr("Ouvir agora", "Play now"), tint = Rize.Text, modifier = Modifier.size(18.dp))
         }
         val savedId = done[want.key]
         Box(Modifier.size(40.dp).clip(Corner).clickable {
             when {
-                savedId != null -> app.scope.launch { catching { app.api.track(savedId) }.onSuccess { app.hub.playContext(listOf(it), 0, "No celular") }.onFailure { app.store.toast.tryEmit("Essa música não está mais no celular") } }
-                want.key !in prog -> { haptic(Haptic.Success); app.api.online.download(want); app.store.toast.tryEmit("Baixando “${want.title}”…") }
+                savedId != null -> app.scope.launch { catching { app.api.track(savedId) }.onSuccess { app.hub.playContext(listOf(it), 0, both("No celular", "On phone")) }.onFailure { app.store.toast.tryEmit(tr("Essa música não está mais no celular", "This song is no longer on your phone")) } }
+                want.key !in prog -> { haptic(Haptic.Success); app.api.online.download(want); app.store.toast.tryEmit(tr("Baixando “${want.title}”…", "Downloading “${want.title}”…")) }
             }
         }, contentAlignment = Alignment.Center) {
             when {
                 savedId != null -> Mark(Rize.Ok, 10.dp)
                 want.key in prog -> ProgressRing(prog[want.key] ?: 0f, 22.dp)
-                else -> Icon(Ico.Download, "Baixar no celular", tint = Rize.Accent, modifier = Modifier.size(22.dp))
+                else -> Icon(Ico.Download, tr("Baixar no celular", "Download to phone"), tint = Rize.Accent, modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -469,22 +476,22 @@ fun LibraryScreen(initial: String) {
     val pls by app.store.playlists.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
-        ScreenTitle("Biblioteca", "Álbuns, playlists, curtidas, notas e faixas")
+        ScreenTitle(tr("Biblioteca", "Library"), tr("Álbuns, playlists, curtidas, notas e faixas", "Albums, playlists, likes, ratings and songs"))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-            item { MChip("Álbuns", tab == "albums") { tab = "albums" } }
+            item { MChip(tr("Álbuns", "Albums"), tab == "albums") { tab = "albums" } }
             item { MChip("Playlists", tab == "playlists") { tab = "playlists" } }
-            item { MChip("Curtidas", tab == "liked", Rize.Accent2) { tab = "liked" } }
-            item { MChip("Notas", tab == "grades") { tab = "grades" } }
-            item { MChip("Faixas", tab == "tracks") { tab = "tracks" } }
-            item { MChip("Artistas", tab == "artists") { tab = "artists" } }
+            item { MChip(tr("Curtidas", "Liked songs"), tab == "liked", Rize.Accent2) { tab = "liked" } }
+            item { MChip(tr("Notas", "Ratings"), tab == "grades") { tab = "grades" } }
+            item { MChip(tr("Faixas", "Songs"), tab == "tracks") { tab = "tracks" } }
+            item { MChip(tr("Artistas", "Artists"), tab == "artists") { tab = "artists" } }
         }
         when (tab) {
             "playlists" -> LazyVerticalGrid(GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = BottomSpace)) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     var c by remember { mutableStateOf(false) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AccentButton("＋ Nova playlist") { c = true }
-                        GhostButton("⇣ Importar do Spotify, Deezer…") { ImportState.open() }
+                        AccentButton(tr("＋ Nova playlist", "＋ New playlist")) { c = true }
+                        GhostButton(tr("⇣ Importar do Spotify, Deezer…", "⇣ Import from Spotify, Deezer…")) { ImportState.open() }
                     }
                     if (c) PlaylistPicker(emptyList()) { c = false }
                 }
@@ -499,17 +506,17 @@ fun LibraryScreen(initial: String) {
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) { items(list) { a ->
                     Row(Modifier.fillMaxWidth().clip(Corner).clickable { nav.go(Route.Artist(a.id)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(46.dp).clip(CircleShape).background(Rize.Elevated), contentAlignment = Alignment.Center) { Text(a.name.take(1).uppercase(), style = Type.h2.copy(color = Rize.Accent)) }
-                        Column { Text(a.name, style = Type.title); Text(plural(a.albumCount, "álbum", "álbuns"), style = Type.tech) }
+                        Column { Text(artistLabel(a.name), style = Type.title); Text(plural(a.albumCount, tr("álbum", "album"), tr("álbuns", "albums")), style = Type.tech) }
                     } } } } }
             "grades" -> GradesTab()
             "liked", "tracks" -> { val liked by app.store.likes.collectAsState(); val r by load(tab, if (tab == "liked") liked else null) { if (tab == "liked") app.api.likes() else app.api.tracks() }   // re-read when a heart changes anywhere
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) {
                     item { Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (list.isNotEmpty()) { AccentButton("Tocar") { app.hub.playContext(list, 0, if (tab == "liked") "Curtidas" else "Biblioteca") }; GhostButton("Aleatório") { app.hub.playContext(list, -1, if (tab == "liked") "Curtidas" else "Biblioteca", shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
-                        Text(plural(list.size, "faixa", "faixas"), style = Type.tech) } }
-                    if (list.isEmpty()) item { EmptyState(if (tab == "liked") "Nenhuma curtida ainda." else "Sem faixas.") }
-                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") "Curtidas" else "Biblioteca") }) }
+                        if (list.isNotEmpty()) { AccentButton(tr("Tocar", "Play")) { app.hub.playContext(list, 0, if (tab == "liked") both("Curtidas", "Liked songs") else both("Biblioteca", "Library")) }; GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(list, -1, if (tab == "liked") both("Curtidas", "Liked songs") else both("Biblioteca", "Library"), shuffle = com.rizetune.app.playback.Shuffle.REAL) } }
+                        Text(plural(list.size, tr("faixa", "song"), tr("faixas", "songs")), style = Type.tech) } }
+                    if (list.isEmpty()) item { EmptyState(if (tab == "liked") tr("Nenhuma curtida ainda.", "No liked songs yet.") else tr("Sem faixas.", "No songs.")) }
+                    itemsIndexed(list) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(list, i, if (tab == "liked") both("Curtidas", "Liked songs") else both("Biblioteca", "Library")) }) }
                 } } }
         }
     }
@@ -521,7 +528,7 @@ fun LibraryScreen(initial: String) {
 private fun DetailHeader(cover: @Composable () -> Unit, kicker: String, title: String, sub: String, actions: @Composable RowScope.() -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
+        IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
         Box(Modifier.padding(start = 4.dp).fillMaxWidth(0.6f).aspectRatio(1f)
             .clip(Corner).background(Rize.Elevated)) { cover() }
         Column { Kicker(kicker); ScreenTitle(title, sub, size = if (title.length > 16) 32 else 42) }
@@ -537,16 +544,16 @@ fun AlbumScreen(id: Int) {
     val r by load(id) { app.api.album(id) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
         val a = r?.getOrNull()
-        if (a == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
+        if (a == null) { item { IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         item {
             val mins = a.tracks.sumOf { it.durationMs } / 60000
-            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, "Álbum" + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.title,
-                "${a.artist.name}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min") {
-                AccentButton("Tocar") { app.hub.playContext(a.tracks, 0, "Álbum • ${a.title}") }
-                GhostButton("Aleatório") { app.hub.playContext(a.tracks, -1, "Álbum • ${a.title}", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, tr("Álbum", "Album") + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), albumLabel(a.title),
+                tr("${a.artist.label}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min", "${a.artist.label}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "song", "songs")} · ${mins.coerceAtLeast(1)} min")) {
+                AccentButton(tr("Tocar", "Play")) { app.hub.playContext(a.tracks, 0, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}")) }
+                GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(a.tracks, -1, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}"), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
             }
         }
-        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, "Álbum • ${a.title}") }, showNo = true) }
+        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}")) }, showNo = true) }
     }
 }
 
@@ -559,9 +566,9 @@ fun ArtistScreen(id: Int) {
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
-                Kicker("Artista"); Text(r?.getOrNull()?.name ?: "", style = Type.display); Loading(r)
-                SectionHeader("Discografia")
+                IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
+                Kicker(tr("Artista", "Artist")); Text(r?.getOrNull()?.name?.let(::artistLabel) ?: "", style = Type.display); Loading(r)
+                SectionHeader(tr("Discografia", "Discography"))
             }
         }
         items(r?.getOrNull()?.albums ?: emptyList()) { a -> AlbumCard(a) { nav.go(Route.Album(a.id)) } }
@@ -586,7 +593,7 @@ fun PlaylistScreen(id: Int) {
     LazyColumn(Modifier.fillMaxSize().then(if (accent != null) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to accent.copy(alpha = 0.32f), 0.45f to Color.Transparent)) else Modifier),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
         val p = r?.getOrNull()
-        if (p == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
+        if (p == null) { item { IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         item {
             DetailHeader({
                 Box(Modifier.fillMaxSize().clip(Corner).then(if (accent != null) Modifier.border(2.dp, accent, Corner) else Modifier)) {
@@ -594,28 +601,28 @@ fun PlaylistScreen(id: Int) {
                     else if (p.covers.size >= 4) Column { for (rr in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(p.covers[rr * 2 + c], 256, Modifier.weight(1f).fillMaxHeight(), androidx.compose.ui.graphics.RectangleShape) } }
                     else Cover(p.covers.firstOrNull(), 512, Modifier.fillMaxSize())
                 }
-            }, if (p.collaborative) "Playlist · colaborativa" else "Playlist", p.name, listOfNotNull(p.description ?: p.owner, plural(p.tracks.size, "faixa", "faixas")).joinToString(" · ")) {
+            }, if (p.collaborative) tr("Playlist · colaborativa", "Playlist · collaborative") else "Playlist", p.name, listOfNotNull(p.description?.let(::aboutLabel) ?: p.by, plural(p.tracks.size, tr("faixa", "song"), tr("faixas", "songs"))).joinToString(" · ")) {
                 if (p.tracks.isNotEmpty()) {
-                    AccentButton("Tocar") { app.hub.playContext(p.tracks, 0, "Playlist • ${p.name}") }
-                    GhostButton("Aleatório") { app.hub.playContext(p.tracks, -1, "Playlist • ${p.name}", shuffle = com.rizetune.app.playback.Shuffle.REAL) }
-                    GhostButton("Smart") { app.hub.playContext(p.tracks, -1, "Playlist • ${p.name}", shuffle = com.rizetune.app.playback.Shuffle.SMART) }
+                    AccentButton(tr("Tocar", "Play")) { app.hub.playContext(p.tracks, 0, both("Playlist • ${p.name}")) }
+                    GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(p.tracks, -1, both("Playlist • ${p.name}"), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+                    GhostButton("Smart") { app.hub.playContext(p.tracks, -1, both("Playlist • ${p.name}"), shuffle = com.rizetune.app.playback.Shuffle.SMART) }
                 }
-                GhostButton("Editar") { editing = true }
+                GhostButton(tr("Editar", "Edit")) { editing = true }
                 if (p.tracks.size > 1) Box {
-                    GhostButton("Ordenar") { sortMenu = true }
+                    GhostButton(tr("Ordenar", "Sort")) { sortMenu = true }
                     DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Rize.Elevated, shape = Corner) {
                         for ((by, label) in com.rizetune.app.data.PL_SORTS)
                             DropdownMenuItem({ Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, {
                                 sortMenu = false
-                                scope.launch { catching { app.api.sortPlaylist(p.id, by) }.onFailure { app.store.toast.tryEmit("Não deu para ordenar: ${it.message}") }; version++ }
+                                scope.launch { catching { app.api.sortPlaylist(p.id, by) }.onFailure { app.store.toast.tryEmit(tr("Não deu para ordenar: ${it.message}", "Couldn't sort: ${it.message}")) }; version++ }
                             })
                     }
                 }
             }
         }
-        if (p.tracks.isEmpty()) item { EmptyState("Playlist vazia. Use ⋯ → “Adicionar à playlist” em qualquer faixa.") }
+        if (p.tracks.isEmpty()) item { EmptyState(tr("Playlist vazia. Use ⋯ → “Adicionar à playlist” em qualquer faixa.", "This playlist is empty. Use ⋯ → “Add to playlist” on any song.")) }
         itemsIndexed(p.tracks) { i, t ->
-            TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(p.tracks, i, "Playlist • ${p.name}") },
+            TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(p.tracks, i, both("Playlist • ${p.name}")) },
                 extra = if (p.collaborative) t.addedBy?.let { "$it" } else null,
                 onRemove = if (p.canEdit && t.entryId != null) ({ scope.launch { runCatching { app.api.removeFromPlaylist(p.id, t.entryId) }; version++ } }) else null)
         }

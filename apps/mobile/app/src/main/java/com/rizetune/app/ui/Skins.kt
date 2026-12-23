@@ -48,6 +48,10 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.rizetune.app.Lang
+import com.rizetune.app.Phrase
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.data.Track
 import com.rizetune.app.ui.theme.*
@@ -61,11 +65,27 @@ import kotlinx.coroutines.delay
 @Composable
 fun SkinChooser() = Column(Modifier.fillMaxSize().background(Rize.Void).statusBarsPadding().navigationBarsPadding().displayCutoutPadding()) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Escolha a cara do seu RizeTune", style = Type.display.copy(fontSize = Type.big(38)), modifier = Modifier.semantics { heading() })
-        Text("Toque para experimentar. Dá para trocar quando quiser em Ajustes.", style = Type.body.copy(color = Rize.TextSecondary))
+        LangChoice(Modifier.padding(bottom = 12.dp))
+        Text(tr("Escolha a cara do seu RizeTune", "Choose the look of your RizeTune"), style = Type.display.copy(fontSize = Type.big(38)), modifier = Modifier.semantics { heading() })
+        Text(tr("Toque para experimentar. Dá para trocar quando quiser em Ajustes.", "Tap to try it on. You can change it anytime in Settings."), style = Type.body.copy(color = Rize.TextSecondary))
         SkinCards(Modifier.padding(top = 10.dp))
     }
-    AccentButton("Usar ${Look.spec.name}", Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth()) { Look.confirmSkin() }
+    AccentButton(tr("Usar ${Look.spec.name}", "Use ${Look.spec.name}"), Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth()) { Look.confirmSkin() }
+}
+
+/** The app's language, each one written in itself: on the first screens and in Ajustes → Aparência. */
+@Composable
+fun LangChoice(modifier: Modifier = Modifier) {
+    val haptic = rememberHaptic()
+    Row(modifier.widthIn(max = 480.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(Corner).background(Rize.Surface).border(1.dp, Rize.Border, Corner).selectableGroup()) {
+        Lang.ALL.forEach { (code, name) ->
+            val on = Lang.code == code
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().clip(Corner).then(if (on) Modifier.background(Rize.KakuganDeep).border(1.5.dp, Rize.Kakugan, Corner) else Modifier)
+                .selectable(on, role = Role.RadioButton) { haptic(Haptic.Tick); Lang.pick(code) }.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(name, style = Type.tech.copy(color = if (on) Rize.Text else Rize.TextSecondary), textAlign = TextAlign.Center)
+            }
+        }
+    }
 }
 
 /** The four styles as small stills, each in its own colours and typeface. */
@@ -110,7 +130,7 @@ private fun SkinStill(key: String, modifier: Modifier) = BoxWithConstraints(modi
     when (key) {
         "" -> {
             Box(Modifier.fillMaxSize().background(ink))
-            word("Início", 0.15f, Bone, Modifier.offset(w * 0.08f, h * 0.08f))
+            word(tr("Início", "Home"), 0.15f, Bone, Modifier.offset(w * 0.08f, h * 0.08f))
             tile(0.08f, 0.41f, 0.2f, 0.28f, Color(0xFF5C0915), 4.dp); tile(0.32f, 0.41f, 0.2f, 0.28f, Color(0xFF3D3733), 4.dp); tile(0.56f, 0.41f, 0.2f, 0.28f, Color(0xFF7A4A35), 4.dp)
             tile(0f, 0.79f, 1f, 0.21f, Color(0xFF161313))
             Box(Modifier.offset(w * 0.455f, h * 0.825f).size(w * 0.09f).background(Color(0xFFE0142F), CircleShape))
@@ -164,14 +184,14 @@ fun CoverColour() {
 @Composable
 fun CoverWall(tracks: List<Track>, onPlay: (Int) -> Unit) {
     if (tracks.size < 3) return
-    @Composable fun cell(i: Int, m: Modifier) = Cover(tracks[i].album.coverHash, if (i == 0) 512 else 256, m.clickable(onClickLabel = "Tocar ${tracks[i].title}") { onPlay(i) }, art = tracks[i].localArt)
+    @Composable fun cell(i: Int, m: Modifier) = Cover(tracks[i].album.coverHash, if (i == 0) 512 else 256, m.clickable(onClickLabel = tr("Tocar ${tracks[i].title}", "Play ${tracks[i].title}")) { onPlay(i) }, art = tracks[i].localArt)
     Column(Modifier.padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth().aspectRatio(1.5f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             cell(0, Modifier.weight(2f).fillMaxHeight())
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { cell(1, Modifier.weight(1f).fillMaxWidth()); cell(2, Modifier.weight(1f).fillMaxWidth()) }
         }
         Text(tracks[0].title, style = Type.h2.copy(fontSize = Type.big(26)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
-        Text(tracks[0].artist.name, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tracks[0].artist.label, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -190,18 +210,18 @@ fun PosterHero(suggestion: Track?, onPlay: () -> Unit) {
     LaunchedEffect(t.id, cur != null) { while (cur != null) { p = (app.hub.positionMs().toFloat() / app.hub.durationMs().coerceAtLeast(1)).coerceIn(0f, 1f); delay(250) } }
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
         Cover(t.album.coverHash, 512, Modifier.fillMaxWidth(0.46f).aspectRatio(1f), art = t.localArt)
-        Text(if (cur != null) "Tocando agora" else "Que tal começar por aqui", style = Type.sub.copy(fontSize = 14.sp), modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+        Text(if (cur != null) tr("Tocando agora", "Now playing") else tr("Que tal começar por aqui", "How about starting here"), style = Type.sub.copy(fontSize = 14.sp), modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             Text(t.title, style = Type.display.copy(fontSize = posterSize(t.title, maxWidth.value, LocalDensity.current.fontScale).sp), maxLines = 4, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() })
         }
-        Text(t.artist.name, style = Type.body.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+        Text(t.artist.label, style = Type.body.copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
         FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (cur != null) {
-                AccentButton(if (ui.playing) "Pausar" else "Tocar") { app.hub.toggle() }
-                GhostButton("Pular") { app.hub.next() }
-                GhostButton(if (t.id in likes) "Curtida" else "Curtir") { app.toggleLike(t) }
-            } else AccentButton("Tocar") { onPlay() }
+                AccentButton(if (ui.playing) tr("Pausar", "Pause") else tr("Tocar", "Play")) { app.hub.toggle() }
+                GhostButton(tr("Pular", "Skip")) { app.hub.next() }
+                GhostButton(if (t.id in likes) tr("Curtida", "Liked") else tr("Curtir", "Like")) { app.toggleLike(t) }
+            } else AccentButton(tr("Tocar", "Play")) { onPlay() }
         }
         // Now Playing's seek bar is the accessible way to do this
         EyeBars(Modifier.padding(top = 22.dp).fillMaxWidth().height(84.dp).then(if (cur == null) Modifier else Modifier.pointerInput(t.id) {
@@ -226,7 +246,9 @@ private fun Modifier.glass(at: Float) = drawBehind {
 }
 
 /** One name on the dial. [source] is what the player shows as "Tocando de": it tells which station is on. */
-class Station(val name: String, val source: String, val play: () -> Unit)
+class Station(val name: String, val source: Phrase, val play: () -> Unit)
+
+fun stationAt(stations: List<Station>, source: Phrase) = stations.indexOfFirst { it.source == source }
 
 /** Início opens with the dial: every mix and shelf is a station, a tap moves the needle and plays it. */
 @Composable
@@ -235,16 +257,16 @@ fun Dial(stations: List<Station>) = BoxWithConstraints(Modifier.fillMaxWidth()) 
     val haptic = rememberHaptic()
     val scroll = rememberScrollState()
     val step = maxOf(88.dp, (maxWidth - 12.dp) / stations.size)   // a few stations fill the glass, many scroll
-    val at = if (ui.track == null) -1 else stations.indexOfFirst { it.source == ui.source }
+    val at = if (ui.track == null) -1 else stationAt(stations, ui.source)
     val x by animateFloatAsState(at.coerceAtLeast(0).toFloat(), RizeMotion.tween(280), label = "needle")
     val px = with(LocalDensity.current) { step.toPx() }
     LaunchedEffect(at) { if (at >= 0) scroll.animateScrollTo(((at - 1).coerceAtLeast(0) * px).toInt()) }
     Column(Modifier.fillMaxWidth().padding(top = 16.dp).clip(CornerLg).glass(0.2f).padding(top = 18.dp, bottom = 10.dp)) {
         Column(Modifier.padding(horizontal = 18.dp)) {
-            val on = stations.getOrNull(at)?.name ?: if (ui.track != null) "No ar" else "Sintonize"
+            val on = stations.getOrNull(at)?.name ?: if (ui.track != null) tr("No ar", "On air") else tr("Sintonize", "Tune in")
             Text(on, style = Type.display.copy(fontSize = Type.big(if (on.length > 16) 32 else 44), color = GLASS_INK), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.heightIn(min = with(LocalDensity.current) { Type.big(43).toDp() }).wrapContentHeight(Alignment.Bottom))   // a long name must not move the page
-            Text(ui.track?.let { "${it.title}, de ${it.artist.name}" } ?: "Toque num nome para começar a tocar", style = Type.body.copy(fontWeight = FontWeight.Medium, color = GLASS_INK), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(ui.track?.let { tr("${it.title}, de ${it.artist.label}", "${it.title}, by ${it.artist.label}") } ?: tr("Toque num nome para começar a tocar", "Tap a name to start playing"), style = Type.body.copy(fontWeight = FontWeight.Medium, color = GLASS_INK), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp))
         }
         Box(Modifier.padding(top = 12.dp).horizontalScroll(scroll).padding(horizontal = 6.dp)) {

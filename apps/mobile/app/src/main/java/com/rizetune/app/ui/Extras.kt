@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import com.rizetune.app.Lang
+import com.rizetune.app.both
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.BuildConfig
 import com.rizetune.app.ui.theme.*
@@ -126,34 +129,36 @@ fun CustomizeCard() {
     val p by ProfileStore.profile
     var name by remember(p) { mutableStateOf(p?.displayName ?: "") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { runCatching { ProfileStore.uploadAvatar(ctx, uri) }.onSuccess { app.store.toast.tryEmit("Foto atualizada") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+        if (uri != null) scope.launch { runCatching { ProfileStore.uploadAvatar(ctx, uri) }.onSuccess { app.store.toast.tryEmit(tr("Foto atualizada", "Photo updated")) }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) } }
     }
     Column(Modifier.fillMaxWidth().inkPanel().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CardTitle("Personalizar")
+        CardTitle(tr("Personalizar", "Personalize"))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Avatar(72) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Seu nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Toque na foto para trocar", style = Type.sub)
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text(tr("Seu nome", "Your name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(tr("Toque na foto para trocar", "Tap the photo to change it"), style = Type.sub)
             }
         }
-        AccentButton("Salvar nome") { scope.launch { runCatching { ProfileStore.save(displayName = name.trim()) }.onSuccess { app.store.toast.tryEmit("Salvo") } } }
-        Kicker("Estilo")
+        AccentButton(tr("Salvar nome", "Save name")) { scope.launch { runCatching { ProfileStore.save(displayName = name.trim()) }.onSuccess { app.store.toast.tryEmit(tr("Salvo", "Saved")) } } }
+        Kicker(tr("Idioma", "Language"))
+        LangChoice()
+        Kicker(tr("Estilo", "Style"))
         SkinCards()
         if (Rize.hasSides) {
-        Kicker("Tema")
-        Text("O player e o visualizer ficam sempre escuros.", style = Type.sub)
+        Kicker(tr("Tema", "Theme"))
+        Text(tr("O player e o visualizer ficam sempre escuros.", "The player and the visualizer are always dark."), style = Type.sub)
         // the iris grows from the option that was tapped
         val at = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Offset>() }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((k, n) in listOf("ghoul" to "Ghoul · escuro", "human" to "Humano · claro", "ccg" to "CCG · azul"))
+            for ((k, n) in listOf("ghoul" to tr("Ghoul · escuro", "Ghoul · dark"), "human" to tr("Humano · claro", "Human · light"), "ccg" to tr("CCG · azul", "CCG · blue")))
                 Box(Modifier.onGloballyPositioned { at[k] = it.boundsInRoot().center }) { MChip(n, Rize.side == k) { SideFlip.to(k, at[k] ?: androidx.compose.ui.geometry.Offset.Zero) } }
         }
         }
-        Kicker("Cor de destaque")
+        Kicker(tr("Cor de destaque", "Accent color"))
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((k, n) in listOf("" to if (Look.skin == "capa") "Da capa" else if (Rize.hasSides) "Do tema" else "Do estilo", "crimson" to "Carmesim", "steel" to "Aço", "amber" to "Âmbar", "violet" to "Violeta", "green" to "Verde")) {
+            for ((k, n) in listOf("" to if (Look.skin == "capa") tr("Da capa", "From the cover") else if (Rize.hasSides) tr("Do tema", "From the theme") else tr("Do estilo", "From the style"), "crimson" to tr("Carmesim", "Crimson"), "steel" to tr("Aço", "Steel"), "amber" to tr("Âmbar", "Amber"), "violet" to tr("Violeta", "Violet"), "green" to tr("Verde", "Green"))) {
                 val sw = com.rizetune.app.ui.theme.ACCENTS[k]?.let { if (Rize.isHuman) it.second.first else it.first.first }
                 Row(Modifier.clip(Corner).background(if (Rize.accent == k) Rize.KakuganDeep else Rize.Surface).border(1.5.dp, if (Rize.accent == k) Rize.Kakugan else Rize.Border, Corner)
                     .clickable { Rize.pickAccent(k) }.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Rize.accent == k }
@@ -170,40 +175,46 @@ fun CustomizeCard() {
 /** Ajustes → Aparência, under Tema / Cor de destaque: text size, list density, reduced motion. Applied live. */
 @Composable
 private fun AppearanceControls() {
-    Kicker("Tamanho do texto")
-    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Tamanho do texto" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Kicker(tr("Tamanho do texto", "Text size"))
+    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = tr("Tamanho do texto", "Text size") }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((k, n) in Look.TEXT) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.text == k }) { MChip(n, Look.text == k) { Look.pickText(k) } }
     }
-    Kicker("Listas de músicas")
-    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = "Densidade das listas" }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Kicker(tr("Listas de músicas", "Song lists"))
+    androidx.compose.foundation.layout.FlowRow(Modifier.semantics { contentDescription = tr("Densidade das listas", "List density") }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((k, n) in Look.DENSITY) Box(Modifier.semantics { role = androidx.compose.ui.semantics.Role.RadioButton; selected = Look.density == k }) { MChip(n, Look.density == k) { Look.pickDensity(k) } }
     }
     Row(Modifier.fillMaxWidth().clickable { Look.pickReduceMotion(!Look.reduceMotion) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Reduzir animações", style = Type.title)
-            Text("Transições viram cortes; o player fica sem movimento de fundo.", style = Type.sub)
+            Text(tr("Reduzir animações", "Reduce motion"), style = Type.title)
+            Text(tr("Transições viram cortes; o player fica sem movimento de fundo.", "Transitions become cuts, and nothing moves behind the player."), style = Type.sub)
         }
         InkSwitch(Look.reduceMotion, { Look.pickReduceMotion(it) })
     }
     if (Look.text.isNotEmpty() || Look.density.isNotEmpty() || Look.reduceMotion)
-        GhostButton("Voltar ao padrão") { Look.reset(); App.instance.store.toast.tryEmit("Aparência padrão") }
+        GhostButton(tr("Voltar ao padrão", "Reset to default")) { Look.reset(); App.instance.store.toast.tryEmit(tr("Aparência padrão", "Default appearance")) }
 }
 
 // ======================================================================= weather (Open-Meteo, no key)
-data class Weather(val city: String, val temp: Int, val feels: Int, val code: Int, val isDay: Boolean, val hum: Int, val wind: Int, val days: List<Triple<String, Int, Pair<Int, Int>>>)
+data class Weather(val city: String, val temp: Int, val feels: Int, val code: Int, val isDay: Boolean, val hum: Int, val wind: Int, val days: List<Triple<java.time.DayOfWeek, Int, Pair<Int, Int>>>)
+
+/** "Dom", "Seg"…: the locale's own short name, capitalised and without the dot some locales put after it. */
+fun shortDay(d: java.time.DayOfWeek): String = d.getDisplayName(java.time.format.TextStyle.SHORT, Lang.locale).removeSuffix(".").replaceFirstChar { it.titlecase(Lang.locale) }
 
 /** WMO weather code -> (icon, label). */
 private fun wmo(code: Int, day: Boolean): Pair<androidx.compose.ui.graphics.vector.ImageVector, String> = when (code) {
-    0 -> (if (day) Ico.Sun else Ico.Moon) to "Céu limpo"
-    1, 2 -> Ico.Clouds to "Poucas nuvens"
-    3 -> Ico.Clouds to "Nublado"
-    45, 48 -> Ico.Fog to "Neblina"
-    in 51..57 -> Ico.Rain to "Garoa"
-    in 61..67, in 80..82 -> Ico.Rain to "Chuva"
-    in 71..77, 85, 86 -> Ico.Snow to "Neve"
-    in 95..99 -> Ico.Storm to "Tempestade"
+    0 -> (if (day) Ico.Sun else Ico.Moon) to tr("Céu limpo", "Clear sky")
+    1, 2 -> Ico.Clouds to tr("Poucas nuvens", "Partly cloudy")
+    3 -> Ico.Clouds to tr("Nublado", "Cloudy")
+    45, 48 -> Ico.Fog to tr("Neblina", "Fog")
+    in 51..57 -> Ico.Rain to tr("Garoa", "Drizzle")
+    in 61..67, in 80..82 -> Ico.Rain to tr("Chuva", "Rain")
+    in 71..77, 85, 86 -> Ico.Snow to tr("Neve", "Snow")
+    in 95..99 -> Ico.Storm to tr("Tempestade", "Thunderstorm")
     else -> Ico.Clouds to "—"
 }
+
+/** Kept as the city when the place has no name. */
+private val HERE = both("Sua localização", "Your location")
 
 object WeatherStore {
     val weather = mutableStateOf<Weather?>(null)
@@ -218,10 +229,9 @@ object WeatherStore {
         runCatching {
             val j = withContext(Dispatchers.IO) { JSONObject(httpGet("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4")) }
             val c = j.getJSONObject("current"); val d = j.getJSONObject("daily")
-            val dayNames = listOf("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
             val days = (1 until d.getJSONArray("time").length()).map { i ->
                 val date = java.time.LocalDate.parse(d.getJSONArray("time").getString(i))
-                Triple(dayNames[date.dayOfWeek.value % 7], d.getJSONArray("weather_code").getInt(i), d.getJSONArray("temperature_2m_min").getDouble(i).toInt() to d.getJSONArray("temperature_2m_max").getDouble(i).toInt())
+                Triple(date.dayOfWeek, d.getJSONArray("weather_code").getInt(i), d.getJSONArray("temperature_2m_min").getDouble(i).toInt() to d.getJSONArray("temperature_2m_max").getDouble(i).toInt())
             }
             weather.value = Weather(sp.getString("city", "") ?: "", c.getDouble("temperature_2m").toInt(), c.getDouble("apparent_temperature").toInt(), c.getInt("weather_code"),
                 c.getInt("is_day") == 1, c.getInt("relative_humidity_2m"), c.getDouble("wind_speed_10m").toInt(), days)
@@ -229,7 +239,7 @@ object WeatherStore {
     }
 
     suspend fun setCity(ctx: Context, name: String): Boolean {
-        val j = withContext(Dispatchers.IO) { JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=${URLEncoder.encode(name, "UTF-8")}")) }
+        val j = withContext(Dispatchers.IO) { JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?count=1&language=${Lang.locale.language}&name=${URLEncoder.encode(name, "UTF-8")}")) }
         val r = j.optJSONArray("results")?.optJSONObject(0) ?: return false
         p(ctx).edit().putFloat("lat", r.getDouble("latitude").toFloat()).putFloat("lon", r.getDouble("longitude").toFloat()).putString("city", r.getString("name")).apply()
         refresh(ctx); return true
@@ -240,8 +250,8 @@ object WeatherStore {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val loc = lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time } ?: return false
         val city = runCatching { withContext(Dispatchers.IO) {
-            JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/reverse?latitude=${loc.latitude}&longitude=${loc.longitude}&language=pt&count=1"))
-                .optJSONArray("results")?.optJSONObject(0)?.optString("name") } }.getOrNull() ?: "Sua localização"
+            JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/reverse?latitude=${loc.latitude}&longitude=${loc.longitude}&language=${Lang.locale.language}&count=1"))
+                .optJSONArray("results")?.optJSONObject(0)?.optString("name") } }.getOrNull() ?: HERE.pt
         p(ctx).edit().putFloat("lat", loc.latitude.toFloat()).putFloat("lon", loc.longitude.toFloat()).putString("city", city).apply()
         refresh(ctx); return true
     }
@@ -268,13 +278,13 @@ fun WeatherCard() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 androidx.compose.material3.Icon(Ico.Sun, null, tint = Rize.Text, modifier = Modifier.size(28.dp))
                 Column {
-                    Text("Clima na sua rádio", style = Type.tech.copy(color = Rize.Text))
-                    Text("Mostre a previsão do tempo aqui na home.", style = Type.sub)
+                    Text(tr("Clima na sua rádio", "Weather on your radio"), style = Type.tech.copy(color = Rize.Text))
+                    Text(tr("Mostre a previsão do tempo aqui na home.", "Show the forecast here on Home."), style = Type.sub)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("Localização", Modifier.weight(1f)) { locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
-                GhostButton("Cidade", Modifier.weight(1f)) { editing = true }
+                GhostButton(tr("Localização", "Location"), Modifier.weight(1f)) { locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                GhostButton(tr("Cidade", "City"), Modifier.weight(1f)) { editing = true }
             }
         }
     } else w?.let { x ->
@@ -284,17 +294,17 @@ fun WeatherCard() {
                 androidx.compose.material3.Icon(icon, null, tint = Rize.Text, modifier = Modifier.size(38.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${x.temp}°", style = Type.display.copy(fontSize = Type.big(38)))
-                    Text("$label • sensação ${x.feels}°", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("$label • sensação ${x.feels}°", "$label • feels like ${x.feels}°"), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(x.city, style = Type.tech.copy(color = Rize.Accent), maxLines = 1)
-                    Text("Umidade ${x.hum}% · vento ${x.wind} km/h", style = Type.tech, maxLines = 1)
+                    Text(if (x.city == HERE.pt) HERE.text else x.city, style = Type.tech.copy(color = Rize.Accent), maxLines = 1)
+                    Text(tr("Umidade ${x.hum}% · vento ${x.wind} km/h", "Humidity ${x.hum}% · wind ${x.wind} km/h"), style = Type.tech, maxLines = 1)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 x.days.forEach { (d, code, mm) ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(d, style = Type.tech); androidx.compose.material3.Icon(wmo(code, true).first, wmo(code, true).second, tint = Rize.TextSecondary, modifier = Modifier.padding(vertical = 3.dp).size(18.dp)); Text("${mm.first}° / ${mm.second}°", style = Type.sub)
+                        Text(shortDay(d), style = Type.tech); androidx.compose.material3.Icon(wmo(code, true).first, wmo(code, true).second, tint = Rize.TextSecondary, modifier = Modifier.padding(vertical = 3.dp).size(18.dp)); Text("${mm.first}° / ${mm.second}°", style = Type.sub)
                     }
                 }
             }
@@ -302,21 +312,21 @@ fun WeatherCard() {
     }
     if (editing) {
         var city by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { editing = false }, containerColor = Rize.Elevated, title = { Text("Cidade do clima", style = Type.h2) },
+        AlertDialog(onDismissRequest = { editing = false }, containerColor = Rize.Elevated, title = { Text(tr("Cidade do clima", "Weather city"), style = Type.h2) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(city, { city = it }, placeholder = { Text("Ex.: Bauru") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton({ editing = false; locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text("Usar minha localização", color = Rize.Accent) }
+                OutlinedTextField(city, { city = it }, placeholder = { Text(tr("Ex.: Bauru", "E.g. London")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton({ editing = false; locPerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text(tr("Usar minha localização", "Use my location"), color = Rize.Accent) }
             } },
             confirmButton = { TextButton(enabled = city.isNotBlank(), onClick = {
                 // offline / bad answer must not crash the app (this scope has no exception handler)
                 scope.launch {
-                    try { if (!WeatherStore.setCity(ctx, city.trim())) App.instance.store.toast.tryEmit("Cidade não encontrada") }
+                    try { if (!WeatherStore.setCity(ctx, city.trim())) App.instance.store.toast.tryEmit(tr("Cidade não encontrada", "City not found")) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { App.instance.store.toast.tryEmit("Não deu para buscar a cidade, verifique a conexão") }
+                    catch (e: Exception) { App.instance.store.toast.tryEmit(tr("Não deu para buscar a cidade, verifique a conexão", "Couldn't look up the city, check your connection")) }
                     editing = false
                 }
-            }) { Text("Salvar", color = Rize.Accent) } },
-            dismissButton = { TextButton({ editing = false }) { Text("Cancelar", color = Rize.TextSecondary) } })
+            }) { Text(tr("Salvar", "Save"), color = Rize.Accent) } },
+            dismissButton = { TextButton({ editing = false }) { Text(tr("Cancelar", "Cancel"), color = Rize.TextSecondary) } })
     }
 }
 
@@ -330,7 +340,7 @@ object Updater {
     fun downloadUrl(url: String): okhttp3.HttpUrl {
         url.toHttpUrlOrNull()?.let { return it }
         val base = App.instance.api.base.takeIf { it.isNotBlank() }?.let { "$it/".toHttpUrlOrNull() }
-        return (if (url.startsWith("/") && base != null) base.resolve(url) else UPDATE_FEED.toHttpUrl().resolve(url)) ?: error("url de atualização inválida")
+        return (if (url.startsWith("/") && base != null) base.resolve(url) else UPDATE_FEED.toHttpUrl().resolve(url)) ?: error(tr("url de atualização inválida", "invalid update URL"))
     }
     data class Release(val code: Long, val name: String, val url: String, val sha: String, val size: Long)
     val available = mutableStateOf<Release?>(null)
@@ -346,7 +356,7 @@ object Updater {
     suspend fun install(ctx: Context, r: Release) {
         if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            App.instance.store.toast.tryEmit("Permita “instalar apps” para o RizeTune e toque em Atualizar de novo")
+            App.instance.store.toast.tryEmit(tr("Permita “instalar apps” para o RizeTune e toque em Atualizar de novo", "Allow RizeTune to “install apps”, then tap Update again"))
             return
         }
         val api = App.instance.api
@@ -362,7 +372,7 @@ object Updater {
                     while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); md.update(buf, 0, n); done += n; progress.value = done.toFloat() / total }
                 } }
                 val sha = md.digest().joinToString("") { "%02x".format(it) }
-                if (r.sha.isNotEmpty() && !sha.equals(r.sha, true)) { f.delete(); error("arquivo corrompido") }
+                if (r.sha.isNotEmpty() && !sha.equals(r.sha, true)) { f.delete(); error(tr("arquivo corrompido", "corrupted file")) }
             }
         }
         progress.value = null
@@ -388,13 +398,13 @@ fun UpdateDialog() {
     val rel = r ?: return
     if (dismissed) return
     AlertDialog(onDismissRequest = { if (prog == null) dismissed = true }, containerColor = Rize.Elevated,
-        title = { Text("Nova versão", style = Type.h2) },
+        title = { Text(tr("Nova versão", "New version"), style = Type.h2) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("RizeTune ${rel.name} está disponível. Atualize para receber as novidades.", style = Type.sub)
+            Text(tr("RizeTune ${rel.name} está disponível. Atualize para receber as novidades.", "RizeTune ${rel.name} is available. Update to get what's new."), style = Type.sub)
             prog?.let { LinearProgressIndicator(progress = { it }, color = Rize.Accent, trackColor = Rize.Surface, modifier = Modifier.fillMaxWidth()) }
         } },
         confirmButton = { TextButton(enabled = prog == null, onClick = {
-            scope.launch { runCatching { Updater.install(ctx, rel) }.onFailure { Updater.progress.value = null; App.instance.store.toast.tryEmit("Falha: ${it.message}") } }
-        }) { Text(if (prog == null) "Atualizar" else "Baixando…", color = Rize.Accent) } },
-        dismissButton = { TextButton({ dismissed = true }, enabled = prog == null) { Text("Depois", color = Rize.TextSecondary) } })
+            scope.launch { runCatching { Updater.install(ctx, rel) }.onFailure { Updater.progress.value = null; App.instance.store.toast.tryEmit(tr("Falha: ${it.message}", "Failed: ${it.message}")) } }
+        }) { Text(if (prog == null) tr("Atualizar", "Update") else tr("Baixando…", "Downloading…"), color = Rize.Accent) } },
+        dismissButton = { TextButton({ dismissed = true }, enabled = prog == null) { Text(tr("Depois", "Later"), color = Rize.TextSecondary) } })
 }

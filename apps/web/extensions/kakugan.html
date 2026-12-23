@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="rizetune-extension" content='{"id":"kakugan","name":"Kakugan","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Um olho de ghoul: a íris pulsa na batida, a pupila abre com o grave e as veias acendem com a energia.","permissions":[]}'>
+<meta name="rizetune-extension" content='{"id":"kakugan","name":"Kakugan","version":"2.0.0","type":"visualizer","author":"RizeTune","description":"Um olho de ghoul: a íris pulsa na batida, a pupila abre com o grave e as veias acendem com a energia.","permissions":[]}'>
 <title>Kakugan</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
@@ -12,125 +12,130 @@
 <body>
 <canvas id="c"></canvas>
 <script>
-// Kakugan: black sclera, crimson iris. The spectrum is the iris fibres (and the spikes past its rim), the pupil
-// follows the bass, a beat (bass flux) kicks the iris, the veins at the corners light up with the overall energy.
-const R = window.RizeTune;
-const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
-let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
-let W = 0, H = 0, S = 0, cx = 0, cy = 0, veins = [];
-let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
-let bass = 0, mean = 0.2, pulse = 0, energy = 0, gaze = 0, lastBeat = 0, blinkAt = 0, blinkT = -1;
-const FIB = 96, fib = new Float32Array(FIB);
-
-// seeded random, so the veins keep their shape across frames and resizes
-function rng(seed) { return () => ((seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0) >>> 0) / 4294967296; }
-function growVeins() {
-  const r = rng(20), out = [];
-  const branch = (x, y, a, len, w, depth) => {
-    const pts = [[x, y]];
-    for (let i = 0; i < 9; i++) { a += (r() - 0.5) * 0.7; x += Math.cos(a) * len / 9; y += Math.sin(a) * len / 9; pts.push([x, y]); }
-    out.push({ pts, w });
-    if (depth < 2) for (let k = 0; k < 2; k++) { const p = pts[3 + Math.floor(r() * 5)]; branch(p[0], p[1], a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.5), len * 0.55, w * 0.6, depth + 1); }
-  };
-  // from both corners of the eye, outwards (units of S, around the centre)
-  for (const side of [1, -1]) for (let i = 0; i < 3; i++) branch(side * 0.4, (i - 1) * 0.03, (side > 0 ? 0 : Math.PI) + (i - 1) * 0.55, 0.22 + r() * 0.08, 0.012, 0);
-  veins = out;
+// Kakugan: black sclera, crimson iris, painted by one shader. The spectrum is the fibres of the iris, the bass opens the
+// pupil, every kick sends light out along the veins, the eye looks elsewhere on the first beat of a bar and blinks in time.
+const R = window.RizeTune, cv = document.getElementById('c');
+const FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform vec2 uRes, uGaze; uniform float uTime, uKick, uSnare, uHat, uBass, uLevel, uEnergy, uOpen, uDark, uBeat, uDrop, uCalm; uniform vec4 uRun; uniform vec3 uBg, uFg, uHot, uDeep; uniform sampler2D uBands;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; } return s; }
+float band(float x) { return texture(uBands, vec2(clamp(x, 0.01, 0.99), 0.5)).r; }
+// branching lines: the ridges of a warped noise, thinner the further they are
+float veins(vec2 p, float k) { vec2 w = p + 0.55 * vec2(fbm(p * 1.3 + 3.0), fbm(p * 1.3 + 11.0)); float a = abs(noise(w * 2.3) - 0.5), b = abs(noise(w * 5.1 + 4.0) - 0.5); return smoothstep(0.030 * k, 0.0, a) + 0.55 * smoothstep(0.040 * k, 0.0, b); }
+// the opening between the lids: > 0 inside
+float lids(vec2 p, float open) {
+  float x = clamp((p.x + 0.02) / 0.90, -1.0, 1.0), top = 0.455 * pow(max(0.0, 1.0 - pow(abs(x + 0.10 * (1.0 - x * x)), 2.1)), 0.82), low = 0.335 * pow(max(0.0, 1.0 - pow(abs(x - 0.14 * (1.0 - x * x)), 2.3)), 0.9);
+  float lean = 0.055 * x; return min(min(mix(-0.10, top, open) + lean - p.y, p.y - lean + mix(0.115, low, open)), 0.90 - abs(p.x + 0.02));
 }
-function fit() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight; S = Math.min(W * 0.92, H * 1.2); cx = W / 2; cy = H / 2;
-  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  wake();
-}
-function theme(t) { if (t) { T = t; document.body.style.background = T.bg; } wake(); }
-R.on('hello', () => theme(R.theme));
-R.on('theme', theme);
-R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
-R.on('state', wake);
-addEventListener('resize', fit);
+void main() {
+  vec2 p = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x * 0.62, uRes.y); float px = 2.2 / min(uRes.x * 0.62, uRes.y);
+  float r0 = length(p), L = lids(p, uOpen), inside = smoothstep(-px, px, L);
+  // ---- around the eye: the page, veins that grow out of the corners and light up with what passes
+  vec3 c = uBg; float away = max(0.0, -L);
+  float reach = 0.10 + 0.62 * uEnergy + 0.16 * uKick, corner = smoothstep(1.5, 0.35, length(vec2(abs(p.x) - 0.92, p.y * 1.15)));
+  float v = veins(p * vec2(1.0, 1.25) + 2.0, 1.0 + 0.8 * uBass) * smoothstep(reach + 0.12, reach * 0.25, away) * (0.25 + 0.95 * corner);
+  float run = 0.0; for (int i = 0; i < 4; i++) { float d = (away - uRun[i] * 0.75) / 0.07; run += exp(-d * d) * max(0.0, 1.0 - uRun[i]); }
+  c = mix(c, mix(uDeep, uHot, clamp(0.25 + uLevel * 1.4 + run, 0.0, 1.0)), clamp(v, 0.0, 1.0) * (0.55 + 0.45 * uDark));
+  c += uDark * uHot * v * run * 1.3;
+  c = mix(c, uDeep * mix(1.0, 0.55, uDark), (0.55 + 0.25 * uBass) * exp(-away * 7.0) * (1.0 - inside));               // shadow of the socket
+  c += uDark * uHot * exp(-away * 5.0) * (0.05 + 0.16 * uKick) * (1.0 - inside);
+  // ---- the eyeball
+  vec2 q = p - uGaze; float bulge = 1.0 - 0.10 * dot(p, p), r = length(q) * mix(1.0, bulge, 0.6), a = atan(q.y, q.x);
+  float R1 = 0.335 * (1.0 + 0.035 * uKick + 0.05 * uDrop), pup = R1 * clamp(0.24 + 0.34 * uBass + 0.10 * uKick, 0.2, 0.62);
+  vec3 e = vec3(0.012, 0.008, 0.010) + vec3(0.050, 0.010, 0.014) * smoothstep(0.95, 0.2, r0);
+  float cap = veins(p * 1.9 + 9.0, 0.75) * smoothstep(R1 * 0.95, 0.95, r) ; e += uHot * cap * (0.10 + 0.55 * uEnergy + 0.5 * run);
+  // iris: fibres warped by the spectrum, mirrored left and right, lows at the bottom
+  float side = abs(fract(a / 6.2831853 + 0.25) * 2.0 - 1.0), b = band(side), t = (r - pup) / max(0.01, R1 - pup);
+  float f1 = fbm(vec2(a * 7.0 + 0.6 * fbm(vec2(a * 3.0, r * 9.0)), r * 6.0 - uTime * 0.05)), f2 = noise(vec2(a * 46.0, r * 7.0 + f1 * 2.0)), f3 = noise(vec2(a * 120.0, r * 3.0));
+  float fib = 0.42 * f1 + 0.38 * f2 + 0.20 * f3, crown = 0.26 + 0.40 * b + 0.05 * sin(a * 23.0 + f1 * 6.0);
+  vec3 iris = mix(uHot * 1.25, uDeep * 0.55, smoothstep(0.05, 1.0, t)) * (0.22 + 1.35 * pow(fib, 1.5));
+  iris += uHot * 1.5 * exp(-pow((t - crown) / 0.075, 2.0)) * (0.30 + 0.9 * b);                                            // the crown follows the bands
+  iris += mix(uHot, vec3(1.0, 0.62, 0.45), 0.55) * smoothstep(crown, 0.0, t) * pow(f2, 2.0) * (0.55 + 0.9 * uKick);
+  iris += uHot * exp(-pow((t - uBeat) / 0.10, 2.0)) * (1.0 - uBeat) * 0.55;                                                // a ring leaves the pupil on every beat
+  iris *= smoothstep(1.0, 0.80, t) * 0.92 + 0.08; iris *= smoothstep(0.0, 0.07, t);
+  e = mix(e, iris, smoothstep(R1 + px, R1 - px, r));
+  e += uHot * exp(-max(0.0, r - R1) * 13.0) * step(R1, r) * (0.10 + 0.45 * uKick + 0.4 * uDrop);                          // it lights the black around it
+  e *= 1.0 - 0.55 * smoothstep(R1 * 0.98, R1 * 0.86, r) * smoothstep(R1 * 0.74, R1 * 0.86, r);
+  e = mix(e, vec3(0.004, 0.002, 0.003), smoothstep(pup + px * 2.0, pup - px, r));
+  // spikes past the rim: the same bands, outside
+  float cell = fract(side * 44.0) - 0.5, spike = R1 * (1.045 + 0.42 * b * b); e += uHot * smoothstep(0.30, 0.16, abs(cell)) * smoothstep(spike, spike - 0.012, r) * smoothstep(R1 * 1.035, R1 * 1.045, r) * (0.35 + b);
+  // wet: a window, its echo below, the tear line, the shadow of the lid
+  vec2 h = q - vec2(-0.115, 0.135); h.x += h.y * 0.25; float win = smoothstep(0.012, 0.0, max(abs(h.x) - 0.052, abs(h.y) - 0.040)) * (0.75 + 0.25 * smoothstep(0.004, 0.010, abs(h.x)));
+  e += vec3(1.0, 0.95, 0.92) * (win * 0.85 + 0.10 * exp(-dot(h, h) * 60.0)) + vec3(1.0, 0.6, 0.55) * 0.20 * exp(-pow(length((q - vec2(0.13, -0.15)) * vec2(1.0, 1.7)) / 0.055, 2.0));
+  e *= mix(0.22, 1.0, smoothstep(0.0, 0.20, uOpen > 0.02 ? mix(0.0, 0.455, uOpen) * (1.0 - p.x * p.x) - p.y + 0.02 : 0.0));
+  e += vec3(1.0, 0.55, 0.5) * smoothstep(0.016, 0.004, abs(L - 0.012)) * step(p.y, 0.05) * (0.22 + 0.25 * noise(vec2(p.x * 40.0, uTime)));
+  c = mix(c, e, inside);
+  // ---- the lids: an ink line, thick above, with lashes; a fold over it
+  float up = smoothstep(-0.08, 0.06, p.y), line = smoothstep(px, -px, abs(L + 0.012 * up) - (0.007 + 0.020 * up * (1.0 - 0.6 * abs(p.x)))) * smoothstep(0.915, 0.875, abs(p.x + 0.02));
+  float lash = 0.0; if (away > 0.0 && away < 0.13 && p.y > -0.02) { float k = p.x * 26.0 + away * 38.0 * sign(p.x) * abs(p.x), n = hash(vec2(floor(k), 3.0)); lash = smoothstep(0.34, 0.10, abs(fract(k) - 0.5) + away * 3.0) * smoothstep(0.045 + 0.065 * n * smoothstep(0.1, 0.9, abs(p.x)), 0.0, away); }
+  vec3 ink = mix(uFg, vec3(0.010, 0.004, 0.006), uDark);
+  c = mix(c, ink, clamp(line + lash, 0.0, 1.0));
+  float fold = abs(lids(p * vec2(0.96, 0.94) - vec2(0.0, 0.075), mix(0.72, 1.0, uOpen))); c = mix(c, mix(uFg, uDeep, uDark), 0.55 * smoothstep(px * 2.4, 0.0, fold) * step(0.0, p.y));
+  c = mix(c, c * (1.0 - 0.35 * smoothstep(0.9, 1.9, length(p * vec2(0.8, 1.0)))), uDark);
+  c += (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.018;
+  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+const VS = '#version 300 es\nvoid main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }';
+let T = { bg: '#0b0a0a', fg: '#ece4d8', accent: '#e0142f', accentDeep: '#5c0915', dark: true };
+const Q = { bands: new Float32Array(48), kick: 0, snare: 0, hat: 0, bass: 0, level: 0, energy: 0, drop: 0, phase: 0, kicks: 0, beats: 0, bar: 0, locked: false };
+let fresh = -1e9, last = 0, raf = 0, time = 0, kicks = 0, beats = 0, bars = 0, blink = -1, nextBlink = 3, run = [1, 1, 1, 1], ri = 0, gx = 0, gy = 0, tx = 0, ty = 0, scale = 1, slow = 16;
 
+const gl = cv.getContext('webgl2', { alpha: false, antialias: false });
+let U = null;
+if (gl) {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) R.log(gl.getShaderInfoLog(h)); gl.attachShader(p, h); }
+  gl.linkProgram(p); gl.useProgram(p); gl.bindVertexArray(gl.createVertexArray());
+  U = (n) => gl.getUniformLocation(p, n); const memo = {}, u0 = U; U = (n) => (memo[n] ??= u0(n));
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+}
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+R.on('hello', () => { if (R.theme) T = R.theme; wake(); });
+R.on('theme', (t) => { if (t) T = t; wake(); });
+R.on('audio', (m) => { if (m.rhythm) Object.assign(Q, m.rhythm); fresh = performance.now(); wake(); });
+R.on('state', () => wake());
+addEventListener('resize', () => wake());
 function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+
 function frame(now) {
   raf = 0;
-  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
-  const live = now - fresh < 200, calm = R.reducedMotion;
-  const b = live ? R.bands(freq, 48, { min: 30, max: 14000 }) : new Float32Array(48);
-  const lowNow = (b[0] + b[1] + b[2] + b[3] + b[4]) / 5;
-  let all = 0; for (let i = 0; i < 48; i++) all += b[i]; all /= 48;
-  // beat = the bass jumping above its own recent average
-  mean += (lowNow - mean) * Math.min(1, dt * 1.5);
-  if (live && lowNow > 0.3 && lowNow > mean * 1.18 && now - lastBeat > 200) { pulse = 1; lastBeat = now; }
-  pulse *= Math.exp(-dt / (calm ? 0.35 : 0.16));
-  bass += (lowNow - bass) * Math.min(1, dt * (lowNow > bass ? 18 : 5));
-  energy += (all - energy) * Math.min(1, dt * 4);
-  for (let i = 0; i < FIB; i++) {
-    const k = i < FIB / 2 ? i : FIB - 1 - i; // mirrored: lows at the top, highs at the bottom, on both sides
-    const v = b[Math.min(47, Math.floor(k / (FIB / 2) * 40))];
-    fib[i] += (v - fib[i]) * Math.min(1, dt * (v > fib[i] ? 20 : 6));
-  }
-  // the gaze drifts with the brightness of the sound (spectral centroid), never with reduced motion
-  let cen = 0, tot = 0; for (let i = 0; i < 48; i++) { cen += b[i] * i; tot += b[i]; }
-  gaze += ((tot > 0.5 && !calm ? (cen / tot / 47 - 0.35) * 0.09 : 0) - gaze) * Math.min(1, dt * 1.2);
-  // a blink every 6 to 11 s while playing
-  if (live && !calm) { if (!blinkAt) blinkAt = now + 6000 + Math.random() * 5000; if (now > blinkAt && blinkT < 0) { blinkT = 0; blinkAt = 0; } }
-  if (blinkT >= 0) { blinkT += dt; if (blinkT > 0.26) blinkT = -1; }
-  draw(now);
-  if (live || pulse > 0.01 || bass > 0.005 || energy > 0.005 || blinkT >= 0) raf = requestAnimationFrame(frame);
-  else last = 0;
-}
-
-function lid(open) {
-  const w = 0.42 * S, h = 0.27 * S * open;
-  g.beginPath();
-  g.moveTo(cx - w, cy);
-  g.bezierCurveTo(cx - w * 0.45, cy - h * 1.32, cx + w * 0.45, cy - h * 1.32, cx + w, cy);
-  g.bezierCurveTo(cx + w * 0.45, cy + h * 1.32, cx - w * 0.45, cy + h * 1.32, cx - w, cy);
-  g.closePath();
-}
-function draw(now) {
-  g.fillStyle = T.bg; g.fillRect(0, 0, W, H);
-  if (!veins.length) growVeins();
-  // a glow of the deep crimson behind the eye, breathing with the bass
-  const halo = g.createRadialGradient(cx, cy, S * 0.1, cx, cy, S * 0.62);
-  halo.addColorStop(0, R.rgba(T.accentDeep, 0.25 + 0.45 * bass)); halo.addColorStop(1, R.rgba(T.accentDeep, 0));
-  g.fillStyle = halo; g.fillRect(0, 0, W, H);
-  // veins: partly drawn, longer and brighter with energy
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  const reach = 0.35 + 0.65 * Math.min(1, energy * 1.8 + pulse * 0.3);
-  for (const v of veins) {
-    const n = Math.max(2, Math.round(v.pts.length * reach));
-    g.beginPath();
-    for (let i = 0; i < n; i++) { const [x, y] = v.pts[i]; i ? g.lineTo(cx + x * S, cy + y * S) : g.moveTo(cx + x * S, cy + y * S); }
-    g.strokeStyle = R.rgba(T.accent, 0.25 + 0.6 * Math.min(1, energy * 2)); g.lineWidth = Math.max(1, v.w * S * (0.8 + 0.6 * bass)); g.stroke();
-  }
-  const open = blinkT >= 0 ? Math.max(0.04, Math.abs(Math.cos(blinkT / 0.26 * Math.PI))) : 1;
-  const sclera = T.dark ? '#050404' : T.fg;
-  g.save();
-  lid(open); g.fillStyle = sclera; g.fill(); g.clip();
-  const r = S * 0.165 * (1 + 0.09 * pulse), ix = cx + gaze * S, iy = cy;
-  // iris: crimson, darker at the rim
-  const ir = g.createRadialGradient(ix, iy, r * 0.2, ix, iy, r);
-  ir.addColorStop(0, T.accentInk || T.accent); ir.addColorStop(0.55, T.accent); ir.addColorStop(1, T.accentDeep);
-  g.fillStyle = ir; g.beginPath(); g.arc(ix, iy, r, 0, Math.PI * 2); g.fill();
-  // fibres (spectrum) and the spikes past the rim
-  const p = r * (0.3 + 0.28 * Math.min(1, bass * 1.3));
-  for (let i = 0; i < FIB; i++) {
-    const a = -Math.PI / 2 + i / FIB * Math.PI * 2, v = fib[i], c = Math.cos(a), s = Math.sin(a);
-    g.strokeStyle = R.rgba(T.dark ? '#000000' : T.fg, 0.18 + 0.3 * (1 - v)); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(ix + c * p, iy + s * p); g.lineTo(ix + c * r * (0.72 + 0.28 * v), iy + s * r * (0.72 + 0.28 * v)); g.stroke();
-    if (v > 0.08) {
-      g.strokeStyle = R.rgba(T.accent, 0.35 + 0.65 * v); g.lineWidth = 2;
-      g.beginPath(); g.moveTo(ix + c * (r + 3), iy + s * (r + 3)); g.lineTo(ix + c * (r + 3 + v * S * 0.07), iy + s * (r + 3 + v * S * 0.07)); g.stroke();
+  const gap = now - (last || now - 16), dt = Math.min(0.05, gap / 1000), live = now - fresh < 200, calm = R.reducedMotion; last = now; time += dt;
+  if (!live) { const k = Math.exp(-dt * 5); for (const x of ['kick', 'snare', 'hat', 'bass', 'level', 'energy', 'drop']) Q[x] *= k; for (let i = 0; i < 48; i++) Q.bands[i] *= k; Q.phase = 1; }
+  if (Q.kicks !== kicks) { kicks = Q.kicks; run[ri] = 0; ri = (ri + 1) & 3; }
+  run = run.map((x) => Math.min(1, x + dt * 1.7));
+  if (Q.beats !== beats) {
+    beats = Q.beats;
+    if (Q.locked ? Q.bar === 0 : beats % 4 === 0) { // a new bar: look elsewhere, and now and then blink
+      bars++; const a = Math.random() * 6.283, d = 0.03 + 0.10 * Math.random(); tx = Math.cos(a) * d * 1.5; ty = Math.sin(a) * d * 0.55;
+      if (--nextBlink <= 0 && !calm) { blink = 0; nextBlink = 3 + Math.floor(Math.random() * 4); }
     }
   }
-  g.strokeStyle = R.rgba('#000000', 0.55); g.lineWidth = Math.max(2, r * 0.06); g.beginPath(); g.arc(ix, iy, r, 0, Math.PI * 2); g.stroke(); // limbal ring
-  g.fillStyle = sclera; g.beginPath(); g.arc(ix, iy, p, 0, Math.PI * 2); g.fill(); // pupil
-  g.fillStyle = R.rgba('#ffffff', 0.78); g.beginPath(); g.ellipse(ix - r * 0.38, iy - r * 0.42, r * 0.12, r * 0.08, -0.6, 0, Math.PI * 2); g.fill(); // highlight
-  g.restore();
-  lid(open); g.strokeStyle = T.fg; g.lineWidth = Math.max(2, S * 0.006); g.stroke();
+  if (!live || calm) tx = ty = 0;
+  const k = 1 - Math.exp(-dt * 16); gx += (tx - gx) * k; gy += (ty - gy) * k;
+  if (blink >= 0 && (blink += dt) > 0.30) blink = -1;
+  const lid = blink >= 0 ? (blink < 0.10 ? 1 - blink / 0.10 : blink < 0.13 ? 0 : (blink - 0.13) / 0.17) : 1, open = Math.max(0.001, lid * (0.86 + 0.10 * Math.min(1, Q.energy * 2) + 0.04 * Q.kick));
+  // smaller picture where the machine is slow
+  if (live && gap < 200) { slow += (gap - slow) * 0.05; if (slow > 22 && scale > 0.5) { scale *= 0.85; slow = 16; } }
+  draw(open, calm);
+  if (live || Q.level > 0.004 || blink >= 0 || run.some((x) => x < 1)) wake(); else last = 0;
 }
-fit();
+function draw(open, calm) {
+  const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(1.8e6 / Math.max(1, W * H))) * scale, w = Math.max(2, Math.round(W * d)), h = Math.max(2, Math.round(H * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  document.body.style.background = T.bg;
+  if (!gl) return;
+  gl.viewport(0, 0, w, h);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 48, 1, 0, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(Q.bands, (v) => Math.min(255, v * 255)));
+  const f = calm ? 0.35 : 1, F = { uTime: calm ? 0 : time % 3600, uKick: Q.kick * f, uSnare: Q.snare * f, uHat: Q.hat * f, uBass: Q.bass, uLevel: Q.level, uEnergy: Math.min(1, Q.energy * 2.2), uOpen: open, uDark: T.dark ? 1 : 0, uBeat: Q.locked && !calm ? Q.phase : 1, uDrop: Q.drop * f };
+  for (const n in F) gl.uniform1f(U(n), F[n]);
+  gl.uniform2f(U('uRes'), w, h); gl.uniform2f(U('uGaze'), gx, gy); gl.uniform4f(U('uRun'), ...run);
+  gl.uniform3fv(U('uBg'), rgb(T.bg)); gl.uniform3fv(U('uFg'), rgb(T.fg)); gl.uniform3fv(U('uHot'), rgb(T.accent)); gl.uniform3fv(U('uDeep'), rgb(T.accentDeep));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+wake();
 </script>
 </body>
 </html>

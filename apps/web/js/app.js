@@ -1,16 +1,19 @@
 // Boot + shell wiring.
+import { lang, tr, trMsg } from './i18n.js';
 import { $, $$, LOCAL, S, api, coverAttrs, coverClass, emit, esc, fmt, modal, on, paintSide, setSide, side, SIDES, skin, toast } from './core.js';
 import {
   EQ_FREQS, EQ_PRESETS, P, applyDsp, audio, bindSeek, current, cycleShuffle, drawWaveforms, dsp, jumpTo, lyricBoxEvents,
   next, nextPreset, prev, removeFromQueue, resizeVisualizer, setVolume, startVisualizer, stopVisualizer, toggle, toggleMute, vol,
 } from './player.js';
 import { L, connect, disconnect } from './live.js';
-import { loadProfile, startKagune, stopKagune } from './extras.js';
-import { getAnalyser, current as curTrack, positionMs, audio as audioEl, repaintMini, seekMs, durSec, sleep, setSleep } from './player.js';
+import { loadProfile } from './extras.js';
+import { startKagune, stopKagune } from './kagune.js';
+import { rhythm, current as curTrack, positionMs, audio as audioEl, repaintMini, seekMs, durSec, sleep, setSleep } from './player.js';
 import { coverUrl } from './core.js';
 import { initChatBadge } from './social.js';
 import { gradePicker, refreshGrades } from './grades.js';
 import { offerSkins } from './skins.js';
+import { langSeg } from './look.js';
 import './extensions.js'; // sandboxed visualizers and panels (docs/EXTENSIONS.md)
 import './discord.js'; // Discord Rich Presence, PC app only (docs/DISCORD.md)
 import { abMenu } from './abloop.js'; // A-B loop: button menu, typed times, markers on the seek bars
@@ -35,6 +38,7 @@ if (LOCAL) {
 try { localStorage.setItem('rm_accent', ''); } catch { /* private mode */ }
 $('#logout').onclick = logout;
 if (LOCAL) $('#logout').style.display = 'none'; // no account in the local edition
+$('.login-card')?.insertAdjacentHTML('afterbegin', langSeg());
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#loginErr').textContent = '';
@@ -43,7 +47,7 @@ $('#loginForm').addEventListener('submit', async (e) => {
     S.token = r.token; localStorage.setItem('rm_token', S.token);
     $('#p').value = '';
     boot();
-  } catch (err) { $('#loginErr').textContent = err.message === 'invalid credentials' ? 'Usuário ou senha incorretos' : err.message; }
+  } catch (err) { $('#loginErr').textContent = err.message === 'invalid credentials' ? tr('Usuário ou senha incorretos') : trMsg(err.message); }
 });
 
 async function boot() {
@@ -51,7 +55,7 @@ async function boot() {
   $('#app').hidden = !S.token;
   if (!S.token) return;
   try { S.user = await api('/api/me'); } catch { return; }
-  $('#userTag').textContent = LOCAL ? 'Ajustes · suas músicas' : `${S.user.username} · ajustes`;
+  $('#userTag').textContent = LOCAL ? tr('Ajustes · suas músicas') : tr`${S.user.username} · ajustes`;
   await Promise.all([refreshLikes(), refreshPlaylists(), loadProfile(), refreshGrades()]);
   connect();
   if (!LOCAL) initChatBadge();
@@ -61,23 +65,23 @@ async function boot() {
 // ---------------------------------------------------------------- sidebar playlists
 on('playlists', () => {
   // the Índice (目次): playlists as a table of contents — Nº, name, dotted leader, track count
-  $('#sidePlaylists').innerHTML = S.playlists.map((p, i) => `<a href="#/playlist/${p.id}" class="side-item"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${esc(p.name)}${p.collaborative ? ' <i class="collab rt-tech" title="Colaborativa">C</i>' : ''}</span><i class="lead" aria-hidden="true"></i><span class="ct">${p.trackCount ?? ''}</span></a>`).join('')
-    || '<p class="side-empty">Nenhuma playlist</p>';
-  if (canImport()) $('#sidePlaylists').insertAdjacentHTML('afterbegin', '<button type="button" class="side-item side-import" data-act="import-playlist"><span class="no">⇣</span><span class="nm">Importar playlist</span></button>');
+  $('#sidePlaylists').innerHTML = S.playlists.map((p, i) => `<a href="#/playlist/${p.id}" class="side-item"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${esc(p.name)}${p.collaborative ? ` <i class="collab rt-tech" title="${tr('Colaborativa')}">C</i>` : ''}</span><i class="lead" aria-hidden="true"></i><span class="ct">${p.trackCount ?? ''}</span></a>`).join('')
+    || `<p class="side-empty">${tr('Nenhuma playlist')}</p>`;
+  if (canImport()) $('#sidePlaylists').insertAdjacentHTML('afterbegin', `<button type="button" class="side-item side-import" data-act="import-playlist"><span class="no">⇣</span><span class="nm">${tr('Importar playlist')}</span></button>`);
 });
 
 // ---------------------------------------------------------------- queue panel
 function renderQueue() {
   const upcoming = P.order.slice(P.pos, P.pos + 80).map((i, k) => ({ t: P.list[i], pos: P.pos + k }));
-  $('#queueMeta').textContent = P.list.length ? `${P.order.length - P.pos} na fila` : '';
+  $('#queueMeta').textContent = P.list.length ? tr`${P.order.length - P.pos} na fila` : '';
   $('#queueList').innerHTML = upcoming.length ? upcoming.map(({ t, pos }, k) => `
     <li class="row compact${k === 0 ? ' current' : ''}" data-qpos="${pos}">
       <span class="idx">${String(k).padStart(2, '0')}</span>
       <span class="cover cover-sm${coverClass(t.album.coverHash)}" ${coverAttrs(t.album.coverHash, 128)}></span>
-      <span class="meta"><div class="t1">${esc(t.title)}</div><div class="t2">${t.suggested ? '<span class="sugg-badge" title="Sugestão do Smart Shuffle">Sugestão</span> ' : ''}${esc(t.artist.name)}</div></span>
-      ${t.suggested && k ? `<button class="ctl tiny" data-qkeep="${pos}" aria-label="Guardar ${esc(t.title)} numa playlist" title="Guardar numa playlist"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>` : ''}
-      ${k ? `<button class="ctl tiny" data-qremove="${pos}" aria-label="Remover da fila"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` : `<span class="dur">${fmt(t.durationMs)}</span>`}
-    </li>`).join('') : '<li class="empty-state small">Fila vazia. Toque numa faixa para começar.</li>';
+      <span class="meta"><div class="t1">${esc(t.title)}</div><div class="t2">${t.suggested ? `<span class="sugg-badge" title="${tr('Sugestão do Smart Shuffle')}">${tr('Sugestão')}</span> ` : ''}${esc(t.artist.name)}</div></span>
+      ${t.suggested && k ? `<button class="ctl tiny" data-qkeep="${pos}" aria-label="${tr`Guardar ${esc(t.title)} numa playlist`}" title="${tr('Guardar numa playlist')}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>` : ''}
+      ${k ? `<button class="ctl tiny" data-qremove="${pos}" aria-label="${tr('Remover da fila')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` : `<span class="dur">${fmt(t.durationMs)}</span>`}
+    </li>`).join('') : `<li class="empty-state small">${tr('Fila vazia. Toque numa faixa para começar.')}</li>`;
 }
 on('queue', renderQueue);
 renderQueue(); // the empty state shows before anything plays
@@ -95,7 +99,7 @@ const panelShown = () => (narrowPanel() ? $('.shell').classList.contains('panel-
 function setPanelTab(tab) {
   $$('[data-ptab]').forEach((x) => x.setAttribute('aria-selected', x.dataset.ptab === tab));
   $$('[data-ppane]').forEach((p) => (p.hidden = p.dataset.ppane !== tab));
-  $('[data-panel-title]').textContent = tab === 'lyrics' ? 'Letras' : 'Próximas';
+  $('[data-panel-title]').textContent = tab === 'lyrics' ? tr('Letras') : tr('Próximas');
   $('#queueMeta').hidden = tab === 'lyrics';
   try { localStorage.setItem('rt_ptab', tab); } catch { /* private mode */ }
   paintPanelButtons();
@@ -122,10 +126,10 @@ on('side', paintPanelButtons);
 on('shuffle', (mode) => {
   $$('.ctl.shuffle').forEach((b) => {
     b.classList.toggle('real', mode === 'real'); b.classList.toggle('smart', mode === 'smart');
-    b.title = mode === 'real' ? 'Aleatório ligado. Toque para Smart Shuffle' : mode === 'smart' ? 'Smart Shuffle ligado: do seu gosto, com sugestões. Toque para desligar' : 'Em ordem. Toque para tocar aleatório';
+    b.title = mode === 'real' ? tr('Aleatório ligado. Toque para Smart Shuffle') : mode === 'smart' ? tr('Smart Shuffle ligado: do seu gosto, com sugestões. Toque para desligar') : tr('Em ordem. Toque para tocar aleatório');
     b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(mode !== 'off'));
   });
-  $$('[data-shuffle-label]').forEach((l) => { l.textContent = mode === 'real' ? 'Aleatório' : mode === 'smart' ? 'Smart Shuffle' : 'Em ordem'; l.dataset.mode = mode; });
+  $$('[data-shuffle-label]').forEach((l) => { l.textContent = mode === 'real' ? tr('Aleatório') : mode === 'smart' ? 'Smart Shuffle' : tr('Em ordem'); l.dataset.mode = mode; });
 });
 emit('shuffle', P.shuffle);
 
@@ -135,17 +139,17 @@ on('jam', (j) => {
   document.body.classList.toggle('in-jam', !!j);
   for (const el of [pill, ...$$('[data-onair]')]) {
     el.hidden = !j;
-    if (j) el.innerHTML = `<i class="rt-mark"></i> No ar · ${(j.online ?? []).length} ouvindo <span data-drift>±${Math.abs(L.drift)}ms</span>`;
+    if (j) el.innerHTML = `<i class="rt-mark"></i> ${tr`No ar · ${(j.online ?? []).length} ouvindo`} <span data-drift>±${Math.abs(L.drift)}ms</span>`;
   }
   side.hidden = !j;
-  if (j) side.innerHTML = `<a href="#/station" class="rt-tech"><i class="rt-mark"></i> No ar · Jam ${j.code}</a>`;
+  if (j) side.innerHTML = `<a href="#/station" class="rt-tech"><i class="rt-mark"></i> ${tr`No ar · Jam ${j.code}`}</a>`;
 });
 
 // ---------------------------------------------------------------- Now Playing
 const np = $('#np');
 np.inert = true;
 let npMode = 'cinema';
-function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (npMode === 'milkdrop') startVisualizer($('#milkdrop')); }
+function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (npMode === 'milkdrop') startVisualizer($('#milkdrop')); if (npMode === 'kagune') startKagune($('#kagune'), rhythm, kaguneInfo); }
 function closeNP() { np.classList.remove('open', 'ui-on'); np.inert = true; stopVisualizer(); stopKagune(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
 const kaguneInfo = () => { const t = curTrack(); return { title: t?.title, artist: t?.artist?.name, cover: t?.album?.coverHash ? coverUrl(t.album.coverHash, 512) : null,
   pos: positionMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused }; };
@@ -160,7 +164,7 @@ $$('.np-modes [data-mode]').forEach((b) => b.addEventListener('click', () => {
   $$('.np-modes [data-mode]').forEach((x) => x.setAttribute('aria-selected', x === b));
   $$('[data-pane]', np).forEach((p) => (p.hidden = p.dataset.pane !== npMode));
   np.classList.toggle('mode-milkdrop', npMode === 'milkdrop' || npMode === 'kagune');
-  if (npMode === 'kagune') startKagune($('#kagune'), getAnalyser, kaguneInfo); else stopKagune();
+  if (npMode === 'kagune') startKagune($('#kagune'), rhythm, kaguneInfo); else stopKagune();
   const visual = npMode === 'milkdrop' || npMode === 'kagune';
   if (visual) { pokeUI(); if (!document.fullscreenElement) np.requestFullscreen?.().catch(() => {}); }
   else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -194,7 +198,7 @@ function paintVol() {
     const t = w.querySelector('.vol-track');
     t.style.setProperty('--v', v.toFixed(3)); t.setAttribute('aria-valuenow', Math.round(v * 100));
     t.querySelector('.vol-tip').textContent = Math.round(v * 100);
-    w.querySelector('.vol-btn').setAttribute('aria-label', v === 0 ? 'Ativar som' : 'Silenciar');
+    w.querySelector('.vol-btn').setAttribute('aria-label', v === 0 ? tr('Ativar som') : tr('Silenciar'));
   });
 }
 on('volume', paintVol); paintVol();
@@ -228,19 +232,19 @@ np.addEventListener('touchend', () => { if (!swipe) return; np.style.transition 
 // ---------------------------------------------------------------- EQ / DSP panel
 function eqModal() {
   const snap = (v, at = 0, r = 0.4) => (Math.abs(v - at) < r ? at : v); // "magnetic detent" at 0 dB / 1.0×
-  modal(`<div class="eq-head"><div><p class="modal-kicker rt-tech">Mesa de som · EQ 10 bandas</p><h2>DSP</h2></div>
+  modal(`<div class="eq-head"><div><p class="modal-kicker rt-tech">${tr('Mesa de som · EQ 10 bandas')}</p><h2>DSP</h2></div>
       <label class="switch"><input type="checkbox" id="eqOn" ${dsp.enabled ? 'checked' : ''}><span></span></label></div>
     <div class="chips" id="eqPresets">${Object.keys(EQ_PRESETS).map((k) => `<button class="chip" data-preset="${k}">${k}</button>`).join('')}</div>
     <div class="eq-bands">${EQ_FREQS.map((f, i) => `<label class="band"><output class="rt-tech" id="bo${i}">${dsp.bands[i] > 0 ? '+' : ''}${dsp.bands[i].toFixed(1)}</output>
       <input type="range" min="-12" max="12" step="0.5" value="${dsp.bands[i]}" data-band="${i}" orient="vertical" aria-label="${f} Hz">
       <span class="rt-tech dim">${f >= 1000 ? f / 1000 + 'k' : f}</span></label>`).join('')}</div>
-    <div class="eq-row"><span class="rt-tech">Volume de entrada</span><input type="range" min="-12" max="6" step="0.5" value="${dsp.preamp}" id="eqPre"><output class="rt-tech" id="eqPreO">${dsp.preamp.toFixed(1)} dB</output></div>
-    <div class="eq-row"><span class="rt-tech">Velocidade</span><input type="range" min="0.5" max="2" step="0.01" value="${dsp.rate}" id="eqRate"><output class="rt-tech" id="eqRateO">${dsp.rate.toFixed(2)}×</output></div>
-    <div class="eq-row"><span class="rt-tech">Crossfade</span><input type="range" min="0" max="12" step="1" value="${dsp.crossfade || 0}" id="eqXf"><output class="rt-tech" id="eqXfO">${dsp.crossfade ? dsp.crossfade + ' s' : 'Sem pausa'}</output></div>
-    <div class="eq-row eq-sleep"><span class="rt-tech">Desligar em</span><div class="chips" id="eqSleep">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['1 h', 60], ['1h30', 90], ['Fim da faixa', 'track']].map(([l, v]) => `<button class="chip" data-sleep="${v}">${l}</button>`).join('')}</div><output class="rt-tech" id="eqSleepO"></output></div>
-    <label class="check"><input type="checkbox" id="eqPitch" ${dsp.keepPitch ? 'checked' : ''}> <span>Manter tom ao mudar o tempo</span></label>
-    <label class="check"><input type="checkbox" id="eqRg" ${dsp.replayGain ? 'checked' : ''}> <span>ReplayGain (normalização EBU R128) <small class="dim">${current()?.replayGain?.trackDb != null ? `• faixa ${current().replayGain.trackDb} dB` : ''}</small></span></label>
-    <div class="actions"><button class="btn-primary" data-close>Fechar</button></div>`, {
+    <div class="eq-row"><span class="rt-tech">${tr('Volume de entrada')}</span><input type="range" min="-12" max="6" step="0.5" value="${dsp.preamp}" id="eqPre"><output class="rt-tech" id="eqPreO">${dsp.preamp.toFixed(1)} dB</output></div>
+    <div class="eq-row"><span class="rt-tech">${tr('Velocidade')}</span><input type="range" min="0.5" max="2" step="0.01" value="${dsp.rate}" id="eqRate"><output class="rt-tech" id="eqRateO">${dsp.rate.toFixed(2)}×</output></div>
+    <div class="eq-row"><span class="rt-tech">Crossfade</span><input type="range" min="0" max="12" step="1" value="${dsp.crossfade || 0}" id="eqXf"><output class="rt-tech" id="eqXfO">${dsp.crossfade ? dsp.crossfade + ' s' : tr('Sem pausa')}</output></div>
+    <div class="eq-row eq-sleep"><span class="rt-tech">${tr('Desligar em')}</span><div class="chips" id="eqSleep">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['1 h', 60], ['1h30', 90], [tr('Fim da faixa'), 'track']].map(([l, v]) => `<button class="chip" data-sleep="${v}">${l}</button>`).join('')}</div><output class="rt-tech" id="eqSleepO"></output></div>
+    <label class="check"><input type="checkbox" id="eqPitch" ${dsp.keepPitch ? 'checked' : ''}> <span>${tr('Manter tom ao mudar o tempo')}</span></label>
+    <label class="check"><input type="checkbox" id="eqRg" ${dsp.replayGain ? 'checked' : ''}> <span>${tr('ReplayGain (normalização EBU R128)')} <small class="dim">${current()?.replayGain?.trackDb != null ? tr`• faixa ${current().replayGain.trackDb} dB` : ''}</small></span></label>
+    <div class="actions"><button class="btn-primary" data-close>${tr('Fechar')}</button></div>`, {
     wide: true,
     onMount: (el) => {
       el.addEventListener('input', (e) => {
@@ -248,7 +252,7 @@ function eqModal() {
         if (t.dataset.band) { const i = +t.dataset.band; dsp.bands[i] = snap(+t.value); t.value = dsp.bands[i]; $(`#bo${i}`, el).textContent = `${dsp.bands[i] > 0 ? '+' : ''}${dsp.bands[i].toFixed(1)}`; }
         if (t.id === 'eqPre') { dsp.preamp = snap(+t.value); t.value = dsp.preamp; $('#eqPreO', el).textContent = `${dsp.preamp.toFixed(1)} dB`; }
         if (t.id === 'eqRate') { dsp.rate = snap(+t.value, 1, 0.03); t.value = dsp.rate; $('#eqRateO', el).textContent = `${dsp.rate.toFixed(2)}×`; }
-        if (t.id === 'eqXf') { dsp.crossfade = +t.value; $('#eqXfO', el).textContent = dsp.crossfade ? dsp.crossfade + ' s' : 'Sem pausa'; }
+        if (t.id === 'eqXf') { dsp.crossfade = +t.value; $('#eqXfO', el).textContent = dsp.crossfade ? dsp.crossfade + ' s' : tr('Sem pausa'); }
         if (t.id === 'eqOn') dsp.enabled = t.checked;
         if (t.id === 'eqPitch') dsp.keepPitch = t.checked;
         if (t.id === 'eqRg') dsp.replayGain = t.checked;
@@ -258,14 +262,14 @@ function eqModal() {
         const left = sleep.at ? Math.max(0, Math.ceil((sleep.at - Date.now()) / 60_000)) : 0;
         const cur = sleep.endOfTrack ? 'track' : '';
         $$('#eqSleep [data-sleep]', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.sleep === cur || (!cur && !sleep.at && b.dataset.sleep === '0')));
-        $('#eqSleepO', el).textContent = sleep.endOfTrack ? 'Fim da faixa' : sleep.at ? `${left} min` : 'Desligado';
+        $('#eqSleepO', el).textContent = sleep.endOfTrack ? tr('Fim da faixa') : sleep.at ? `${left} min` : tr('Desligado');
       };
       paintSleep();
       const sleepTick = setInterval(() => (el.isConnected ? paintSleep() : clearInterval(sleepTick)), 15_000);
       $('#eqSleep', el).addEventListener('click', (e) => {
         const b = e.target.closest('[data-sleep]'); if (!b) return;
         const v = b.dataset.sleep; setSleep(v === 'track' ? 'track' : +v); paintSleep();
-        toast(v === '0' ? 'Timer desligado' : v === 'track' ? 'Para no fim desta faixa' : `A música para em ${b.textContent}`);
+        toast(v === '0' ? tr('Timer desligado') : v === 'track' ? tr('Para no fim desta faixa') : tr`A música para em ${b.textContent}`);
       });
       $('#eqPresets', el).addEventListener('click', (e) => {
         const b = e.target.closest('[data-preset]'); if (!b) return;
@@ -341,8 +345,9 @@ const savePref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 mini.dataset.view = pref('rm_mini_view', 'lyrics');
 let overlay = pref('rm_mini_overlay', '0') === '1', alpha = +pref('rm_mini_alpha', '70');
 const invoke = window.__TAURI__?.core?.invoke;
+invoke?.('set_lang', { lang }).catch(() => {}); // the tray, the window titles and the update notice (an older PC app has no such command)
 let opWarned = false;
-function setOpacity(a) { if (invoke) invoke('set_opacity', { alpha: a }).catch(() => { if (a < 1 && !opWarned) { opWarned = true; toast('Overlay precisa do app de PC 1.2 ou mais novo: baixe em /downloads'); } }); }
+function setOpacity(a) { if (invoke) invoke('set_opacity', { alpha: a }).catch(() => { if (a < 1 && !opWarned) { opWarned = true; toast(tr('Overlay precisa do app de PC 1.2 ou mais novo: baixe em /downloads')); } }); }
 function applyOverlay() {
   const on = overlay && document.body.classList.contains('mini-mode');
   document.body.classList.toggle('mp-overlay', on);
@@ -357,7 +362,7 @@ function bindMini(doc) {
     const pop = m.querySelector('[data-mp-pop]');
     if (b.dataset.mp === 'view') { m.dataset.view = m.dataset.view === 'lyrics' ? 'wave' : 'lyrics'; savePref('rm_mini_view', m.dataset.view); }
     if (b.dataset.mp === 'overlay') {
-      if (!invoke) { toast('Overlay transparente: só no app de PC'); return; }
+      if (!invoke) { toast(tr('Overlay transparente: só no app de PC')); return; }
       if (!overlay) { overlay = true; savePref('rm_mini_overlay', '1'); applyOverlay(); pop.hidden = false; }
       else pop.hidden = !pop.hidden;
     }

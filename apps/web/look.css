@@ -23,6 +23,8 @@
 @media (max-width: 420px) { .side-switch.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .side-switch.three .side-opt small { display: none; } }
 .look-seg { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-seg .chip[aria-checked="true"] { background: var(--kakugan-deep); border-color: var(--kakugan); color: var(--ink); }
+/* the language, where the app is met for the first time (login, first run) */
+:is(.login-card, .skin-pick) .lang-seg { margin-bottom: 12px; }
 .look-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
 .swatch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--rule-2); border-radius: var(--r); background: var(--page); color: var(--ink-2); font-size: 13px; text-align: left;
   transition: border-color var(--dur-cut) var(--ease-cut), transform var(--dur-cut) var(--ease-cut); }

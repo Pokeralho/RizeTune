@@ -16,7 +16,7 @@ O RizeTune é uma alternativa livre e de código aberto aos serviços de streami
 - um **app desktop** para Windows e Linux e um **app Android** nativo que se conectam a esse servidor;
 - edições **Local** dos apps desktop e Android, que tocam a música que já está no aparelho, sem servidor e sem conta.
 
-Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta e carmesim inspirado em *Tokyo Ghoul* ("20区 · Ink & Kakugan", veja [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)). A interface do app está em português do Brasil.
+Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta e carmesim inspirado em *Tokyo Ghoul* ("20区 · Ink & Kakugan", veja [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)). Os apps falam inglês e português do Brasil: escolha na primeira tela ou depois, em Ajustes.
 
 ## Recursos
 
@@ -30,7 +30,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 - **Letras sincronizadas** (LRC e Enhanced LRC palavra por palavra, toque num verso para pular) via [LRCLIB](https://lrclib.net), com romaji nas letras em japonês.
 - **Quatro estilos.** Original, Kakugan, Sintonia e Capa, escolhidos na primeira vez que o app abre e trocados quando quiser em Ajustes.
 - **Waveseek.** Uma barra de progresso desenhada com a forma de onda real da faixa.
-- **Visualizers.** MilkDrop (butterchurn) e **Kagune** na web e no desktop; Kagune, Espectro, Vinil e Warp no Android.
+- **Visualizers que seguem a batida.** Bumbo, caixa, chimbal, andamento e drops são ouvidos na música enquanto ela toca. O **Kagune** é uma criatura 3D em volta da capa em todas as plataformas; MilkDrop (butterchurn), Kakugan e Rinkaku na web e no desktop; Espectro, Vinil e Warp no Android.
 - **Som.** EQ de 10 bandas com presets (incluindo "Anteiku Warm"), preamp, ReplayGain, reprodução sem pausas e crossfade na web e no desktop; equalizador do sistema, ReplayGain e Skip Silence no Android.
 - **Extensões.** Visualizers e painéis laterais isolados, cada um num único arquivo `.html` ([docs/EXTENSIONS.pt-BR.md](docs/EXTENSIONS.pt-BR.md)).
 - **Compartilhar.** Compartilhe uma música, um álbum ou uma playlist como código RizeTune, link ou card com QR.

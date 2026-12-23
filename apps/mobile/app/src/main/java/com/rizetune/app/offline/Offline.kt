@@ -2,6 +2,7 @@ package com.rizetune.app.offline
 
 import android.content.Context
 import android.net.Uri
+import com.rizetune.app.tr
 import com.rizetune.app.data.Api
 import com.rizetune.app.data.ApiException
 import com.rizetune.app.data.Session
@@ -118,10 +119,10 @@ class Offline(private val ctx: Context, private val api: Api) {
                 }
             } }
             val sha = md.digest().joinToString("") { "%02x".format(it) }
-            if (expectedSha != null && !expectedSha.equals(sha, ignoreCase = true)) error("checksum SHA-256 não confere")
+            if (expectedSha != null && !expectedSha.equals(sha, ignoreCase = true)) error(tr("checksum SHA-256 não confere", "SHA-256 checksum does not match"))
             if (!wanted(t.id)) return@use
             dest.delete()
-            if (!tmp.renameTo(dest)) error("não consegui gravar o arquivo")
+            if (!tmp.renameTo(dest)) error(tr("não consegui gravar o arquivo", "couldn't write the file"))
             // lyrics + waveform for a fully offline Now Playing
             runCatching { File(dir, "${t.id}.lyrics.json").writeText(get("/api/tracks/${t.id}/lyrics")) }
             if (t.hasWaveform) runCatching { File(dir, "${t.id}.wave.json").writeText(get("/api/tracks/${t.id}/waveform")) }

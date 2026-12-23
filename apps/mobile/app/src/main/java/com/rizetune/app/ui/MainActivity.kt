@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.rizetune.app.tr
 import com.rizetune.app.playback.PlaybackService
 import com.rizetune.app.ui.theme.RizeTheme
 
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
         val store = com.rizetune.app.App.instance.store
         com.rizetune.app.data.PLAYLIST_LINK.find(text)?.value?.let { store.sharedLink.value = it; return }
         com.rizetune.app.data.VIDEO_LINK.find(text)?.value?.let { store.sharedVideo.value = it; return }
-        store.toast.tryEmit("Envie um link de música/playlist do YouTube ou do Spotify")
+        store.toast.tryEmit(tr("Envie um link de música/playlist do YouTube ou do Spotify", "Share a song or playlist link from YouTube or Spotify"))
     }
 
     override fun onStart() {

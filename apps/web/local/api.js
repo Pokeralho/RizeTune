@@ -1,5 +1,6 @@
 // The "server" of the local edition: answers the web UI's /api/* calls from this browser's library.
-import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar } from './library.js';
+import { tr } from '../js/i18n.js';
+import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
 import { parseLrc, cleanTitle, lyricText, pickHit } from './lrc.js';
 export { parseLrc };
@@ -31,8 +32,8 @@ const albumId = (t) => keyedId('al', norm(t.albumArtistName) + '|' + norm(t.albu
 export function dto(t) {
   return {
     id: t.id, title: t.title, trackNo: t.trackNo, discNo: t.discNo, durationMs: t.durationMs,
-    artist: { id: artistId(t.artistName), name: t.artistName },
-    album: { id: albumId(t), title: t.albumTitle, year: t.year, coverHash: t.coverHash },
+    artist: { id: artistId(t.artistName), name: shownName(t.artistName) },
+    album: { id: albumId(t), title: shownName(t.albumTitle), year: t.year, coverHash: t.coverHash },
     audio: { container: t.codec, codec: t.codec, lossless: t.lossless, bitrate: t.bitrate, sampleRate: t.sampleRate, bitDepth: t.bitDepth, channels: t.channels, sizeBytes: t.size },
     replayGain: { trackDb: t.rgTrackDb, albumDb: t.rgAlbumDb }, genre: t.genre, hasWaveform: wfReady.has(t.id), lyrics: 'ok', remote: false,
   };
@@ -41,7 +42,7 @@ function albums(list = lib.tracks) {
   const m = new Map();
   for (const t of list) {
     const id = albumId(t);
-    const a = m.get(id) ?? m.set(id, { id, title: t.albumTitle, year: t.year, coverHash: t.coverHash, artist: { id: artistId(t.albumArtistName), name: t.albumArtistName }, trackCount: 0, addedAt: 0, tracks: [] }).get(id);
+    const a = m.get(id) ?? m.set(id, { id, title: shownName(t.albumTitle), year: t.year, coverHash: t.coverHash, artist: { id: artistId(t.albumArtistName), name: shownName(t.albumArtistName) }, trackCount: 0, addedAt: 0, tracks: [] }).get(id);
     a.trackCount++; a.tracks.push(t); a.coverHash ??= t.coverHash; a.year ??= t.year; a.addedAt = Math.max(a.addedAt, t.addedAt);
   }
   return [...m.values()];
@@ -60,11 +61,11 @@ function plDto(p, withTracks) {
   const ts = p.entries.map((e) => [e, asT(e)]).filter(([, t]) => t);
   const base = {
     id: p.id, name: p.name, description: p.description ?? null, collaborative: false, color: p.color ?? null,
-    owner: { id: 1, username: 'você' }, mine: true, canEdit: true, customCover: false,
+    owner: { id: 1, username: tr('você') }, mine: true, canEdit: true, customCover: false,
     trackCount: ts.length, durationMs: ts.reduce((s, [, t]) => s + ((t._o ?? t).durationMs || 0), 0),
     covers: [...new Set(ts.map(([, t]) => t._o?.album.coverHash ?? t.coverHash).filter(Boolean))].slice(0, 4),
   };
-  return withTracks ? { ...base, tracks: ts.map(([e, t]) => ({ ...tDto(t), entryId: e.e, addedBy: 'você', addedAt: new Date(e.at).toISOString() })) } : base;
+  return withTracks ? { ...base, tracks: ts.map(([e, t]) => ({ ...tDto(t), entryId: e.e, addedBy: tr('você'), addedAt: new Date(e.at).toISOString() })) } : base;
 }
 
 // ---------------------------------------------------------------- Smart Radio / Smart Shuffle (same ideas as the Android local edition)
@@ -131,11 +132,11 @@ async function rewind(period) {
   const recent = new Map(); for (const p of ps) if (p.at > Date.now() - 14 * 86400e3) recent.set(p.t, (recent.get(p.t) ?? 0) + 1);
   return {
     period, minutes: min(ms), plays: inP.length, uniqueTracks: trk.size, uniqueArtists: art.size, skips,
-    topArtists: [...art.values()].sort((a, b) => b.ms - a.ms).slice(0, 10).map((a) => ({ id: a.id, name: a.name, minutes: min(a.ms), plays: a.plays, coverHash: a.coverHash })),
+    topArtists: [...art.values()].sort((a, b) => b.ms - a.ms).slice(0, 10).map((a) => ({ id: a.id, name: shownName(a.name), minutes: min(a.ms), plays: a.plays, coverHash: a.coverHash })),
     topTracks: [...trk.entries()].sort((a, b) => b[1].plays - a[1].plays || b[1].ms - a[1].ms).slice(0, 10).map(([id, x]) => ({ ...dto(lib.byId.get(id)), plays: x.plays })),
-    topAlbums: [...alb.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((a) => ({ id: a.id, title: a.title, artist: a.artist, coverHash: a.coverHash, minutes: min(a.ms), plays: a.plays })),
+    topAlbums: [...alb.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((a) => ({ id: a.id, title: shownName(a.title), artist: shownName(a.artist), coverHash: a.coverHash, minutes: min(a.ms), plays: a.plays })),
     clock: clock.map(min), listenerType: inP.length && type[1] > 0 ? type[0] : null,
-    discoveredArtists: since ? [...art.values()].filter((a) => (firstByArtist.get(norm(a.name)) ?? 0) >= since).slice(0, 12).map((a) => ({ id: a.id, name: a.name })) : [],
+    discoveredArtists: since ? [...art.values()].filter((a) => (firstByArtist.get(norm(a.name)) ?? 0) >= since).slice(0, 12).map((a) => ({ id: a.id, name: shownName(a.name) })) : [],
     // songs since removed from the library (or internet songs) are left out before building their DTOs
     onRepeat: [...recent.entries()].filter(([id, n]) => n >= 3 && lib.byId.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => dto(lib.byId.get(id))),
     jam: { minutes: 0, sessions: 0 },
@@ -173,7 +174,7 @@ async function lyrics(id) {
   const t = lib.byId.get(id) ?? (w && { artistName: w.artist, title: w.title, durationMs: w.durationMs, albumTitle: w.album || 'Sem álbum' });
   if (!t) throw err(404, 'not found');
   const emb = await kv.get(`emb:${id}`, null); // lyrics inside the file always win
-  if (emb) return { ...parseLrc(emb), source: 'arquivo' };
+  if (emb) return { ...parseLrc(emb), source: tr('arquivo') };
   const cached = await kv.get(`lyr:${id}`, null);
   if (cached && (cached.text || Date.now() - cached.at < 86400e3)) return { ...parseLrc(cached.text), source: 'LRCLIB' };
   if ((await kv.get('profile', {})).prefs?.lyricsOff) return { synced: false, lines: [], status: 'off' };
@@ -190,7 +191,7 @@ const search = (q) => {
   const hit = (s) => { const n = norm(s); return words.every((w) => n.includes(w)); };
   const tracks = lib.tracks.filter((t) => hit(`${t.title} ${t.artistName} ${t.albumTitle}`)).sort((a, b) => +hit(b.title) - +hit(a.title)).slice(0, 50).map(dto);
   const al = albums().filter((a) => hit(`${a.title} ${a.artist.name}`)).slice(0, 12).map(albumDto);
-  const ar = [...new Map(lib.tracks.filter((t) => hit(t.artistName)).map((t) => [artistId(t.artistName), { id: artistId(t.artistName), name: t.artistName }])).values()].slice(0, 12);
+  const ar = [...new Map(lib.tracks.filter((t) => hit(t.artistName)).map((t) => [artistId(t.artistName), { id: artistId(t.artistName), name: shownName(t.artistName) }])).values()].slice(0, 12);
   return { tracks, albums: al, artists: ar };
 };
 
@@ -199,7 +200,7 @@ export async function handle(method, url, body) {
   const limit = +(q.get('limit') || 0) || Infinity;
   let m;
   // identity
-  if (p === '/api/me') return { id: 1, username: (await kv.get('profile', {})).displayName || 'ouvinte', isAdmin: false, local: true };
+  if (p === '/api/me') return { id: 1, username: (await kv.get('profile', {})).displayName || tr('ouvinte'), isAdmin: false, local: true };
   if (p === '/api/me/profile') {
     const prof = await kv.get('profile', {});
     if (method === 'PATCH' || method === 'POST') {
@@ -208,7 +209,7 @@ export async function handle(method, url, body) {
       const next = { ...prof, ...(body.displayName ? { displayName: String(body.displayName).trim().slice(0, 40) } : {}), ...photo, prefs: { ...(prof.prefs ?? {}), ...(body.prefs ?? {}) } };
       await kv.set('profile', next); return { ok: true };
     }
-    return { id: 1, username: 'ouvinte', isAdmin: false, displayName: prof.displayName || 'ouvinte', avatarHash: validAvatar(prof.avatar) ? prof.avatar : null, prefs: prof.prefs ?? {} };
+    return { id: 1, username: tr('ouvinte'), isAdmin: false, displayName: prof.displayName || tr('ouvinte'), avatarHash: validAvatar(prof.avatar) ? prof.avatar : null, prefs: prof.prefs ?? {} };
   }
   if (p === '/api/me/recent') {
     const seen = []; const ps = await plays();
@@ -277,12 +278,12 @@ export async function handle(method, url, body) {
   if (p === '/api/artists') {
     const m2 = new Map();
     for (const t of lib.tracks) { const id = artistId(t.artistName); const a = m2.get(id) ?? m2.set(id, { id, name: t.artistName, albums: new Set(), trackCount: 0 }).get(id); a.albums.add(albumId(t)); a.trackCount++; }
-    return [...m2.values()].sort((a, b) => norm(a.name).localeCompare(norm(b.name))).slice(0, limit).map((a) => ({ id: a.id, name: a.name, albumCount: a.albums.size, trackCount: a.trackCount }));
+    return [...m2.values()].sort((a, b) => norm(a.name).localeCompare(norm(b.name))).slice(0, limit).map((a) => ({ id: a.id, name: shownName(a.name), albumCount: a.albums.size, trackCount: a.trackCount }));
   }
   if ((m = /^\/api\/artists\/(\d+)$/.exec(p))) {
     const id = +m[1]; const ts = lib.tracks.filter((t) => artistId(t.artistName) === id || artistId(t.albumArtistName) === id);
     if (!ts.length) throw err(404, 'not found');
-    return { id, name: ts.find((t) => artistId(t.artistName) === id)?.artistName ?? ts[0].albumArtistName, albums: albums(ts).sort((a, b) => (a.year ?? 0) - (b.year ?? 0)).map(albumDto) };
+    return { id, name: shownName(ts.find((t) => artistId(t.artistName) === id)?.artistName ?? ts[0].albumArtistName), albums: albums(ts).sort((a, b) => (a.year ?? 0) - (b.year ?? 0)).map(albumDto) };
   }
   if (p === '/api/search') return search(q.get('q') || '');
   // grades: 1..6 per track ({ [id]: { g, at, o? } }); the theme decides how they are named
@@ -359,7 +360,7 @@ export async function handle(method, url, body) {
       if (hit) { existing++; return { e: now * 1000 + i, t: hit, at: now }; }
       return { e: now * 1000 + i, t: on.register(w), at: now, o: on.plainWant(w) };
     });
-    pls.push({ id, name: String(body.name || r.title || `Playlist do ${r.source}`).slice(0, 100), description: `Importada do ${r.source}`, createdAt: now, updatedAt: now, cover: r.cover ?? null, entries });
+    pls.push({ id, name: String(body.name || r.title || tr`Playlist do ${r.source}`).slice(0, 100), description: tr`Importada do ${r.source}`, createdAt: now, updatedAt: now, cover: r.cover ?? null, entries });
     await kv.set('playlists', pls);
     // covers / albums for Spotify and YouTube songs come from the Deezer catalog, in the background
     // enrich() updates the registered (live) want objects; the saved entries get plain copies of them

@@ -3,12 +3,14 @@ package com.rizetune.app.ui.theme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.rizetune.app.tr
 import com.rizetune.app.App
 
 /** Ajustes → Aparência: style, text size, list density, reduced motion (the web's look.js, same keys and values). */
 object Look {
-    val TEXT = listOf("s" to "Menor", "" to "Normal", "l" to "Maior", "xl" to "Enorme")
-    val DENSITY = listOf("compact" to "Compacta", "" to "Normal", "roomy" to "Espaçosa")
+    // built when read: the names follow the language
+    val TEXT get() = listOf("s" to tr("Menor", "Smaller"), "" to "Normal", "l" to tr("Maior", "Larger"), "xl" to tr("Enorme", "Huge"))
+    val DENSITY get() = listOf("compact" to tr("Compacta", "Compact"), "" to "Normal", "roomy" to tr("Espaçosa", "Roomy"))
     private val prefs get() = App.instance.getSharedPreferences("settings", 0)
     private fun read(key: String, allowed: List<Pair<String, String>>) =
         runCatching { prefs.getString(key, "")!!.takeIf { v -> allowed.any { it.first == v } } ?: "" }.getOrDefault("")

@@ -1,25 +1,26 @@
 // The four styles of the app (Original, Kakugan, Sintonia, Capa): the first-run chooser, the cards of
 // Ajustes > Aparência and Kakugan's opening on Início. The looks themselves are in /skins.css.
+import { tr } from './i18n.js';
 import { $, $$, S, SKIN_NAME, coverAttrs, coverClass, esc, on, skin } from './core.js';
 import { P, current, durSec, seekMs } from './player.js';
 import { firstPick } from './discover.js';
-import { setSkin } from './look.js';
+import { langSeg, setSkin } from './look.js';
 
 const ABOUT = {
-  '': 'Tinta e carmesim, com tudo à mão',
-  kakugan: 'O título da música em tamanho de cartaz',
-  sintonia: 'Um rádio com mostrador de estilos',
-  capa: 'Claro, na cor da capa que toca',
+  '': tr('Tinta e carmesim, com tudo à mão'),
+  kakugan: tr('O título da música em tamanho de cartaz'),
+  sintonia: tr('Um rádio com mostrador de estilos'),
+  capa: tr('Claro, na cor da capa que toca'),
 };
 // a small still of each style, in its own colours and typeface
 const BARS = Array.from({ length: 25 }, (_, i) => { const x = (i - 12) / 12; return Math.max(0.08, (1 - x * x) * (Math.abs(x) < 0.09 ? 0.35 : 1)); });
 const STILL = {
-  '': '<b>Início</b><span class="pv-row"><i></i><i></i><i></i></span><span class="pv-dock"><i></i></span>',
+  '': `<b>${tr('Início')}</b><span class="pv-row"><i></i><i></i><i></i></span><span class="pv-dock"><i></i></span>`,
   kakugan: `<b>Kaku-<br>gan</b><span class="pv-eye">${BARS.map((h) => `<i style="--h:${h.toFixed(2)}"></i>`).join('')}</span>`,
   sintonia: '<span class="pv-glass"><b>Jazz</b><i class="pv-ticks"></i><i class="pv-needle"></i></span><span class="pv-row"><i></i><i></i><i></i><i></i></span>',
   capa: '<span class="pv-side"><i></i><b>Capa</b></span><span class="pv-grid"><i></i><i></i><i></i></span>',
 };
-export const skinCards = () => `<div class="skin-cards" role="radiogroup" aria-label="Estilo">${Object.entries(SKIN_NAME).map(([k, name]) =>
+export const skinCards = () => `<div class="skin-cards" role="radiogroup" aria-label="${tr('Estilo')}">${Object.entries(SKIN_NAME).map(([k, name]) =>
   `<button type="button" role="radio" class="skin-card" data-skin-set="${k}" aria-checked="${skin() === k}"><span class="pv pv-${k || 'original'}" aria-hidden="true">${STILL[k]}</span><span class="skin-cap"><b>${name}</b><small>${ABOUT[k]}</small></span></button>`).join('')}</div>`;
 const paintCards = () => $$('[data-skin-set]').forEach((b) => b.setAttribute('aria-checked', b.dataset.skinSet === skin()));
 on('skin', paintCards);
@@ -41,12 +42,13 @@ export function offerSkins() {
   const el = document.createElement('div');
   el.className = 'skin-pick';
   el.innerHTML = `<div class="skin-pick-in" role="dialog" aria-modal="true" aria-labelledby="skinPickT">
-    <h2 id="skinPickT">Escolha a cara do seu RizeTune</h2>
-    <p>Toque para experimentar. Dá para trocar quando quiser em Ajustes.</p>
+    ${langSeg()}
+    <h2 id="skinPickT">${tr('Escolha a cara do seu RizeTune')}</h2>
+    <p>${tr('Toque para experimentar. Dá para trocar quando quiser em Ajustes.')}</p>
     ${skinCards()}
     <button type="button" class="btn-primary" data-skin-done></button></div>`;
   const app = $('#app'), done = $('[data-skin-done]', el);
-  const label = () => (done.textContent = `Usar ${SKIN_NAME[skin()]}`);
+  const label = () => (done.textContent = tr`Usar ${SKIN_NAME[skin()]}`);
   const off = on('skin', label);
   const close = () => {
     try { localStorage.setItem(SEEN, '1'); } catch { /* asked again next time */ }
@@ -76,12 +78,12 @@ function paintHero(root = document) {
   if (key === shown && box.childElementCount === (key ? 1 : 0)) return;
   shown = key;
   if (!key) { box.innerHTML = ''; return; }
-  box.innerHTML = `<section class="hero${t.title.length > 26 ? ' long' : ''}" aria-label="${cur ? 'Tocando agora' : 'Sugestão'}">
-    <div class="hero-t"><p class="hero-why">${cur ? 'Tocando agora' : 'Você ainda não ouviu'}</p>
+  box.innerHTML = `<section class="hero${t.title.length > 26 ? ' long' : ''}" aria-label="${cur ? tr('Tocando agora') : tr('Sugestão')}">
+    <div class="hero-t"><p class="hero-why">${cur ? tr('Tocando agora') : tr('Você ainda não ouviu')}</p>
       <h2>${esc(t.title)}</h2><p class="hero-by">${esc(t.artist.name)}</p>
       <div class="actions">${cur
-        ? '<button type="button" class="btn-primary hero-toggle" data-act="toggle"><span class="is-off">Tocar</span><span class="is-on">Pausar</span></button><button type="button" class="btn-ghost" data-act="next">Pular</button><button type="button" class="btn-ghost hero-like" data-act="like" data-like><span class="is-off">Curtir</span><span class="is-on">Curtida</span></button>'
-        : '<button type="button" class="btn-primary" data-dsc-play>Tocar novidades</button><button type="button" class="btn-ghost" data-dsc-more>Trocar sugestões</button>'}</div></div>
+        ? `<button type="button" class="btn-primary hero-toggle" data-act="toggle"><span class="is-off">${tr('Tocar')}</span><span class="is-on">${tr('Pausar')}</span></button><button type="button" class="btn-ghost" data-act="next">${tr('Pular')}</button><button type="button" class="btn-ghost hero-like" data-act="like" data-like><span class="is-off">${tr('Curtir')}</span><span class="is-on">${tr('Curtida')}</span></button>`
+        : `<button type="button" class="btn-primary" data-dsc-play>${tr('Tocar novidades')}</button><button type="button" class="btn-ghost" data-dsc-more>${tr('Trocar sugestões')}</button>`}</div></div>
     <span class="cover${coverClass(t.album.coverHash)}" ${coverAttrs(t.album.coverHash, 512)}></span>
     <div class="eye${cur ? ' seekable' : ''}" aria-hidden="true"><div class="eye-b">${bars}</div><div class="eye-b eye-p">${bars}</div></div></section>`;
   $('.hero-like', box)?.classList.toggle('on', S.likes.has(t.id));

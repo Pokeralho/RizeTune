@@ -30,6 +30,11 @@
   button[disabled] { opacity: .6; cursor: progress; }
   .err { color: var(--kakugan-ink); min-height: 1em; font-size: 13px; }
   .err:empty { display: none; }
+  .lang { display: flex; gap: 8px; }
+  .lang button { padding: 9px 12px; background: transparent; border: 1.5px solid var(--rule); clip-path: none; color: var(--ink-2); font: 600 13px/1 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+  .lang button:hover { border-color: var(--ink-3); }
+  .lang button[aria-pressed="true"] { background: var(--kakugan-btn); border-color: var(--kakugan-btn); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .hint { padding-top: 12px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-3); }
   @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 </style>
@@ -37,20 +42,43 @@
 <body>
 <span class="kj" aria-hidden="true">喰種</span>
 <form class="card" id="f">
-  <p class="no">Capítulo 00 · 接続</p>
+  <div class="lang" role="group" aria-label="Language / Idioma">
+    <button type="button" data-lang="en">English</button><button type="button" data-lang="pt-BR" lang="pt-BR">Português (Brasil)</button>
+  </div>
+  <p class="no"><span data-t="Capítulo">Capítulo</span> 00 · 接続</p>
   <h1>Rize<span>Tune</span></h1>
-  <p>Conecte ao seu servidor RizeTune: domínio, IP da rede local ou Tailscale.</p>
-  <label for="url">Endereço do servidor
+  <p data-t="Conecte ao seu servidor RizeTune: domínio, IP da rede local ou Tailscale.">Conecte ao seu servidor RizeTune: domínio, IP da rede local ou Tailscale.</p>
+  <label for="url"><span data-t="Endereço do servidor">Endereço do servidor</span>
     <input id="url" placeholder="https://music.example.com" autocomplete="url" required autofocus>
   </label>
-  <button id="go">Conectar</button>
+  <button id="go" data-t="Conectar">Conectar</button>
   <p class="err" id="err" role="alert"></p>
-  <p class="hint">Ainda não tem um servidor? O guia de self-hosting está em github.com/Pokeralho/RizeTune</p>
+  <p class="hint" data-t="Ainda não tem um servidor? O guia de self-hosting está em github.com/Pokeralho/RizeTune">Ainda não tem um servidor? O guia de self-hosting está em github.com/Pokeralho/RizeTune</p>
 </form>
 <script>
   // Remembers the server and jumps straight to it on later launches (?change=1, from the tray, shows this form again).
   // There is no built-in default: on first run the user types the address of their own server.
   const KEY = 'rt_server';
+  // The first screen of this edition: the language is picked here too, and the server's page opens in it (?lang=).
+  // Someone who already used the app in Portuguese (a saved server, no language yet) stays in Portuguese.
+  const EN = {
+    'Capítulo': 'Chapter',
+    'Conecte ao seu servidor RizeTune: domínio, IP da rede local ou Tailscale.': 'Connect to your RizeTune server: a domain, a local network IP or Tailscale.',
+    'Endereço do servidor': 'Server address',
+    'Conectar': 'Connect',
+    'Ainda não tem um servidor? O guia de self-hosting está em github.com/Pokeralho/RizeTune': "Don't have a server yet? The self-hosting guide is at github.com/Pokeralho/RizeTune",
+    'Servidor inacessível: ': "Can't reach the server: ",
+  };
+  let lang = localStorage.getItem('rt_lang') || (localStorage.getItem(KEY) || /^pt\b/i.test(navigator.language) ? 'pt-BR' : 'en');
+  const tr = (s) => (lang === 'en' && EN[s]) || s;
+  function setLang(l) {
+    lang = l; localStorage.setItem('rt_lang', l); document.documentElement.lang = l;
+    for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
+    for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', b.dataset.lang === l);
+    window.__TAURI__?.core.invoke('set_lang', { lang: l }).catch(() => {});
+  }
+  setLang(lang);
+  document.querySelector('.lang').onclick = (e) => { const b = e.target.closest('[data-lang]'); if (b) setLang(b.dataset.lang); };
   const saved = localStorage.getItem(KEY);
   const input = document.getElementById('url');
   const err = document.getElementById('err');
@@ -70,9 +98,9 @@
       // opaque reachability probe (the server sends no CORS headers to the launcher origin)
       await fetch(url + '/api/health', { mode: 'no-cors', signal: AbortSignal.timeout(5000) });
       localStorage.setItem(KEY, url);
-      location.replace(url + '/');
+      location.replace(url + '/?lang=' + lang);
     } catch (e) {
-      err.textContent = 'Servidor inacessível: ' + ((e && e.message) || e);
+      err.textContent = tr('Servidor inacessível: ') + ((e && e.message) || e);
       btn.disabled = false;
       input.value = url;
     }

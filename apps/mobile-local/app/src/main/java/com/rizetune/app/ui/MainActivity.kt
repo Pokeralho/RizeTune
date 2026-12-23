@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.rizetune.app.tr
 import com.rizetune.app.playback.PlaybackService
 import com.rizetune.app.ui.theme.RizeTheme
 
@@ -46,7 +47,7 @@ class MainActivity : ComponentActivity() {
         intent.action = null   // a rotation / process restore must not open it again
         val link = com.rizetune.app.data.Links.find(text)
         if (link != null) ImportState.open(link)
-        else com.rizetune.app.App.instance.store.toast.tryEmit("Envie o link de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube")
+        else com.rizetune.app.App.instance.store.toast.tryEmit(tr("Envie o link de uma playlist ou álbum do Spotify, Deezer, Apple Music ou YouTube", "Share the link of a playlist or album from Spotify, Deezer, Apple Music or YouTube"))
     }
 
     override fun onStart() {

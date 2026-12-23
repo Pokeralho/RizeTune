@@ -1,4 +1,6 @@
 // Shared state + helpers.
+import { tr, trMsg } from './i18n.js';
+
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -27,6 +29,11 @@ const coverSize = (n) => (n <= 128 ? 128 : n <= 512 ? 512 : 1024);
 export const coverUrl = (h, size = 512) => (!h ? null : LOCAL ? window.RM_COVER(h) : `/api/covers/${h}/${coverSize(+size || 512)}`);
 export const coverAttrs = (h, size) => (coverUrl(h, size) ? `style="background-image:url('${coverUrl(h, size)}')"` : '');
 export const coverClass = (h) => (coverUrl(h) ? '' : ' empty');
+
+/** "1 faixa", "12 faixas"… */
+export const nTracks = (n) => (n === 1 ? tr('1 faixa') : tr`${n} faixas`);
+export const nSongs = (n) => (n === 1 ? tr('1 música') : tr`${n} músicas`);
+export const nAlbums = (n) => (n === 1 ? tr('1 álbum') : tr`${n} álbuns`);
 
 /** Hi-Res Audio: lossless at more than CD quality (≥ 24-bit or > 48 kHz), or DSD. */
 export const isHiRes = (a) => !!a?.lossless && (/^DSD/i.test(a.codec || '') || (a.bitDepth ?? 0) >= 24 || (a.sampleRate ?? 0) > 48000);
@@ -57,7 +64,7 @@ export const chapter = ({ title, sub = '', kicker = '' }) => `
 /** Loading state "1000 − 7": counts down 1000 · 993 · 986 … (one step / 90 ms) instead of a spinner. */
 let countT = 0;
 const paintCount = (el) => { const n = +el.dataset.count; el.innerHTML = `<b>${n}</b><i>·</i>${n - 7}<i>·</i>${n - 14}`; };
-export function countdown(label = 'Carregando') {
+export function countdown(label = tr('Carregando')) {
   if (!countT) countT = setInterval(() => {
     const els = document.querySelectorAll('[data-count]');
     if (!els.length) { clearInterval(countT); countT = 0; return; }
@@ -81,7 +88,7 @@ export async function transition(update, before) {
 }
 
 /** Three sides of the same page: Ghoul (ink) / Humano (paper) / CCG (the lab). Stored as rt_side, applied before first paint by index.html. */
-export const SIDE_NAME = { ghoul: 'Ghoul', human: 'Humano', ccg: 'CCG' };
+export const SIDE_NAME = { ghoul: 'Ghoul', human: tr('Humano'), ccg: 'CCG' };
 export const SIDES = Object.keys(SIDE_NAME);
 const SIDE_META = { ghoul: '#0b0a0a', human: '#ebe3d6', ccg: '#eef1f4' };
 /** Styles (Ajustes > Aparência > Estilo, /skins.css). '' = Original. Sintonia and Capa bring their own colours: the side
@@ -133,6 +140,7 @@ export function reveal(apply, from) {
 
 let toastT;
 export function toast(msg, kind = '') {
+  if (kind === 'error') msg = trMsg(msg); // errors may come as text from the server or the PC app
   const el = $('#toast');
   el.className = `toast rt-tech ${kind}`;
   el.innerHTML = `<i class="rt-mark"></i><span>${esc(msg)}</span>`;
@@ -146,8 +154,8 @@ export async function api(path, opts = {}) {
     ...opts,
     headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}), ...opts.headers },
   });
-  if (r.status === 401 && S.token && !path.startsWith('/api/auth')) { emit('logout'); throw new Error('sessão expirada'); }
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  if (r.status === 401 && S.token && !path.startsWith('/api/auth')) { emit('logout'); throw new Error(trMsg('sessão expirada')); }
+  if (!r.ok) throw new Error(trMsg((await r.json().catch(() => ({}))).error || r.statusText));
   return r.status === 204 ? null : r.json();
 }
 export const post = (path, body, method = 'POST') => api(path, { method, body: JSON.stringify(body ?? {}) });

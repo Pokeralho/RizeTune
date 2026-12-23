@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -51,8 +52,8 @@ object SpotifyReader {
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     suspend fun read(ctx: Context, link: String, onProgress: (Int, Int) -> Unit): Result {
-        val id = playlistId(link) ?: error("não é uma playlist do Spotify")
-        val act = ctx.activity() ?: error("sem tela")
+        val id = playlistId(link) ?: error(tr("não é uma playlist do Spotify", "this is not a Spotify playlist"))
+        val act = ctx.activity() ?: error(tr("sem tela", "no screen"))
         // RM is visible to every frame of the page (ads, embeds): calls must carry this key, which only our script holds
         val key = java.util.UUID.randomUUID().toString()
         val script = act.assets.open("spotify_scrape.js").bufferedReader().use { it.readText() }.replace("__RM_KEY__", key)
@@ -79,7 +80,7 @@ object SpotifyReader {
                     }
                     @JavascriptInterface fun fail(k: String?, msg: String?) {
                         if (!trusted(k)) return
-                        cleanup(); if (cont.isActive) cont.resumeWithException(IllegalStateException(clip(msg, 200) ?: "falhou"))
+                        cleanup(); if (cont.isActive) cont.resumeWithException(IllegalStateException(clip(msg, 200) ?: tr("falhou", "failed")))
                     }
                 }, "RM")
                 var injected = false

@@ -1,10 +1,21 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.both
+import com.rizetune.app.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class ArtistRef(val id: Int, val name: String)
 data class AlbumRef(val id: Int, val title: String, val year: Int?, val coverHash: String?)
+/** What a song says when its file has no artist or album tag. The Portuguese text is the value that is kept and compared; [label] is the one to show. */
+val NO_ARTIST = both("Artista desconhecido", "Unknown artist")
+val NO_ALBUM = both("Sem álbum", "No album")
+fun artistEn(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.en else name
+fun albumEn(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.en else title
+fun artistLabel(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.text else name
+fun albumLabel(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.text else title
+val ArtistRef.label get() = artistLabel(name)
+val AlbumRef.label get() = albumLabel(title)
 data class AudioInfo(val codec: String?, val container: String?, val lossless: Boolean, val bitrate: Int?, val sampleRate: Int?, val bitDepth: Int?, val sizeBytes: Long)
 
 data class Track(
@@ -36,11 +47,19 @@ data class Playlist(
     /** "#RRGGBB" (the web's swatches) or null */
     val color: String? = null,
 )
+private val IMPORTED = Regex("^Importada do (.+)$")
+/** A playlist's description as shown: the one an import writes follows the language, anything the user wrote is left alone. */
+fun aboutLabel(text: String): String = IMPORTED.find(text)?.let { val from = it.groupValues[1]; tr("Importada do $from", "Imported from $from") } ?: text
+/** Owner of every playlist here. */
+const val ME = "me"
+val Playlist.by get() = if (owner == ME) tr("você", "you") else owner
 data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>)
 data class Discover(val deezerId: Long, val title: String, val artist: String, val album: String, val durationMs: Long, val cover: String?, val explicit: Boolean, val inLibrary: Int?)
 /** [translation]: a second LRC line with the same stamp, shown smaller under this one. */
 data class LyricLine(val t: Long, val text: String, val words: List<Pair<Long, String>>?, val translation: String? = null)
-/** [source]: where the text came from ("arquivo" = the song's own .lrc / tags, "LRCLIB"), shown under the lyrics. */
+/** Lyrics that came with the song: its own .lrc or tags. */
+const val LYRICS_FILE = "arquivo"
+/** [source]: where the text came from ([LYRICS_FILE] or "LRCLIB"), shown under the lyrics. */
 data class Lyrics(val synced: Boolean, val lines: List<LyricLine>, val status: String?, val source: String? = null)
 data class User(val id: Int, val username: String, val isAdmin: Boolean = false)
 data class Blend(val withName: String, val compatibility: Int, val shared: List<String>, val tracks: List<Track>, val enoughData: Boolean)

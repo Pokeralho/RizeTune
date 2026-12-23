@@ -1,6 +1,7 @@
 // Compartilhar: a song, an album or a playlist as a Código RizeTune, a QR on a share card (PNG), a link and plain
 // text; and the way back in: Abrir código (paste, image / .rize file, camera). Format: share-code.js. QR: qr.js.
-import { $, LOCAL, S, api, coverUrl, emit, esc, fmt, hunt, modal, post, toast } from './core.js';
+import { tr, trMsg } from './i18n.js';
+import { $, LOCAL, S, api, coverUrl, emit, esc, fmt, hunt, modal, nTracks, post, toast } from './core.js';
 import { addToQueue, current, playContext, playWithRadio } from './player.js';
 import { encode, capacity, ECC } from './qr.js';
 import * as SC from './share-code.js';
@@ -11,7 +12,7 @@ const PC = LOCAL && !!window.__TAURI__?.core && location.hostname === 'tauri.loc
 const onlineMod = () => (LOCAL ? import('/local/online.js').catch(() => null) : Promise.resolve(null));
 /** Where a universal link points (the server / web editions). The PC app has no public address: none. */
 const linkBase = () => (PC || !/^https?:$/.test(location.protocol) ? null : `${location.origin}${LOCAL ? '/local/' : '/'}`);
-const KIND_LABEL = { track: 'Faixa', album: 'Álbum', playlist: 'Playlist' };
+const KIND_LABEL = { track: tr('Faixa'), album: tr('Álbum'), playlist: 'Playlist' };
 
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* no permission / not focused */ }
@@ -135,7 +136,7 @@ export async function renderCard(s) {
   // header: crimson tick + kicker, wordmark on the right
   g.fillStyle = C.accent; g.fillRect(M, 66, 8, 40);
   g.fillStyle = C.ink2; g.font = '600 30px Rajdhani, sans-serif'; ls(5); g.textBaseline = 'alphabetic';
-  g.fillText(`CÓDIGO RIZETUNE · ${KIND_LABEL[s.kind].toUpperCase()}`, M + 24, 98); ls(3);
+  g.fillText(tr`CÓDIGO RIZETUNE · ${KIND_LABEL[s.kind].toUpperCase()}`, M + 24, 98); ls(3);
   g.font = '700 46px Rajdhani, sans-serif'; g.textAlign = 'right';
   g.fillStyle = C.accent; g.fillText('TUNE', W - M, 102); const tw = g.measureText('TUNE').width;
   g.fillStyle = C.ink; g.fillText('RIZE', W - M - tw - 4, 102); g.textAlign = 'left'; ls(0);
@@ -170,18 +171,18 @@ export async function renderCard(s) {
   } else {
     g.fillStyle = C.sheet; g.fillRect(pl.x, pl.y, pl.s, pl.s);
     g.strokeStyle = C.ink; g.lineWidth = 3; g.strokeRect(pl.x + 1.5, pl.y + 1.5, pl.s - 3, pl.s - 3);
-    g.fillStyle = C.ink; g.font = '700 54px Rajdhani, sans-serif'; ['LISTA LONGA', 'DEMAIS PARA', 'UM QR'].forEach((l, i) => g.fillText(l, pl.x + 48, pl.y + 120 + i * 56));
-    g.fillStyle = C.ink2; g.font = '400 30px Inter, sans-serif'; ['Peça o arquivo .rize, ou o', 'código copiado, para abrir', 'no RizeTune.'].forEach((l, i) => g.fillText(l, pl.x + 48, pl.y + 330 + i * 42));
+    g.fillStyle = C.ink; g.font = '700 54px Rajdhani, sans-serif'; tr('LISTA LONGA\nDEMAIS PARA\nUM QR').split('\n').forEach((l, i) => g.fillText(l, pl.x + 48, pl.y + 120 + i * 56));
+    g.fillStyle = C.ink2; g.font = '400 30px Inter, sans-serif'; tr('Peça o arquivo .rize, ou o\ncódigo copiado, para abrir\nno RizeTune.').split('\n').forEach((l, i) => g.fillText(l, pl.x + 48, pl.y + 330 + i * 42));
   }
   // right of the plate: how to open it, the kanji for "share", a hollow numeral
   const rx = pl.x + pl.s + 44;
   g.save(); g.globalAlpha = 0.07; g.fillStyle = C.ink; g.font = `600 200px ${KANJI}`; g.textBaseline = 'top';
   g.fillText('共', W - M - 190, 600); g.fillText('有', W - M - 190, 800); g.restore();
-  g.fillStyle = C.ink3; g.font = '600 28px Rajdhani, sans-serif'; ls(5); g.fillText('ABRA NO', rx, 660); ls(2);
+  g.fillStyle = C.ink3; g.font = '600 28px Rajdhani, sans-serif'; ls(5); g.fillText(tr('ABRA NO'), rx, 660); ls(2);
   g.font = '700 58px Rajdhani, sans-serif'; g.fillStyle = C.ink; g.fillText('RIZE', rx, 718);
   g.fillStyle = C.accent; g.fillText('TUNE', rx + g.measureText('RIZE').width + 3, 718); ls(0);
   g.fillStyle = C.ink2; g.font = '600 30px Inter, sans-serif';
-  ['Buscar ›', 'Abrir código'].forEach((l, i) => g.fillText(l, rx, 776 + i * 42));
+  tr('Buscar ›\nAbrir código').split('\n').forEach((l, i) => g.fillText(l, rx, 776 + i * 42));
   if (s.bigNo) {
     g.save(); g.font = '700 132px Rajdhani, sans-serif'; g.lineWidth = 2.5; g.strokeStyle = C.ink; g.textBaseline = 'alphabetic';
     g.strokeText(s.bigNo, rx - 4, pl.y + pl.s - 8, W - M - rx + 4); g.restore();
@@ -215,16 +216,16 @@ export async function shareTrack(t) {
 }
 /** Share an album ({ name, artist, year, coverHash }) or a playlist ({ name, covers: [hash…] }) with its tracks. */
 export async function shareList(kind, list, tracks) {
-  if (!tracks?.length) { toast('Lista vazia: nada para compartilhar', 'error'); return; }
+  if (!tracks?.length) { toast(tr('Lista vazia: nada para compartilhar'), 'error'); return; }
   const infos = await Promise.all(tracks.map(async (t) => SC.trackInfo(t, await trackExtra(t))));
   const code = await SC.listCode(kind, { name: list.name, artist: kind === 'album' ? list.artist : null, year: list.year }, infos);
   const hashes = list.coverHash ? [list.coverHash] : [...new Set((list.covers?.length ? list.covers : tracks.map((t) => t.album?.coverHash)).filter(Boolean))];
   openShare({
     kind, code, infos, name: list.name, title: list.name, artist: kind === 'album' ? list.artist : list.owner || '',
-    meta: [kind === 'album' && list.year, `${tracks.length} ${tracks.length === 1 ? 'faixa' : 'faixas'}`, `${minutes(tracks)} min`].filter(Boolean).join(' · '),
+    meta: [kind === 'album' && list.year, `${nTracks(tracks.length)}`, `${minutes(tracks)} min`].filter(Boolean).join(' · '),
     covers: (hashes.length >= 4 ? hashes.slice(0, 4) : hashes.slice(0, 1)).map((h) => coverUrl(h, 512)).filter(Boolean),
     bigNo: `#${String(tracks.length).padStart(2, '0')}`,
-    human: `${kind === 'album' ? `${list.artist} — ${list.name}` : list.name} (${tracks.length} ${tracks.length === 1 ? 'faixa' : 'faixas'})`,
+    human: `${kind === 'album' ? `${list.artist} — ${list.name}` : list.name} (${nTracks(tracks.length)})`,
     file: SC.listFile(kind, { name: list.name, artist: kind === 'album' ? list.artist : null, year: list.year }, infos),
   });
 }
@@ -234,54 +235,54 @@ function openShare(s) {
   const qrText = link && link.length <= SC.QR_MAX ? link : s.code;
   const qr = qrText.length <= SC.QR_MAX ? qrFor(qrText) : null;
   const canNative = !!navigator.share;
-  const linkLabel = link ? 'Copiar link' : s.kind === 'track' ? 'Copiar link do YouTube' : null;
-  const plain = () => [s.human, link ?? (s.kind === 'track' ? s.yt : null), `Código RizeTune: ${s.code}`].filter(Boolean).join('\n');
+  const linkLabel = link ? tr('Copiar link') : s.kind === 'track' ? tr('Copiar link do YouTube') : null;
+  const plain = () => [s.human, link ?? (s.kind === 'track' ? s.yt : null), tr`Código RizeTune: ${s.code}`].filter(Boolean).join('\n');
   let png = null;
-  modal(`<p class="modal-kicker rt-tech">Compartilhar · ${KIND_LABEL[s.kind]}</p>
+  modal(`<p class="modal-kicker rt-tech">${tr`Compartilhar · ${KIND_LABEL[s.kind]}`}</p>
     <h2>${esc(s.title)}</h2>
     <div class="share-grid">
-      <figure class="share-card" data-sh-card><span class="share-wait rt-tech" role="status">Montando o cartão…</span></figure>
+      <figure class="share-card" data-sh-card><span class="share-wait rt-tech" role="status">${tr('Montando o cartão…')}</span></figure>
       <div class="share-side">
         <p class="share-who">${s.artist ? esc(s.artist) : ''}${s.meta ? `<span class="rt-tech">${esc(s.meta)}</span>` : ''}</p>
-        <label class="share-code"><span class="rt-tech">Código RizeTune</span>
+        <label class="share-code"><span class="rt-tech">${tr('Código RizeTune')}</span>
           <textarea readonly rows="${s.code.length > 160 ? 4 : 3}" spellcheck="false" data-sh-code>${esc(s.code)}</textarea></label>
-        <p class="dim small">Quem tem o RizeTune abre em <b>Buscar › Abrir código</b>: colando o código, escolhendo a imagem ou apontando a câmera para o QR.${qr ? '' : ' Esta lista é longa demais para um QR: mande o código ou o arquivo .rize.'}</p>
+        <p class="dim small">${tr('Quem tem o RizeTune abre em <b>Buscar › Abrir código</b>: colando o código, escolhendo a imagem ou apontando a câmera para o QR.')}${qr ? '' : ` ${tr('Esta lista é longa demais para um QR: mande o código ou o arquivo .rize.')}`}</p>
         <div class="share-actions">
-          <button class="btn-primary" data-sh="code">Copiar código</button>
+          <button class="btn-primary" data-sh="code">${tr('Copiar código')}</button>
           ${linkLabel ? `<button class="btn-ghost rt-tech" data-sh="link">${linkLabel}</button>` : ''}
-          <button class="btn-ghost rt-tech" data-sh="png">Salvar imagem</button>
-          ${s.file ? '<button class="btn-ghost rt-tech" data-sh="file">Salvar arquivo .rize</button>' : ''}
-          ${canNative ? '<button class="btn-ghost rt-tech" data-sh="native">Enviar…</button>' : ''}
+          <button class="btn-ghost rt-tech" data-sh="png">${tr('Salvar imagem')}</button>
+          ${s.file ? `<button class="btn-ghost rt-tech" data-sh="file">${tr('Salvar arquivo .rize')}</button>` : ''}
+          ${canNative ? `<button class="btn-ghost rt-tech" data-sh="native">${tr('Enviar…')}</button>` : ''}
         </div>
       </div>
     </div>
-    <div class="actions"><button class="btn-ghost" data-close>Fechar</button></div>`, {
+    <div class="actions"><button class="btn-ghost" data-close>${tr('Fechar')}</button></div>`, {
     wide: true,
     onMount: (el) => {
       el.classList.add('share-modal');
       const card = $('[data-sh-card]', el);
       const ready = renderCard({ ...s, qr }).then((c) => new Promise((res) => c.toBlob(res, 'image/png'))).then((b) => {
         png = b;
-        const img = new Image(); img.alt = `Cartão de ${KIND_LABEL[s.kind].toLowerCase()}: ${s.human}, com o QR do código RizeTune`;
+        const img = new Image(); img.alt = tr`Cartão de ${KIND_LABEL[s.kind].toLowerCase()}: ${s.human}, com o QR do código RizeTune`;
         img.src = URL.createObjectURL(b); img.dataset.shImg = '';
         card.replaceChildren(img);
         return b;
-      }).catch((e) => { card.innerHTML = `<span class="err">Não deu para montar o cartão: ${esc(e.message)}</span>`; });
+      }).catch((e) => { card.innerHTML = `<span class="err">${tr`Não deu para montar o cartão: ${esc(trMsg(e.message))}`}</span>`; });
       $('[data-sh-code]', el).addEventListener('focus', (e) => e.target.select());
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-sh]'); if (!b) return;
         const act = b.dataset.sh;
-        if (act === 'code') { const ok = await copy(s.code); toast(ok ? 'Código copiado' : 'Não deu para copiar: selecione o código e copie', ok ? '' : 'error'); }
+        if (act === 'code') { const ok = await copy(s.code); toast(ok ? tr('Código copiado') : tr('Não deu para copiar: selecione o código e copie'), ok ? '' : 'error'); }
         else if (act === 'link') {
           const ok = await copy(link ?? `${s.human}\n${s.yt}`);
-          toast(ok ? (link ? 'Link copiado' : 'Nome e link do YouTube copiados') : 'Não deu para copiar', ok ? '' : 'error');
-        } else if (act === 'png') { const blob = png ?? (await ready); if (blob) { download(blob, `rizetune-${slug(s.name)}.png`); toast('Imagem salva'); } }
-        else if (act === 'file') { download(new Blob([s.file], { type: 'application/json' }), `${slug(s.name)}.rize`); toast('Arquivo .rize salvo'); }
+          toast(ok ? (link ? tr('Link copiado') : tr('Nome e link do YouTube copiados')) : tr('Não deu para copiar'), ok ? '' : 'error');
+        } else if (act === 'png') { const blob = png ?? (await ready); if (blob) { download(blob, `rizetune-${slug(s.name)}.png`); toast(tr('Imagem salva')); } }
+        else if (act === 'file') { download(new Blob([s.file], { type: 'application/json' }), `${slug(s.name)}.rize`); toast(tr('Arquivo .rize salvo')); }
         else if (act === 'native') {
           const blob = png ?? (await ready);
           const files = blob ? [new File([blob], `rizetune-${slug(s.name)}.png`, { type: 'image/png' })] : [];
           const data = { title: s.title, text: plain(), ...(files.length && navigator.canShare?.({ files }) ? { files } : {}) };
-          try { await navigator.share(data); } catch (err) { if (err?.name !== 'AbortError') toast('Não deu para enviar daqui: copie o código', 'error'); }
+          try { await navigator.share(data); } catch (err) { if (err?.name !== 'AbortError') toast(tr('Não deu para enviar daqui: copie o código'), 'error'); }
         }
       });
     },
@@ -330,48 +331,48 @@ async function pool(items, n, fn) {
   return out;
 }
 
-const WHERE = { library: 'No seu acervo', online: 'Toca da internet', remote: 'Toca da internet', null: 'Não encontrada' };
+const WHERE = { library: tr('No seu acervo'), online: tr('Toca da internet'), remote: tr('Toca da internet'), null: tr('Não encontrada') };
 const coverOfInfo = (o, r) => (r?.t ? coverUrl(r.t.album?.coverHash, 256) : o.yt ? `https://i.ytimg.com/vi/${o.yt}/mqdefault.jpg` : null);
 const coverEl = (url) => `<span class="cover cover-sm${url ? '' : ' empty'}"${url ? ` style="background-image:url('${esc(url)}')"` : ''}></span>`;
 
 async function showResult(out, parsed) {
   if (parsed.kind === 'track') {
     const o = parsed.track;
-    out.innerHTML = `<p class="rt-tech dim" role="status">Procurando “${esc(o.title)}”…</p>`;
+    out.innerHTML = `<p class="rt-tech dim" role="status">${tr`Procurando “${esc(o.title)}”…`}</p>`;
     const r = await resolveTrack(o);
     const where = WHERE[r.where], d = r.where === 'library' ? SC.trackInfo(r.t) : o; // show the library's own names when it matched
     out.innerHTML = `<section class="oc-result">
       <div class="oc-head">${coverEl(coverOfInfo(o, r))}
         <div class="meta"><p class="t1">${esc(d.title)}</p><p class="t2">${esc(d.artist)}${d.album ? ` · ${esc(d.album)}` : ''}${d.seconds ? ` · ${fmt(d.seconds * 1000)}` : ''}</p>
         <p class="oc-where rt-tech${r.where ? '' : ' miss'}">${where}</p></div></div>
-      ${r.where ? `<div class="actions"><button class="btn-primary" data-oc="play">Tocar</button><button class="btn-ghost rt-tech" data-oc="queue">Adicionar à fila</button><button class="btn-ghost rt-tech" data-oc="save">Salvar nas curtidas</button></div>`
-        : `<p class="dim small">${LOCAL && !PC ? 'Esta música não está neste aparelho. No app de PC ela toca da internet.' : 'Não achei esta música por aqui.'}</p>
-           <div class="actions"><a class="btn-ghost rt-tech" href="${esc(SC.youtubeLink(o))}" target="_blank" rel="noopener">Procurar no YouTube</a></div>`}
+      ${r.where ? `<div class="actions"><button class="btn-primary" data-oc="play">${tr('Tocar')}</button><button class="btn-ghost rt-tech" data-oc="queue">${tr('Adicionar à fila')}</button><button class="btn-ghost rt-tech" data-oc="save">${tr('Salvar nas curtidas')}</button></div>`
+        : `<p class="dim small">${LOCAL && !PC ? tr('Esta música não está neste aparelho. No app de PC ela toca da internet.') : tr('Não achei esta música por aqui.')}</p>
+           <div class="actions"><a class="btn-ghost rt-tech" href="${esc(SC.youtubeLink(o))}" target="_blank" rel="noopener">${tr('Procurar no YouTube')}</a></div>`}
     </section>`;
     out.onclick = async (e) => {
       const b = e.target.closest('[data-oc]'); if (!b) return;
       b.disabled = true;
       try {
         const t = await ready(r);
-        if (b.dataset.oc === 'play') { await playWithRadio(t); toast(`Tocando “${t.title}”`); }
+        if (b.dataset.oc === 'play') { await playWithRadio(t); toast(tr`Tocando “${t.title}”`); }
         else if (b.dataset.oc === 'queue') addToQueue([t]);
-        else if (S.likes.has(t.id)) toast('Já está nas curtidas');
-        else { emit('toggle-like', t); toast('Salva nas curtidas'); }
-      } catch (err) { toast(`Não deu: ${err.message}`, 'error'); } finally { b.disabled = false; }
+        else if (S.likes.has(t.id)) toast(tr('Já está nas curtidas'));
+        else { emit('toggle-like', t); toast(tr('Salva nas curtidas')); }
+      } catch (err) { toast(tr`Não deu: ${trMsg(err.message)}`, 'error'); } finally { b.disabled = false; }
     };
     return r;
   }
   // album / playlist
   const n = parsed.tracks.length;
-  out.innerHTML = `<p class="rt-tech dim" role="status">Procurando ${n} ${n === 1 ? 'música' : 'músicas'}…</p>`;
+  out.innerHTML = `<p class="rt-tech dim" role="status">${n === 1 ? tr('Procurando 1 música…') : tr`Procurando ${n} músicas…`}</p>`;
   const res = await pool(parsed.tracks, 4, (o) => resolveTrack(o));
   const found = res.filter((r) => r.where).length;
   out.innerHTML = `<section class="oc-result">
     <div class="oc-head">${coverEl(coverOfInfo(parsed.tracks[0], res[0]))}
       <div class="meta"><p class="t1">${esc(parsed.name || KIND_LABEL[parsed.kind])}</p><p class="t2">${KIND_LABEL[parsed.kind]}${parsed.artist ? ` · ${esc(parsed.artist)}` : ''}${parsed.year ? ` · ${esc(parsed.year)}` : ''}</p>
-      <p class="oc-where rt-tech${found ? '' : ' miss'}">${found} de ${n} encontradas</p></div></div>
+      <p class="oc-where rt-tech${found ? '' : ' miss'}">${tr`${found} de ${n} encontradas`}</p></div></div>
     <ol class="oc-list">${parsed.tracks.map((o, i) => `<li class="${res[i].where ? '' : 'miss'}"><span class="t1">${esc(o.title)}</span><span class="t2">${esc(o.artist)}</span><span class="rt-tech">${res[i].where ? (res[i].where === 'library' ? 'acervo' : 'internet') : 'faltando'}</span></li>`).join('')}</ol>
-    ${found ? `<div class="actions"><button class="btn-primary" data-oc="play">Tocar</button><button class="btn-ghost rt-tech" data-oc="queue">Adicionar à fila</button><button class="btn-ghost rt-tech" data-oc="save">Salvar como playlist</button></div>` : '<p class="dim small">Nenhuma destas músicas está por aqui.</p>'}
+    ${found ? `<div class="actions"><button class="btn-primary" data-oc="play">${tr('Tocar')}</button><button class="btn-ghost rt-tech" data-oc="queue">${tr('Adicionar à fila')}</button><button class="btn-ghost rt-tech" data-oc="save">${tr('Salvar como playlist')}</button></div>` : `<p class="dim small">${tr('Nenhuma destas músicas está por aqui.')}</p>`}
   </section>`;
   const all = async () => (await Promise.all(res.map((r) => (r.where ? ready(r).catch(() => null) : null)))).filter(Boolean);
   out.onclick = async (e) => {
@@ -381,19 +382,19 @@ async function showResult(out, parsed) {
       if (b.dataset.oc === 'save') {
         // the server edition keeps only songs already in its library in a playlist
         const ids = (LOCAL ? await all() : res.filter((r) => r.where === 'library').map((r) => r.t)).map((t) => t.id);
-        if (!ids.length) { toast('Nenhuma destas músicas está no acervo para salvar', 'error'); return; }
-        const name = parsed.kind === 'album' && parsed.artist ? `${parsed.name} — ${parsed.artist}` : parsed.name || 'Playlist compartilhada';
+        if (!ids.length) { toast(tr('Nenhuma destas músicas está no acervo para salvar'), 'error'); return; }
+        const name = parsed.kind === 'album' && parsed.artist ? `${parsed.name} — ${parsed.artist}` : parsed.name || tr('Playlist compartilhada');
         const { id } = await post('/api/playlists', { name: name.slice(0, 100), trackIds: ids });
         S.playlists = await api('/api/playlists').catch(() => S.playlists); emit('playlists');
-        toast(ids.length < n ? `Playlist salva com ${ids.length} de ${n} músicas` : 'Playlist salva');
+        toast(ids.length < n ? tr`Playlist salva com ${ids.length} de ${n} músicas` : tr('Playlist salva'));
         location.hash = `#/playlist/${id}`;
         return;
       }
       const ts = await all();
-      if (!ts.length) { toast('Nada para tocar', 'error'); return; }
-      if (b.dataset.oc === 'play') { await playContext(ts, 0, `Código • ${parsed.name || KIND_LABEL[parsed.kind]}`); toast(`${ts.length} ${ts.length === 1 ? 'música' : 'músicas'} na fila`); }
+      if (!ts.length) { toast(tr('Nada para tocar'), 'error'); return; }
+      if (b.dataset.oc === 'play') { await playContext(ts, 0, tr`Código • ${parsed.name || KIND_LABEL[parsed.kind]}`); toast(ts.length === 1 ? tr('1 música na fila') : tr`${ts.length} músicas na fila`); }
       else addToQueue(ts);
-    } catch (err) { toast(`Não deu: ${err.message}`, 'error'); } finally { b.disabled = false; }
+    } catch (err) { toast(tr`Não deu: ${trMsg(err.message)}`, 'error'); } finally { b.disabled = false; }
   };
   return res;
 }
@@ -424,7 +425,7 @@ async function startCamera(box, onText) {
   const video = $('video', box);
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }); }
-  catch (e) { box.hidden = true; toast(e?.name === 'NotAllowedError' ? 'Sem permissão para usar a câmera' : 'Nenhuma câmera disponível', 'error'); return () => {}; }
+  catch (e) { box.hidden = true; toast(e?.name === 'NotAllowedError' ? tr('Sem permissão para usar a câmera') : tr('Nenhuma câmera disponível'), 'error'); return () => {}; }
   video.srcObject = stream; box.hidden = false;
   await video.play().catch(() => {});
   let det = null;
@@ -452,19 +453,19 @@ async function startCamera(box, onText) {
 /** Abrir código: paste / pick an image or a .rize file / camera. `prefill` = a code to open right away. */
 export function openCode(prefill = '') {
   const cam = !!navigator.mediaDevices?.getUserMedia;
-  modal(`<p class="modal-kicker rt-tech">Código RizeTune</p>
-    <h2>Abrir código</h2>
-    <p class="dim">Cole o código ou o link que te mandaram, escolha a imagem com o QR, ou um arquivo .rize.</p>
+  modal(`<p class="modal-kicker rt-tech">${tr('Código RizeTune')}</p>
+    <h2>${tr('Abrir código')}</h2>
+    <p class="dim">${tr('Cole o código ou o link que te mandaram, escolha a imagem com o QR, ou um arquivo .rize.')}</p>
     <form class="form oc-form" data-oc-form>
-      <textarea name="code" rows="3" spellcheck="false" autocomplete="off" placeholder="rize:t:…  ou o link">${esc(prefill)}</textarea>
-      <div class="oc-drop" data-oc-drop tabindex="-1"><span>Arraste para cá uma imagem com QR ou um arquivo .rize</span>
-        <label class="btn-ghost rt-tech file-btn">Escolher arquivo<input type="file" accept="image/*,.rize,application/json,text/plain" data-oc-file hidden></label></div>
-      <div class="oc-cam" data-oc-cam hidden><video playsinline muted aria-label="Câmera"></video><i class="oc-frame" aria-hidden="true"></i></div>
+      <textarea name="code" rows="3" spellcheck="false" autocomplete="off" placeholder="${tr('rize:t:…  ou o link')}">${esc(prefill)}</textarea>
+      <div class="oc-drop" data-oc-drop tabindex="-1"><span>${tr('Arraste para cá uma imagem com QR ou um arquivo .rize')}</span>
+        <label class="btn-ghost rt-tech file-btn">${tr('Escolher arquivo')}<input type="file" accept="image/*,.rize,application/json,text/plain" data-oc-file hidden></label></div>
+      <div class="oc-cam" data-oc-cam hidden><video playsinline muted aria-label="${tr('Câmera')}"></video><i class="oc-frame" aria-hidden="true"></i></div>
       <p class="err" data-oc-err role="alert"></p>
       <div class="actions">
-        ${navigator.clipboard?.readText ? '<button type="button" class="btn-ghost rt-tech" data-oc-paste>Colar</button>' : ''}
-        ${cam ? '<button type="button" class="btn-ghost rt-tech" data-oc-camera>Usar câmera</button>' : ''}
-        <button class="btn-primary">Abrir</button>
+        ${navigator.clipboard?.readText ? `<button type="button" class="btn-ghost rt-tech" data-oc-paste>${tr('Colar')}</button>` : ''}
+        ${cam ? `<button type="button" class="btn-ghost rt-tech" data-oc-camera>${tr('Usar câmera')}</button>` : ''}
+        <button class="btn-primary">${tr('Abrir')}</button>
       </div>
     </form>
     <div data-oc-out aria-live="polite"></div>`, {
@@ -476,22 +477,22 @@ export function openCode(prefill = '') {
       const go = async (text) => {
         err.textContent = '';
         let p;
-        try { p = await SC.parseCode(text); } catch (e) { err.textContent = `Não deu para ler: ${e.message}.`; return; }
-        if (!p) { err.textContent = 'Isto não parece um código RizeTune.'; return; }
-        try { await showResult(out, p); } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+        try { p = await SC.parseCode(text); } catch (e) { err.textContent = tr`Não deu para ler: ${trMsg(e.message)}.`; return; }
+        if (!p) { err.textContent = tr('Isto não parece um código RizeTune.'); return; }
+        try { await showResult(out, p); } catch (e) { out.innerHTML = `<p class="err">${esc(trMsg(e.message))}</p>`; }
       };
       form.addEventListener('submit', (e) => { e.preventDefault(); go(ta.value); });
       ta.addEventListener('paste', () => setTimeout(() => { if (SC.looksLikeCode(ta.value)) go(ta.value); }));
       const fromFile = async (f) => {
         if (!f) return;
-        err.textContent = ''; out.innerHTML = '<p class="rt-tech dim" role="status">Lendo o arquivo…</p>';
+        err.textContent = ''; out.innerHTML = `<p class="rt-tech dim" role="status">${tr('Lendo o arquivo…')}</p>`;
         try {
           if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)) {
             const text = await readQR(f);
-            if (!text) { out.innerHTML = ''; err.textContent = 'Não achei um QR nesta imagem. Tente uma foto mais nítida, com o código inteiro.'; return; }
+            if (!text) { out.innerHTML = ''; err.textContent = tr('Não achei um QR nesta imagem. Tente uma foto mais nítida, com o código inteiro.'); return; }
             ta.value = text; go(text);
           } else { const text = await f.text(); ta.value = text.length > 400 ? `${text.slice(0, 400)}…` : text; go(text); }
-        } catch (e) { out.innerHTML = ''; err.textContent = `Não deu para abrir o arquivo: ${e.message}`; }
+        } catch (e) { out.innerHTML = ''; err.textContent = tr`Não deu para abrir o arquivo: ${trMsg(e.message)}`; }
       };
       $('[data-oc-file]', el).addEventListener('change', (e) => fromFile(e.target.files[0]));
       const drop = $('[data-oc-drop]', el);
@@ -499,13 +500,13 @@ export function openCode(prefill = '') {
       drop.addEventListener('dragleave', () => drop.classList.remove('over'));
       drop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); fromFile(e.dataTransfer.files[0]); });
       $('[data-oc-paste]', el)?.addEventListener('click', async () => {
-        try { const t = await navigator.clipboard.readText(); ta.value = t; if (SC.looksLikeCode(t)) go(t); else err.textContent = 'A área de transferência não tem um código RizeTune.'; }
-        catch { err.textContent = 'O navegador não deixou colar: use Ctrl+V no campo.'; }
+        try { const t = await navigator.clipboard.readText(); ta.value = t; if (SC.looksLikeCode(t)) go(t); else err.textContent = tr('A área de transferência não tem um código RizeTune.'); }
+        catch { err.textContent = tr('O navegador não deixou colar: use Ctrl+V no campo.'); }
       });
       $('[data-oc-camera]', el)?.addEventListener('click', async (e) => {
-        if (stopCam) { stopCam(); stopCam = null; e.target.textContent = 'Usar câmera'; return; }
-        e.target.textContent = 'Parar câmera';
-        stopCam = await startCamera($('[data-oc-cam]', el), (text) => { stopCam = null; e.target.textContent = 'Usar câmera'; ta.value = text; go(text); });
+        if (stopCam) { stopCam(); stopCam = null; e.target.textContent = tr('Usar câmera'); return; }
+        e.target.textContent = tr('Parar câmera');
+        stopCam = await startCamera($('[data-oc-cam]', el), (text) => { stopCam = null; e.target.textContent = tr('Usar câmera'); ta.value = text; go(text); });
       });
       if (prefill) go(prefill);
       else clipboardPeek().then((t) => { if (t && SC.looksLikeCode(t) && !ta.value) { ta.value = t.trim(); go(t); } });
@@ -521,16 +522,16 @@ async function clipboardPeek() {
 }
 
 /** Search box: a pasted code shows this card instead of searching. */
-export const codeCard = (v) => `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> Código RizeTune</span></div>
-  <p class="dim" style="margin:8px 0 0">Isto é um código de música do RizeTune.</p>
-  <div class="actions"><button class="btn-primary" data-open-code="${esc(v)}">Abrir código</button></div></div>`;
+export const codeCard = (v) => `<div class="import-card"><div class="import-head"><span class="rt-tech"><i class="rt-mark"></i> ${tr('Código RizeTune')}</span></div>
+  <p class="dim" style="margin:8px 0 0">${tr('Isto é um código de música do RizeTune.')}</p>
+  <div class="actions"><button class="btn-primary" data-open-code="${esc(v)}">${tr('Abrir código')}</button></div></div>`;
 export const looksLikeCode = SC.looksLikeCode;
 
 // ---------------------------------------------------------------- wiring: Now Playing button, search button, links
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act="share"], [data-open-code]');
   if (!b) return;
-  if (b.dataset.act === 'share') { const t = current(); if (t) shareTrack(t); else toast('Nada tocando para compartilhar'); }
+  if (b.dataset.act === 'share') { const t = current(); if (t) shareTrack(t); else toast(tr('Nada tocando para compartilhar')); }
   else openCode(b.dataset.openCode || '');
 });
 // <origin>/#/r/t/… — a shared link: open it once the app is ready (after login on the server edition)

@@ -11,6 +11,8 @@
 // Universal link (server / web editions): <origin>/#/r/<kind>/<payload>. A .rize file is the long, readable form
 // of a list: { "rizetune": 1, "kind": "playlist", "name": …, "tracks": [{ artist, title, album, seconds, yt, dz }] }.
 
+import { tr } from './i18n.js';
+
 export const KINDS = { t: 'track', a: 'album', p: 'playlist' };
 const LETTER = { track: 't', album: 'a', playlist: 'p' };
 /** A track code stays under this (fits a QR with a logo at ECC H, version ≤ 11). */
@@ -53,7 +55,7 @@ export function trackInfo(t, extra = {}) {
     dz: +(extra.dz ?? extra.deezerId ?? t.dz ?? t.deezerId) || null,
     isrc: /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(extra.isrc ?? t.isrc ?? '') ? String(extra.isrc ?? t.isrc).toUpperCase() : null,
   };
-  if (o.album === 'Da internet' || o.album === 'Sem álbum') o.album = null; // placeholder albums (internet songs, untagged files)
+  if (o.album === tr('Da internet') || o.album === tr('Sem álbum')) o.album = null; // placeholder albums (internet songs, untagged files)
   return o;
 }
 

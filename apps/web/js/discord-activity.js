@@ -3,10 +3,12 @@
 // Only the title, artist, album, a public https cover, a public YouTube link and the timing ever leave here:
 // never a file path or a server address.
 
+import { tr } from './i18n.js';
+
 export const LIMIT = 128; // details / state / large_text (UTF-16 units, like Discord)
 export const LOGO = 'rizetune'; // Rich Presence art asset of the Discord application (packages/brand/icon-1024.png)
 const IMAGE_MAX = 256;
-const PLACEHOLDER_ALBUM = 'Da internet'; // album name local/online.js gives songs that have none
+const PLACEHOLDER_ALBUM = tr('Da internet'); // album name local/online.js gives songs that have none
 
 /** Discord's text limits: 2..max chars. Long text ends in "…" (never splitting an emoji); 1 char gets padded. */
 export function clip(s, max = LIMIT) {
@@ -53,9 +55,9 @@ export function buildActivity(info, { playing = false, positionMs = 0, rate = 1,
   const details = clip(info?.title);
   if (!details) return null;
   if (!playing && hidePaused) return null;
-  const who = info.artist && info.artist !== '—' ? `por ${info.artist}` : info.album || '';
+  const who = info.artist && info.artist !== '—' ? tr`por ${info.artist}` : info.album || '';
   const a = { type: 2, details };
-  const state = clip(playing ? who : who ? `Pausado · ${who}` : 'Pausado');
+  const state = clip(playing ? who : who ? tr`Pausado · ${who}` : tr('Pausado'));
   if (state) a.state = state;
   if (playing) {
     const r = rate > 0 && isFinite(rate) ? rate : 1;
@@ -67,7 +69,7 @@ export function buildActivity(info, { playing = false, positionMs = 0, rate = 1,
   a.assets = info.cover && isHttps(info.cover, IMAGE_MAX)
     ? { large_image: info.cover, ...(album && { large_text: album }), small_image: LOGO, small_text: 'RizeTune' }
     : { large_image: LOGO, ...(album && { large_text: album }) };
-  if (info.url && isHttps(info.url) && YT.test(info.url)) a.buttons = [{ label: 'Ouvir no YouTube', url: info.url }];
+  if (info.url && isHttps(info.url) && YT.test(info.url)) a.buttons = [{ label: tr('Ouvir no YouTube'), url: info.url }];
   return a;
 }
 

@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.data.Track
 import com.rizetune.app.ui.theme.*
@@ -195,13 +197,13 @@ fun TrackRow(t: Track, index: Int, current: Boolean, onPlay: () -> Unit, showNo:
             Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OfflineMark(t.id)
-                Text(listOfNotNull(t.artist.name, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(t.artist.label, extra).joinToString(" · "), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (grade != null) Box(Modifier.heightIn(min = 34.dp).clickable { haptic(Haptic.Light); grading = true }, contentAlignment = Alignment.Center) { GradeBadge(grade) }
-        IconBtn(if (liked) Ico.HeartFill else Ico.Heart, "Curtir", tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
+        IconBtn(if (liked) Ico.HeartFill else Ico.Heart, tr("Curtir", "Like"), tint = if (liked) Rize.Kakugan else Rize.TextMuted, size = 34.dp, iconSize = 18.dp) { app.toggleLike(t) }
         Box {
-            IconBtn(Ico.More, "Mais", size = 34.dp, iconSize = 18.dp) { menu = true }
+            IconBtn(Ico.More, tr("Mais", "More"), size = 34.dp, iconSize = 18.dp) { menu = true }
             TrackMenu(t, menu, { menu = false }, onRemove)
         }
     }
@@ -233,19 +235,19 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
     var override by remember { mutableStateOf(false) }
     DropdownMenu(open, onDismiss, containerColor = Rize.Elevated, shape = Corner) {
         @Composable fun item(label: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(label, style = Type.title.copy(color = Rize.TextSecondary)) }, onClick = { onDismiss(); onClick() })
-        item("Tocar a seguir") { app.hub.addToQueue(listOf(t), true); app.store.toast.tryEmit("Toca a seguir") }
-        item("Adicionar à fila") { app.hub.addToQueue(listOf(t), false); app.store.toast.tryEmit("Adicionada à fila") }
-        item(if (t.id in likes) "Remover das curtidas" else "Curtir") { app.toggleLike(t) }
-        item("Adicionar à playlist…") { pickPlaylist = true }
-        item("Dar nota…") { pickGrade = true }
-        onRemove?.let { item("Remover desta playlist") { it() } }
+        item(tr("Tocar a seguir", "Play next")) { app.hub.addToQueue(listOf(t), true); app.store.toast.tryEmit(tr("Toca a seguir", "Playing next")) }
+        item(tr("Adicionar à fila", "Add to queue")) { app.hub.addToQueue(listOf(t), false); app.store.toast.tryEmit(tr("Adicionada à fila", "Added to the queue")) }
+        item(if (t.id in likes) tr("Remover das curtidas", "Remove from Liked songs") else tr("Curtir", "Like")) { app.toggleLike(t) }
+        item(tr("Adicionar à playlist…", "Add to playlist…")) { pickPlaylist = true }
+        item(tr("Dar nota…", "Rate…")) { pickGrade = true }
+        onRemove?.let { item(tr("Remover desta playlist", "Remove from this playlist")) { it() } }
         if (t.id < 0) {
             // a song from the internet: no album / artist page until it is on the phone
-            item("Baixar no celular") { downloadStreamed(t) }
+            item(tr("Baixar no celular", "Download to phone")) { downloadStreamed(t) }
         } else {
-            item("Iniciar Smart Radio") { app.hub.startRadio(t) }
-            item("Ir para o álbum") { nav.go(Route.Album(t.album.id)) }
-            item("Ir para o artista") { nav.go(Route.Artist(t.artist.id)) }
+            item(tr("Iniciar Smart Radio", "Start Smart Radio")) { app.hub.startRadio(t) }
+            item(tr("Ir para o álbum", "Go to album")) { nav.go(Route.Album(t.album.id)) }
+            item(tr("Ir para o artista", "Go to artist")) { nav.go(Route.Artist(t.artist.id)) }
         }
     }
     if (pickPlaylist) PlaylistPicker(listOf(t)) { pickPlaylist = false }
@@ -258,7 +260,7 @@ fun downloadStreamed(t: Track) {
     val app = App.instance
     val w = app.api.online.wantOf(t) ?: return
     app.api.online.download(w)
-    app.store.toast.tryEmit("Baixando “${w.title}”…")
+    app.store.toast.tryEmit(tr("Baixando “${w.title}”…", "Downloading “${w.title}”…"))
 }
 
 /** Now Playing's slot for the like button when the song comes from the internet: save it → progress → saved. */
@@ -273,7 +275,7 @@ fun StreamDownloadButton(t: Track) {
         when {
             done[w.key] != null -> Mark(Rize.Ok, 10.dp)
             w.key in prog -> ProgressRing(prog[w.key] ?: 0f, 22.dp)
-            else -> IconBtn(Ico.Download, "Baixar no celular", tint = Rize.Accent) { haptic(Haptic.Success); downloadStreamed(t) }
+            else -> IconBtn(Ico.Download, tr("Baixar no celular", "Download to phone"), tint = Rize.Accent) { haptic(Haptic.Success); downloadStreamed(t) }
         }
     }
 }
@@ -287,32 +289,32 @@ fun PlaylistPicker(tracks: List<Track>, onDone: () -> Unit) {
     var newName by remember { mutableStateOf("") }
     val added = remember { mutableStateListOf<Int>() }
     AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
-        title = { Text(when (tracks.size) { 0 -> "Nova playlist"; 1 -> "Adicionar “${tracks[0].title}”"; else -> "Adicionar ${plural(tracks.size, "música", "músicas")}" }, style = Type.h2, maxLines = 2) },
+        title = { Text(when (tracks.size) { 0 -> tr("Nova playlist", "New playlist"); 1 -> tr("Adicionar “${tracks[0].title}”", "Add “${tracks[0].title}”"); else -> tr("Adicionar ${plural(tracks.size, "música", "músicas")}", "Add ${plural(tracks.size, "song", "songs")}") }, style = Type.h2, maxLines = 2) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (tracks.isEmpty()) "Dê um nome e toque em Criar." else "Toque nas playlists — dá para escolher várias.", style = Type.sub)
+                Text(if (tracks.isEmpty()) tr("Dê um nome e toque em Criar.", "Give it a name and tap Create.") else tr("Toque nas playlists — dá para escolher várias.", "Tap the playlists you want, more than one if you like."), style = Type.sub)
                 pls.filter { it.mine || it.collaborative }.forEach { p ->
                     val done = p.id in added
                     Row(Modifier.fillMaxWidth().clip(Corner).background(if (done) Rize.Accent.copy(alpha = 0.12f) else Color.Transparent).clickable(enabled = !done) {
                         haptic(Haptic.Tick)
-                        scope.launch { runCatching { app.api.addTracksToPlaylist(p.id, tracks) }.onSuccess { added += p.id; app.refresh() }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+                        scope.launch { runCatching { app.api.addTracksToPlaylist(p.id, tracks) }.onSuccess { added += p.id; app.refresh() }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) } }
                     }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Cover(p.covers.firstOrNull(), 128, Modifier.size(40.dp))
-                        Column(Modifier.weight(1f)) { Text(p.name, style = Type.title, maxLines = 2); Text(plural(p.trackCount, "música", "músicas"), style = Type.sub) }
-                        if (done) Text("Adicionada", style = Type.tech.copy(color = Rize.Kakugan))
+                        Column(Modifier.weight(1f)) { Text(p.name, style = Type.title, maxLines = 2); Text(plural(p.trackCount, tr("música", "song"), tr("músicas", "songs")), style = Type.sub) }
+                        if (done) Text(tr("Adicionada", "Added"), style = Type.tech.copy(color = Rize.Kakugan))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(newName, { newName = it }, placeholder = { Text("Nova playlist…") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(newName, { newName = it }, placeholder = { Text(tr("Nova playlist…", "New playlist…")) }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(enabled = newName.isNotBlank(), onClick = {
                         val n = newName.trim(); newName = ""
-                        scope.launch { runCatching { app.api.createPlaylistWith(n, tracks) }.onSuccess { id -> added += id; app.refresh(); app.store.toast.tryEmit("“$n” criada") } }
-                    }) { Text("Criar", color = Rize.Accent) }
+                        scope.launch { runCatching { app.api.createPlaylistWith(n, tracks) }.onSuccess { id -> added += id; app.refresh(); app.store.toast.tryEmit(tr("“$n” criada", "“$n” created")) } }
+                    }) { Text(tr("Criar", "Create"), color = Rize.Accent) }
                 }
             }
         },
-        confirmButton = { TextButton(onDone) { Text(if (added.isEmpty()) "Fechar" else "Pronto", color = Rize.Accent) } })
+        confirmButton = { TextButton(onDone) { Text(if (added.isEmpty()) tr("Fechar", "Close") else tr("Pronto", "Done"), color = Rize.Accent) } })
 }
 
 @Composable
@@ -321,15 +323,15 @@ fun OverrideDialog(t: Track, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated,
-        title = { Text("Corrigir faixa", style = Type.h2) },
+        title = { Text(tr("Corrigir faixa", "Fix song"), style = Type.h2) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Substitui o áudio de “${t.title}” para todos. Cole um link do YouTube, SoundCloud ou Bandcamp.", style = Type.sub)
+            Text(tr("Substitui o áudio de “${t.title}” para todos. Cole um link do YouTube, SoundCloud ou Bandcamp.", "Replaces the audio of “${t.title}” for everyone. Paste a link from YouTube, SoundCloud or Bandcamp."), style = Type.sub)
             OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://www.youtube.com/watch?v=…") }, modifier = Modifier.fillMaxWidth())
         } },
         confirmButton = { TextButton(enabled = url.startsWith("https://"), onClick = {
-            scope.launch { runCatching { app.api.override(t.id, url.trim()) }.onSuccess { app.store.toast.tryEmit("Override na fila do worker") }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") }; onDone() }
-        }) { Text("Substituir", color = Rize.Accent) } },
-        dismissButton = { TextButton(onDone) { Text("Cancelar", color = Rize.TextSecondary) } })
+            scope.launch { runCatching { app.api.override(t.id, url.trim()) }.onSuccess { app.store.toast.tryEmit(tr("Override na fila do worker", "Override queued on the worker")) }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) }; onDone() }
+        }) { Text(tr("Substituir", "Replace"), color = Rize.Accent) } },
+        dismissButton = { TextButton(onDone) { Text(tr("Cancelar", "Cancel"), color = Rize.TextSecondary) } })
 }
 
 // ---------------------------------------------------------------- seek: the zipper (waveform as tooth bars when known)

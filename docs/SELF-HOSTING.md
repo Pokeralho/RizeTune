@@ -9,7 +9,7 @@ The server is a Docker Compose stack (`docker-compose.yml` at the root of the re
 | :--- | :--- |
 | `caddy` | Front door: serves the web interface (`apps/web`), proxies `/api` and `/ws`, automatic HTTPS |
 | `api` | Node/TypeScript API (Fastify): login, catalog, streaming, Jam/Connect (WebSocket) |
-| `worker` | Background jobs: analysis (ReplayGain, Waveseek, BPM), lyrics (LRCLIB) and, when enabled, Caçar |
+| `worker` | Background jobs: analysis (ReplayGain, Waveseek, BPM), lyrics (LRCLIB) and, when enabled, Hunt |
 | `postgres` | Database (Postgres 16) |
 | `redis` | Realtime state and pub/sub between api and worker (Redis 7) |
 | `init` | Runs once at startup: fixes the permissions of the data folders |
@@ -43,8 +43,7 @@ docker compose logs api | grep -A3 "first boot"
 ```
 
 With `ADMIN_PASSWORD` empty, the server generates a random password on first start and prints it **once** in the log.
-Change it in **Ajustes** (Settings) after the first login. The interface is in Portuguese; this guide quotes its labels
-as they appear. New users: **Amigos → Criar convite** (Friends → Create invite), or from the command line:
+Change it in **Settings** after the first login. New users: **Friends → Create invite**, or from the command line:
 
 ```bash
 docker compose exec api node src/cli/create-user.ts maria          # asks for the password
@@ -96,10 +95,10 @@ others come from `.env`. The defaults below are the ones Compose applies.
 | `JWT_SECRET` | generated | Secret for login tokens. Empty = generated on first start and kept in `DATA_DIR/assets/.jwt-secret`. If you set it, use 32+ random characters (shorter values are rejected) |
 | `ADMIN_USERNAME` | `admin` | Admin user created when the database has no users |
 | `ADMIN_PASSWORD` | empty | That admin's password; empty = random, printed once in the log |
-| `INGEST_ENABLED` | `false` | Turns on **Caçar** (see below) |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | empty | Spotify playlist import through the official API (with Caçar on; without them the public embed is used) |
+| `INGEST_ENABLED` | `false` | Turns on **Hunt** (see below) |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | empty | Spotify playlist import through the official API (with Hunt on; without them the public embed is used) |
 | `SCAN_ON_START` | `true` | Scans the library on every start (incremental: only new or changed files) |
-| `WORKER_CONCURRENCY` | `2` | Simultaneous Caçar downloads |
+| `WORKER_CONCURRENCY` | `2` | Simultaneous Hunt downloads |
 | `TOKEN_TTL` | `30d` | Login lifetime |
 | `STREAM_URL_TTL_SEC` | `21600` | Lifetime of signed streaming URLs |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
@@ -120,8 +119,8 @@ Any layout works; `Artist/Album/01 Track.flac` gives the best results. Formats: 
 WAV, AIFF, WavPack, APE, DSF. The scanner reads tags and embedded covers, and also cover images in the album folder
 (`cover`, `folder`, `front`, `album` or `albumart`, as `.jpg`, `.jpeg`, `.png` or `.webp`).
 
-- New files: scanned on every start, or with the scan button in **Ajustes** (admin).
-- For playback the folder can be read-only. To **upload files from the browser** or use Caçar, it must be writable by
+- New files: scanned on every start, or with the scan button in **Settings** (admin).
+- For playback the folder can be read-only. To **upload files from the browser** or use Hunt, it must be writable by
   the container user (uid 1000): `sudo chown -R 1000:1000 /path/to/music`, or set the permissions your own way. An
   empty library folder that Docker creates on first start is handed to uid 1000 automatically by the `init` service.
 
@@ -146,9 +145,9 @@ valid certificate inside your Tailscale network, enable HTTPS in the Tailscale a
 `SITE_ADDRESS=server.YOUR-NAME.ts.net` and `HTTPS_PORT=443`. To share with people who do not use Tailscale, see
 Tailscale Funnel.
 
-## Caçar (web ingestion, optional)
+## Hunt (web ingestion, optional)
 
-**Caçar** (Portuguese for "hunt") searches for songs in the Deezer catalog and on YouTube/SoundCloud/Bandcamp, plays
+**Hunt** searches for songs in the Deezer catalog and on YouTube/SoundCloud/Bandcamp, plays
 them right away and saves the audio to the library (yt-dlp + FFmpeg, with clean metadata and cover). It also enables
 the radio of similar songs from the web and the import of Spotify/YouTube playlists. **It ships disabled.**
 
@@ -161,10 +160,10 @@ INGEST_ENABLED=true
 for an image without it).
 
 > **Responsibility.** Downloading content from third-party sites may violate those sites' terms of service and the
-> copyright law of your country. By enabling Caçar, **you** are responsible for using it only with content you have
+> copyright law of your country. By enabling Hunt, **you** are responsible for using it only with content you have
 > the right to download. The RizeTune project does not host, index or distribute music.
 
-With Caçar off, the matching routes answer `403` with `"code": "INGEST_DISABLED"` and `GET /api/server-info` reports
+With Hunt off, the matching routes answer `403` with `"code": "INGEST_DISABLED"` and `GET /api/server-info` reports
 `features.ingest: false`, so the apps hide the feature. yt-dlp goes stale quickly: update the image
 (`docker compose build --pull`) when searches start to fail.
 
@@ -227,7 +226,7 @@ the published image: `git pull && docker compose pull && docker compose up -d --
 
 - `docker compose ps` and `docker compose logs -f api worker caddy`.
 - **"permission denied" on /assets**: the `init` service fixes the data folders at startup; if the library is not
-  writable, uploads and Caçar fail (see "Music library").
+  writable, uploads and Hunt fail (see "Music library").
 - **Forgot the admin password**: if you used `install.sh` and never changed it, it is still in `.env` as
   `ADMIN_PASSWORD`. Otherwise create another admin with
   `docker compose exec api node src/cli/create-user.ts other-admin --admin` and sign in with it. The app has no way to
@@ -243,4 +242,4 @@ the published image: `git pull && docker compose pull && docker compose up -d --
           - subnet: 172.30.0.0/24
   ```
 
-- **Songs do not show up**: check `LIBRARY_ROOT` in `.env` (a path on the host) and run the scan in **Ajustes**.
+- **Songs do not show up**: check `LIBRARY_ROOT` in `.env` (a path on the host) and run the scan in **Settings**.

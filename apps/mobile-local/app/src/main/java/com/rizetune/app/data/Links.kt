@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ object Links {
     /** GET a page (redirects followed) → final URL + body. */
     private fun page(http: OkHttpClient, url: String): Pair<String, String> =
         http.newCall(Request.Builder().url(url).header("User-Agent", UA).header("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8").build()).execute().use {
-            if (!it.isSuccessful) throw IOException(if (it.code == 404) "playlist não encontrada (privada ou apagada?)" else "HTTP ${it.code}")
+            if (!it.isSuccessful) throw IOException(if (it.code == 404) tr("playlist não encontrada (privada ou apagada?)", "playlist not found (private or deleted?)") else "HTTP ${it.code}")
             it.request.url.toString() to it.body.string()
         }
 
@@ -59,9 +60,9 @@ object Links {
             u.contains("music.apple.com", true) -> apple(http, u)
             u.contains("youtu", true) -> {
                 val (name, items) = online.playlist(u, 500)
-                LinkList("YouTube", name.ifBlank { "Playlist do YouTube" }, items.firstOrNull()?.thumb, items.map { online.wantOf(it) })
+                LinkList("YouTube", name.ifBlank { tr("Playlist do YouTube", "YouTube playlist") }, items.firstOrNull()?.thumb, items.map { online.wantOf(it) })
             }
-            else -> error("link não suportado: use Spotify, Deezer, Apple Music ou YouTube")
+            else -> error(tr("link não suportado: use Spotify, Deezer, Apple Music ou YouTube", "link not supported: use Spotify, Deezer, Apple Music or YouTube"))
         }
     }
 
@@ -72,14 +73,14 @@ object Links {
     private suspend fun spotify(ctx: Context, http: OkHttpClient, link: String, onProgress: (Int, Int) -> Unit): LinkList {
         var url = link
         if (Regex("""spotify\.(app\.)?link/""", RegexOption.IGNORE_CASE).containsMatchIn(url)) url = page(http, url).first
-        val m = SPOTIFY.find(url) ?: error("link do Spotify não reconhecido")
+        val m = SPOTIFY.find(url) ?: error(tr("link do Spotify não reconhecido", "Spotify link not recognized"))
         val kind = m.groupValues[1].ifEmpty { m.groupValues[3] }; val id = m.groupValues[2].ifEmpty { m.groupValues[4] }
         val first = spotifyEmbed(http, kind, id)
         if (kind != "playlist" || first.items.size < 100) return first
         // the public embed stops at 100: read the whole playlist page in an off-screen WebView
         // a cancelled import stops here (catching lets cancellation through); any other failure keeps the first 100
         val r = catching { withContext(Dispatchers.Main) { SpotifyReader.read(ctx, "https://open.spotify.com/playlist/$id", onProgress) } }
-            .onFailure { android.util.Log.w("RizeTune", "Spotify: leitura completa falhou, ficam as 100 primeiras", it) }.getOrNull()
+            .onFailure { android.util.Log.w("RizeTune", "Spotify: full read failed, keeping the first 100", it) }.getOrNull()
             ?: return LinkList(first.source, first.title, first.cover, first.items, cut = true)
         if (r.items.length() <= first.items.size) return LinkList(first.source, first.title, first.cover, first.items, cut = true)
         val items = (0 until r.items.length()).map { r.items.getJSONObject(it) }.map { t ->
@@ -92,7 +93,7 @@ object Links {
         val text = page(http, "https://open.spotify.com/embed/$kind/$id").second
         val e = NEXT_DATA.find(text)?.let { runCatching { JSONObject(it.groupValues[1]) }.getOrNull() }
             ?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")?.optJSONObject("data")?.optJSONObject("entity")
-            ?: error("playlist do Spotify vazia ou privada")
+            ?: error(tr("playlist do Spotify vazia ou privada", "the Spotify playlist is empty or private"))
         val name = e.optString("name").ifEmpty { e.optString("title") }.ifEmpty { "Spotify" }
         val sources = e.optJSONObject("coverArt")?.optJSONArray("sources") ?: e.optJSONObject("visualIdentity")?.optJSONArray("image") ?: JSONArray()
         val cover = (0 until sources.length()).map { sources.getJSONObject(it) }.maxByOrNull { it.optInt("width") }?.optString("url")?.ifEmpty { null }
@@ -118,10 +119,10 @@ object Links {
     private fun deezer(http: OkHttpClient, link: String, onProgress: (Int, Int) -> Unit): LinkList {
         var url = link
         if (Regex("""link\.deezer\.com|deezer\.page\.link""", RegexOption.IGNORE_CASE).containsMatchIn(url)) url = page(http, url).first
-        val m = Regex("""deezer\.com/(?:[a-z]{2}/)?(playlist|album)/(\d+)""", RegexOption.IGNORE_CASE).find(url) ?: error("link do Deezer não reconhecido")
+        val m = Regex("""deezer\.com/(?:[a-z]{2}/)?(playlist|album)/(\d+)""", RegexOption.IGNORE_CASE).find(url) ?: error(tr("link do Deezer não reconhecido", "Deezer link not recognized"))
         val (kind, id) = m.destructured
         val head = json(http, "https://api.deezer.com/$kind/$id")
-        head.optJSONObject("error")?.let { error("o Deezer não liberou essa ${if (kind == "album") "álbum" else "playlist"} (privada?)") }
+        head.optJSONObject("error")?.let { error(tr("o Deezer não liberou essa ${if (kind == "album") "álbum" else "playlist"} (privada?)", "Deezer did not let us read this ${if (kind == "album") "album" else "playlist"} (private?)")) }
         val items = mutableListOf<Want>()
         if (kind == "album") head.optJSONObject("tracks")?.optJSONArray("data")?.let { a -> for (i in 0 until a.length()) items += deezerTrack(a.getJSONObject(i), head) }
         else {
@@ -146,7 +147,7 @@ object Links {
         val text = page(http, url).second
         val d = APPLE_DATA.find(text)?.let { runCatching { JSONObject(it.groupValues[1]) }.getOrNull() ?: runCatching { JSONArray(it.groupValues[1]).let { a -> JSONObject().put("data", a) } }.getOrNull() }
             ?.optJSONArray("data")?.optJSONObject(0)?.optJSONObject("data")
-        val sections = d?.optJSONArray("sections") ?: error("não consegui ler a página do Apple Music")
+        val sections = d?.optJSONArray("sections") ?: error(tr("não consegui ler a página do Apple Music", "couldn't read the Apple Music page"))
         val secs = (0 until sections.length()).map { sections.getJSONObject(it) }
         val head = secs.firstOrNull { it.optString("itemKind").contains("Header", true) }?.optJSONArray("items")?.optJSONObject(0) ?: JSONObject()
         fun art(a: JSONObject?, n: Int) = a?.optJSONObject("dictionary")?.optString("url")?.ifEmpty { null }

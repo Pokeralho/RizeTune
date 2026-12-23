@@ -19,6 +19,7 @@
     "allow-set-opacity",
     "allow-apply-update",
     "allow-debug-log",
+    "allow-set-lang",
     "allow-yt-search",
     "allow-yt-list",
     "allow-yt-taste",

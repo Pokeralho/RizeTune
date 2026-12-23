@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.FolderNode
 import com.rizetune.app.data.FolderRules
@@ -64,24 +65,24 @@ fun FolderPicker(first: Boolean, onClose: () -> Unit) {
     val tree = remember(counts) { counts?.let { folderTree(it) } ?: emptyList() }
     fun save() {
         val chosen = r ?: return onClose()
-        scope.launch { app.api.folderRules = chosen; app.rescan(); app.store.toast.tryEmit("Biblioteca atualizada") }
+        scope.launch { app.api.folderRules = chosen; app.rescan(); app.store.toast.tryEmit(tr("Biblioteca atualizada", "Library updated")) }
         onClose()
     }
     Dialog(onDismissRequest = { if (!first) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !first, dismissOnClickOutside = false)) {
         Column(Modifier.fillMaxSize().background(Rize.Void).statusBarsPadding().navigationBarsPadding()) {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Kicker("Biblioteca")
-                Text("De onde vêm suas músicas?", style = Type.h2)
+                Kicker(tr("Biblioteca", "Library"))
+                Text(tr("De onde vêm suas músicas?", "Where does your music live?"), style = Type.h2)
                 Text(
-                    if (first) "Marque só as pastas com música. Áudios do WhatsApp, Telegram e gravações já vêm desmarcados. Dá para mudar depois em Ajustes."
-                    else "Só as pastas marcadas entram na biblioteca. Músicas baixadas pelo app sempre aparecem.",
+                    if (first) tr("Marque só as pastas com música. Áudios do WhatsApp, Telegram e gravações já vêm desmarcados. Dá para mudar depois em Ajustes.", "Check only the folders with music. WhatsApp and Telegram audio and recordings start unchecked. You can change this later in Settings.")
+                    else tr("Só as pastas marcadas entram na biblioteca. Músicas baixadas pelo app sempre aparecem.", "Only the checked folders go into the library. Songs downloaded by the app are always shown."),
                     style = Type.sub,
                 )
             }
             Box(Modifier.weight(1f)) {
                 when {
-                    counts == null -> Text("Procurando músicas…", style = Type.sub, modifier = Modifier.align(Alignment.Center))
-                    tree.isEmpty() -> Text("Nenhuma música encontrada no celular.", style = Type.sub, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                    counts == null -> Text(tr("Procurando músicas…", "Looking for music…"), style = Type.sub, modifier = Modifier.align(Alignment.Center))
+                    tree.isEmpty() -> Text(tr("Nenhuma música encontrada no celular.", "No music found on this phone."), style = Type.sub, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                         val rows = buildList { fun walk(n: FolderNode, depth: Int) { add(n to depth); if (n.path in open || depth == 0) n.children.forEach { walk(it, depth + 1) } }; tree.forEach { walk(it, 0) } }
                         items(rows, key = { it.first.path }) { (n, depth) ->
@@ -95,9 +96,9 @@ fun FolderPicker(first: Boolean, onClose: () -> Unit) {
             val shown = r?.let { rr -> counts?.entries?.sumOf { (d, c) -> if (folderIncluded(d, rr)) c else 0 } } ?: 0
             Row(Modifier.fillMaxWidth().background(Rize.Elevated).padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(plural(shown, "música", "músicas"), style = Type.tech.copy(color = Rize.Ok), modifier = Modifier.weight(1f))
-                if (!first) GhostButton("Cancelar") { onClose() }
-                AccentButton(if (first) "Continuar" else "Salvar") { save() }
+                Text(plural(shown, tr("música", "song"), tr("músicas", "songs")), style = Type.tech.copy(color = Rize.Ok), modifier = Modifier.weight(1f))
+                if (!first) GhostButton(tr("Cancelar", "Cancel")) { onClose() }
+                AccentButton(if (first) tr("Continuar", "Continue") else tr("Salvar", "Save")) { save() }
             }
         }
     }
@@ -113,7 +114,7 @@ private fun FolderRow(n: FolderNode, depth: Int, state: Boolean?, expanded: Bool
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
             Text(n.label, style = if (depth == 0) Type.title else Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(plural(n.count, "música", "músicas"), style = Type.sub)
+            Text(plural(n.count, tr("música", "song"), tr("músicas", "songs")), style = Type.sub)
         }
         TriStateCheckbox(
             state = when (state) { true -> ToggleableState.On; false -> ToggleableState.Off; null -> ToggleableState.Indeterminate },

@@ -16,7 +16,7 @@ RizeTune is a free, open-source alternative to streaming services, built around 
 - a **desktop app** for Windows and Linux and a native **Android app** that connect to that server;
 - **Local** editions of the desktop and Android apps that play the music already on the device, with no server and no account.
 
-There are no ads and no third-party account. The look is an ink-and-crimson theme inspired by *Tokyo Ghoul* ("20区 · Ink & Kakugan", see [docs/DESIGN.md](docs/DESIGN.md)). The app interface is currently in Brazilian Portuguese.
+There are no ads and no third-party account. The look is an ink-and-crimson theme inspired by *Tokyo Ghoul* ("20区 · Ink & Kakugan", see [docs/DESIGN.md](docs/DESIGN.md)). The apps speak English and Brazilian Portuguese: pick one on the first screen, or later in Settings.
 
 ## Features
 
@@ -30,13 +30,13 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 - **Synced lyrics** (LRC and word-by-word Enhanced LRC, tap a line to jump) from [LRCLIB](https://lrclib.net), with romaji for Japanese lyrics.
 - **Four styles.** Original, Kakugan, Sintonia and Capa, chosen the first time the app opens and changed any time in Settings.
 - **Waveseek.** A seek bar drawn from the track's real waveform.
-- **Visualizers.** MilkDrop (butterchurn) and **Kagune** on web and desktop; Kagune, spectrum, vinyl and warp on Android.
+- **Visualizers that follow the beat.** Kicks, snares, hi-hats, tempo and drops are heard in the song as it plays. **Kagune** is a 3D creature around the cover on every platform; MilkDrop (butterchurn), Kakugan and Rinkaku on web and desktop; spectrum, vinyl and warp on Android.
 - **Sound.** 10-band EQ with presets (including "Anteiku Warm"), preamp, ReplayGain, gapless playback and crossfade on web and desktop; system equalizer, ReplayGain and Skip Silence on Android.
 - **Extensions.** Sandboxed visualizers and side panels, each a single `.html` file ([docs/EXTENSIONS.md](docs/EXTENSIONS.md)).
 - **Sharing.** Share a song, album or playlist as a RizeTune code, a link or a QR share card.
 - **Offline on Android.** Download songs and playlists, verified with SHA-256 (lyrics and waveform included).
 - **Desktop extras.** System tray, background playback, Mini Player (with window opacity on Windows), Discord Rich Presence ([docs/DISCORD.md](docs/DISCORD.md)) and signed auto-updates.
-- **Caçar** (optional, off by default). Search for a song on the web, play it right away and save it to the library with yt-dlp. See [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) and the [legal note](#legal-note).
+- **Hunt** (optional, off by default). Search for a song on the web, play it right away and save it to the library with yt-dlp. See [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) and the [legal note](#legal-note).
 
 ## Editions
 
@@ -227,4 +227,4 @@ Full list with licenses: [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
 
 The name is a fan tribute to Rize from *Tokyo Ghoul*. RizeTune is not affiliated with, sponsored or endorsed by the rights holders of *Tokyo Ghoul*, and it ships no third-party art, logos or images.
 
-RizeTune does not host, index or distribute music. You are responsible for the content you play, upload or download with it, including through the optional Caçar feature and the internet search of the Local editions, and for complying with the terms of the services involved and the copyright law of your country.
+RizeTune does not host, index or distribute music. You are responsible for the content you play, upload or download with it, including through the optional Hunt feature and the internet search of the Local editions, and for complying with the terms of the services involved and the copyright law of your country.

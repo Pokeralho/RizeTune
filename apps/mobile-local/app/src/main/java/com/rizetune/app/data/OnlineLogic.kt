@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
@@ -138,8 +139,8 @@ class Lru<K, V>(private val max: Int) {
 }
 
 // ---------------------------------------------------------------- errors
-class NoMatchException : Exception("não achei uma versão confiável dessa música")
-class NoAudioException : Exception("sem áudio disponível nesse vídeo")
+class NoMatchException : Exception(tr("não achei uma versão confiável dessa música", "couldn't find a reliable version of this song"))
+class NoAudioException : Exception(tr("sem áudio disponível nesse vídeo", "no audio available in this video"))
 /** A song that could not be turned into a playable URL (thrown inside the player's data source). */
 class StreamResolveException(message: String, cause: Throwable?) : IOException(message, cause)
 
@@ -148,19 +149,21 @@ inline fun <T> catching(block: () -> T): Result<T> = try { Result.success(block(
 
 private fun Throwable.chain(): Sequence<Throwable> = generateSequence(this) { it.cause?.takeIf { c -> c !== it } }.take(12)
 
-/** What to tell the user, in Portuguese, for anything thrown while searching, streaming or downloading. */
+fun noInternet() = tr("Sem internet", "No internet")
+
+/** What to tell the user for anything thrown while searching, streaming or downloading. */
 fun friendlyError(e: Throwable?): String {
-    if (e == null) return "Algo deu errado, tente de novo"
+    if (e == null) return tr("Algo deu errado, tente de novo", "Something went wrong, try again")
     val all = e.chain().toList()
     all.firstOrNull { it is StreamResolveException }?.message?.let { return it }
     return when {
-        all.any { it is NoMatchException } -> "Não achei uma versão confiável dessa música"
-        all.any { it is ReCaptchaException || it is SignInConfirmNotBotException } -> "O YouTube pediu verificação, tente mais tarde"
-        all.any { it is NoAudioException || it is ContentNotAvailableException } -> "Vídeo indisponível"
-        all.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException } -> "Sem internet"
-        all.any { it is InterruptedIOException || it is SocketException } -> "A conexão caiu, tente de novo"
-        all.any { it is ExtractionException } -> "O YouTube mudou algo, atualize o app"
-        all.any { it is IOException } -> "Falha de conexão, tente de novo"
-        else -> "Algo deu errado, tente de novo"
+        all.any { it is NoMatchException } -> tr("Não achei uma versão confiável dessa música", "No reliable version of this song found")
+        all.any { it is ReCaptchaException || it is SignInConfirmNotBotException } -> tr("O YouTube pediu verificação, tente mais tarde", "Blocked by a YouTube check, try again later")
+        all.any { it is NoAudioException || it is ContentNotAvailableException } -> tr("Vídeo indisponível", "Video unavailable")
+        all.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException } -> noInternet()
+        all.any { it is InterruptedIOException || it is SocketException } -> tr("A conexão caiu, tente de novo", "The connection dropped, try again")
+        all.any { it is ExtractionException } -> tr("O YouTube mudou algo, atualize o app", "Something changed on YouTube, update the app")
+        all.any { it is IOException } -> tr("Falha de conexão, tente de novo", "Connection failed, try again")
+        else -> tr("Algo deu errado, tente de novo", "Something went wrong, try again")
     }
 }

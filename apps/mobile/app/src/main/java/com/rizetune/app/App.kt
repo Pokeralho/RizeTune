@@ -54,7 +54,7 @@ class App : Application() {
         com.rizetune.app.data.Chat.start()
         scope.launch { session.loggedIn.collect { if (it) { live.start(); scope.launch { api.refreshFeatures() }; refresh(); com.rizetune.app.ui.ProfileStore.load(); com.rizetune.app.data.Chat.refresh() } else resetUserState() } }
         scope.launch { live.toasts.collect { store.toast.tryEmit(it) } }
-        scope.launch { offline.errors.collect { it?.let { e -> store.toast.tryEmit("Download falhou: $e") } } }
+        scope.launch { offline.errors.collect { it?.let { e -> store.toast.tryEmit(tr("Download falhou: $e", "Download failed: $e")) } } }
     }
 
     private var signingOut = false
@@ -92,7 +92,7 @@ class App : Application() {
     fun toggleLike(t: Track) = scope.launch {
         val on = t.id !in store.likes.value
         store.likes.update { if (on) it + t.id else it - t.id } // optimistic
-        runCatching { api.setLike(t.id, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
+        runCatching { api.setLike(t.id, on) }.onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: tr("erro", "error")) }
     }
 
     /** Grade 1..6, or null to remove it. Optimistic, rolled back on failure. */
@@ -104,7 +104,7 @@ class App : Application() {
         store.grades.update { if (g == null) it - t.id else it + (t.id to g) }
         runCatching { api.setGrade(t.id, g) }
             .onSuccess { if (g != null) com.rizetune.app.data.Grades.info(g, com.rizetune.app.ui.theme.Rize.side)?.let { store.toast.tryEmit("${t.title}: ${it.name}") } }
-            .onFailure { store.grades.update { m -> if (before == null) m - t.id else m + (t.id to before) }; store.toast.tryEmit(it.message ?: "erro") }
+            .onFailure { store.grades.update { m -> if (before == null) m - t.id else m + (t.id to before) }; store.toast.tryEmit(it.message ?: tr("erro", "error")) }
     }
 
     companion object { lateinit var instance: App; private set }

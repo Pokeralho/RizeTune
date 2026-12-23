@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.R
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ data class ChatMessage(
     val pending: Boolean = false, val localUri: String? = null, val progress: Float? = null, val failed: Boolean = false,
 )
 data class Conversation(val id: Int, val peers: List<ChatPeer>, val unread: Int, val lastAt: String, val peerRead: Long, val last: ChatMessage?) {
-    val title get() = peers.joinToString { it.displayName }.ifEmpty { "Conversa" }
+    val title get() = peers.joinToString { it.displayName }.ifEmpty { tr("Conversa", "Chat") }
 }
 data class Sticker(val id: Int, val url: String)
 
@@ -193,7 +194,7 @@ object Chat {
     }
     private fun fail(temp: ChatMessage, e: Throwable) {
         messages.update { map -> map + (temp.conversationId to map[temp.conversationId].orEmpty().map { if (it.id == temp.id) it.copy(failed = true, progress = null) else it }) }
-        app.store.toast.tryEmit("Não enviou: ${e.message}")
+        app.store.toast.tryEmit(tr("Não enviou: ${e.message}", "Not sent: ${e.message}"))
     }
 
     fun sendText(convId: Int, text: String) {
@@ -274,7 +275,7 @@ object Chat {
     }
 
     suspend fun openOnce(id: Long): ChatMedia =
-        media(JSONObject(call("POST", "/api/chat/messages/$id/open")))?.copy(posterUrl = null) ?: error("mídia indisponível")
+        media(JSONObject(call("POST", "/api/chat/messages/$id/open")))?.copy(posterUrl = null) ?: error(tr("mídia indisponível", "media unavailable"))
     suspend fun delete(id: Long) { call("DELETE", "/api/chat/messages/$id") }
     suspend fun copyPlaylist(id: Int): Int = JSONObject(call("POST", "/api/playlists/$id/copy")).getInt("id").also { app.refresh() }
 
@@ -286,7 +287,7 @@ object Chat {
         val (name, size) = meta(ctx, uri)
         val body = Progress(ctx, uri, ctx.contentResolver.getType(uri) ?: "image/webp", size) {}
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, body).build()
-        val s = sticker(JSONObject(api.execute("/api/stickers") { post(form) })) ?: error("resposta inválida do servidor")
+        val s = sticker(JSONObject(api.execute("/api/stickers") { post(form) })) ?: error(tr("resposta inválida do servidor", "invalid response from the server"))
         stickers.update { l -> listOf(s) + l.filter { it.id != s.id } }
         s
     }
@@ -304,7 +305,7 @@ object Chat {
         // Android 13+: the user may have refused notifications (asked on the Conversas tab)
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "Conversas", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH, tr("Conversas", "Chats"), NotificationManager.IMPORTANCE_HIGH)) // again each time: only its name changes, with the language
         val text = preview(m)
         val open = Intent(ctx, com.rizetune.app.ui.MainActivity::class.java).putExtra("openChat", m.conversationId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pi = PendingIntent.getActivity(ctx, m.conversationId, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -315,14 +316,14 @@ object Chat {
     fun clearNotification(convId: Int) = runCatching { NotificationManagerCompat.from(app).cancel(9000 + convId) }
 
     fun preview(m: ChatMessage): String = when {
-        m.deleted -> "Mensagem apagada"
-        m.viewOnce -> if (m.kind == "video") "① Vídeo de visualização única" else "① Foto de visualização única"
-        m.kind == "image" -> "Foto" + (m.body?.let { " · $it" } ?: "")
-        m.kind == "video" -> "Vídeo" + (m.body?.let { " · $it" } ?: "")
-        m.kind == "audio" -> "Mensagem de voz"
-        m.kind == "sticker" -> "Figurinha"
-        m.kind == "track" -> "♪ ${m.track?.title ?: "Música"}" + (m.track?.artist?.name?.let { " — $it" } ?: "")
+        m.deleted -> tr("Mensagem apagada", "Message deleted")
+        m.viewOnce -> if (m.kind == "video") tr("① Vídeo de visualização única", "① View-once video") else tr("① Foto de visualização única", "① View-once photo")
+        m.kind == "image" -> tr("Foto", "Photo") + (m.body?.let { " · $it" } ?: "")
+        m.kind == "video" -> tr("Vídeo", "Video") + (m.body?.let { " · $it" } ?: "")
+        m.kind == "audio" -> tr("Mensagem de voz", "Voice message")
+        m.kind == "sticker" -> tr("Figurinha", "Sticker")
+        m.kind == "track" -> tr("♪ ${m.track?.title ?: "Música"}", "♪ ${m.track?.title ?: "Song"}") + (m.track?.artist?.name?.let { " — $it" } ?: "")
         m.kind == "playlist" -> "Playlist ${m.playlist?.name ?: ""}"
-        else -> m.body ?: ""
+        else -> chatText(m.body ?: "")
     }
 }

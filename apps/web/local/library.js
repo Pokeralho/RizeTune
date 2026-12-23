@@ -2,6 +2,7 @@
 // Two ways to bring music in:
 //  • "pasta" (Chrome/Edge/Opera, desktop): the app keeps a read-only link to a folder and reads files in place;
 //  • "importar" (Safari, Firefox, iPhone): the files are copied into the browser's own storage.
+import { tr } from '../js/i18n.js';
 import { readTags } from './tags.js';
 
 // ---------------------------------------------------------------- tiny IndexedDB wrapper
@@ -71,6 +72,10 @@ export function plainWant(w) {
   for (const [k, v] of Object.entries(w)) if (!k.startsWith('_') && (v === null || ['string', 'number', 'boolean'].includes(typeof v))) o[k] = v;
   return o;
 }
+/** Names the app gives are saved in Portuguese (ids and lookups are made from them); on screen they follow the language. */
+const PLACEHOLDER = new Map([['Artista desconhecido', tr('Artista desconhecido')], ['Sem álbum', tr('Sem álbum')], ['Baixadas', tr('Baixadas')]]);
+export const shownName = (s) => PLACEHOLDER.get(s) ?? s;
+export const sourceName = (s) => (s.kind === 'downloads' ? tr('Baixadas') : s.kind === 'import' ? tr('Músicas importadas') : s.name);
 /** The profile photo is a small image data: URL; anything else (e.g. from an edited backup) is dropped. */
 export const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export const validAvatar = (a) => typeof a === 'string' && a.length < 400_000 && AVATAR_RE.test(a);
@@ -306,7 +311,7 @@ export async function scan() {
         });
       };
       const queue = [...audio];
-      const workers = Array.from({ length: 6 }, async () => { while (queue.length) { const e = queue.shift(); await work(e).catch((err) => console.warn(e.path, err)); i++; if (i % 10 === 0 || i === audio.length) emitProgress({ running: lib.scanning?.running, phase: 'Lendo', done: i, total: audio.length, source: s.name }); } });
+      const workers = Array.from({ length: 6 }, async () => { while (queue.length) { const e = queue.shift(); await work(e).catch((err) => console.warn(e.path, err)); i++; if (i % 10 === 0 || i === audio.length) emitProgress({ running: lib.scanning?.running, phase: 'Lendo', done: i, total: audio.length, source: sourceName(s) }); } });
       await Promise.all(workers);
     }
     const d = await db(), t = d.transaction('tracks', 'readwrite'), st = t.objectStore('tracks');

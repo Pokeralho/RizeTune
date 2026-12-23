@@ -89,7 +89,7 @@ class App : Application() {
         runCatching { api.setLike(t, on) }
             // the same song may show under other ids (its stream / its downloaded file): reload them all
             .onSuccess { runCatching { store.likes.value = api.likeIds() } }
-            .onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: "erro") }
+            .onFailure { store.likes.update { s -> if (on) s - t.id else s + t.id }; store.toast.tryEmit(it.message ?: tr("erro", "error")) }
     }
 
     /**
@@ -108,7 +108,7 @@ class App : Application() {
             .onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 store.grades.update { m -> if (m[t.id] != g) m else if (before == null) m - t.id else m + (t.id to before) }
-                store.toast.tryEmit(e.message ?: "erro")
+                store.toast.tryEmit(e.message ?: tr("erro", "error"))
             }
     }
 

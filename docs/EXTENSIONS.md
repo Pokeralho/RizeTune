@@ -83,7 +83,7 @@ R.on('audio', ({ freq }) => {
 </html>
 ```
 
-Install it in **Ajustes → Extensões → Instalar extensão** (Settings → Extensions → Install extension) and pick it in
+Install it in **Settings → Extensions → Install extension** and pick it in
 Now Playing: hover over the cover and use the button in the corner (or tap it on a phone).
 
 ### Manifest (`<meta name="rizetune-extension">`)
@@ -126,11 +126,38 @@ answers `denied`. The person can reinstall the file to change their choice.
 | `theme` | theme colors (see below) |
 | `reducedMotion` | `true` if the system or the app asks for less motion |
 | `sampleRate` | audio sample rate (for example 48000) |
+| `rhythm` | what the song is doing **at the moment it is heard** (see [The rhythm](#the-rhythm)), or `null` before the first sound |
+| `lang` | language of the app: `'en'` or `'pt-BR'` |
 | `bands(freq, n, { min, max })` | `n` logarithmic bands (Float32Array from 0 to 1) from `freq`; default 30 Hz to 16 kHz |
 | `rgba('#rrggbb', a)` | color with transparency, for the canvas |
 | `command(name, positionMs?)` | asks the player for a command (needs `player.control`) |
 | `resize(height)` | panels: asks for a height in px (48 to 4000); the drawer scrolls if it is taller than the screen |
 | `log(...values)` | writes to the app console as `[extensão id] ...` (up to 10 lines per second, 300 characters) |
+
+## The rhythm
+
+Do not look for beats in `freq` yourself: `RizeTune.rhythm` (also `m.rhythm` in the `audio` message) already has them,
+measured from the sound and released when the speakers play it, Bluetooth delay included.
+
+| Field | Description |
+| --- | --- |
+| `kick`, `snare`, `hat` | 0 to 1: jumps when the drum hits, then falls |
+| `kicks`, `snares`, `hats` | how many so far: compare with the last value to act once per hit |
+| `beats`, `phase`, `bar` | beats so far, the way to the next one (0 to 1) and the position in the bar (0 to 3) |
+| `bpm`, `locked` | tempo, and whether it is certain. While `locked` is `false`, use the hits, not the beats |
+| `drop`, `drops` | 0 to 1 when the bass comes back after a quiet part |
+| `level`, `energy` | loudness now, and over the last seconds |
+| `bass`, `mid`, `high` | the three registers, 0 to 1, adjusted to the song's own loudness |
+| `bands` | 48 bands from low to high (Float32Array from 0 to 1), adjusted the same way |
+
+```js
+let kicks = 0;
+R.on('audio', ({ rhythm }) => {
+  if (!rhythm) return;
+  if (rhythm.kicks !== kicks) { kicks = rhythm.kicks; flash(rhythm.kick); } // once per kick
+  if (rhythm.locked) turn(rhythm.beats + rhythm.phase); // moves with the tempo
+});
+```
 
 ## Messages
 
@@ -140,11 +167,11 @@ You will usually only use the client above. For reference, messages are objects 
 
 | `type` | Fields | When |
 | --- | --- | --- |
-| `hello` | `api`, `kind` (`visualizer`/`panel`), `theme`, `reducedMotion` | when the frame loads; the client answers `ready` by itself |
+| `hello` | `api`, `kind` (`visualizer`/`panel`), `theme`, `reducedMotion`, `lang` | when the frame loads; the client answers `ready` by itself |
 | `track` | `track: { title, artist, album, durationMs, cover }` or `track: null` | when ready, on every song change and when the cover is ready. `cover` is a 256 px `data:image/jpeg` or `null`. |
 | `state` | `state: { playing, positionMs, durationMs, volume, visible }` | on play, pause, seek, volume change, window hide, and every 1 s while playing |
 | `lyric` | `text` | on every new line of synced lyrics |
-| `audio` | `freq` (Uint8Array, 1024 linear bins from 0 to 255), `wave` (Uint8Array, 2048 samples, 128 = silence), `sampleRate` | up to 60 times per second, **only** while playing and while the frame is visible. The buffers are transferred, not copied. |
+| `audio` | `freq` (Uint8Array, 1024 linear bins from 0 to 255), `wave` (Uint8Array, 2048 samples, 128 = silence), `sampleRate`, `rhythm` | up to 60 times per second, **only** while playing and while the frame is visible. The buffers are transferred, not copied. |
 | `theme` | `theme`, `reducedMotion` | when the theme or the motion preference changes |
 | `denied` | `command`, `reason` (`permission`, `disabled`, `invalid`, `rate`) | when a command is refused |
 

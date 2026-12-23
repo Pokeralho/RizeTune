@@ -1,5 +1,6 @@
 // A-B loop controls: the loop button's menu, the typed-times dialog, and the A / B markers on every seek bar.
 // The loop itself (timing, the seamless jump back to A, remembering) lives in player.js.
+import { tr } from './i18n.js';
 import { $, $$, esc, menu, modal, on, toast } from './core.js';
 import { ab, abClear, abKeep, abMark, abRemember, abSet, abToggle, audio, current, durSec, onAudio, seekMs } from './player.js';
 import { LOOP_MIN_S, clock, frac, parseClock } from './play-math.js';
@@ -9,8 +10,8 @@ const range = () => (mine() && ab.a != null && ab.b != null ? `${clock(ab.a)} a 
 
 // ---------------------------------------------------------------- the stretch on the seek bars
 const MARKS = '<i class="ab-range" aria-hidden="true"></i>'
-  + '<span class="ab-mark" data-ab="a" role="slider" tabindex="0" aria-label="Início do loop (A)"><b>A</b></span>'
-  + '<span class="ab-mark" data-ab="b" role="slider" tabindex="0" aria-label="Fim do loop (B)"><b>B</b></span>';
+  + `<span class="ab-mark" data-ab="a" role="slider" tabindex="0" aria-label="${tr('Início do loop (A)')}"><b>A</b></span>`
+  + `<span class="ab-mark" data-ab="b" role="slider" tabindex="0" aria-label="${tr('Fim do loop (B)')}"><b>B</b></span>`;
 function paint() {
   const has = mine(), dur = durSec();
   const a = has ? ab.a : null, b = has ? ab.b : null, onNow = has && ab.on && a != null && b != null;
@@ -31,7 +32,7 @@ function paint() {
       m.setAttribute('aria-valuenow', String(Math.round(s * 10) / 10)); m.setAttribute('aria-valuetext', clock(s, true));
     }
   }
-  const label = onNow ? `Loop A-B ligado, ${range()}` : a != null || b != null ? 'Loop A-B desligado' : 'Loop A-B';
+  const label = onNow ? tr`Loop A-B ligado, ${range()}` : a != null || b != null ? tr('Loop A-B desligado') : tr('Loop A-B');
   for (const btn of $$('[data-act="ab"]')) {
     btn.classList.toggle('on', onNow);
     btn.classList.toggle('set', !onNow && (a != null || b != null));
@@ -86,16 +87,16 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------- the loop button
 export function abMenu(anchor) {
   const t = current();
-  if (!t) { toast('Toque uma música para marcar um trecho'); return; }
+  if (!t) { toast(tr('Toque uma música para marcar um trecho')); return; }
   const has = !!range(), any = mine() && (ab.a != null || ab.b != null), now = clock(audio.currentTime);
   menu(anchor, [
-    { label: 'Marcar início (A)', hint: now, action: () => abMark('a') },
-    { label: 'Marcar fim (B)', hint: now, action: () => abMark('b') },
+    { label: tr('Marcar início (A)'), hint: now, action: () => abMark('a') },
+    { label: tr('Marcar fim (B)'), hint: now, action: () => abMark('b') },
     '-',
-    { label: has && ab.on ? 'Desligar loop' : 'Ligar loop', hint: range(), disabled: !has, action: abToggle },
-    { label: 'Digitar os tempos', action: abDialog },
-    abRemember() ? { label: 'Lembrar este trecho', hint: has && ab.keep ? 'Sim' : 'Não', disabled: !has, action: () => { abKeep(!ab.keep); toast(ab.keep ? 'Este trecho volta sempre que a música tocar' : 'Trecho esquecido nesta música'); } } : null,
-    { label: 'Apagar trecho', disabled: !any, action: () => { abClear(); toast('Trecho apagado'); } },
+    { label: has && ab.on ? tr('Desligar loop') : tr('Ligar loop'), hint: range(), disabled: !has, action: abToggle },
+    { label: tr('Digitar os tempos'), action: abDialog },
+    abRemember() ? { label: tr('Lembrar este trecho'), hint: has && ab.keep ? tr('Sim') : tr('Não'), disabled: !has, action: () => { abKeep(!ab.keep); toast(ab.keep ? tr('Este trecho volta sempre que a música tocar') : tr('Trecho esquecido nesta música')); } } : null,
+    { label: tr('Apagar trecho'), disabled: !any, action: () => { abClear(); toast(tr('Trecho apagado')); } },
   ]);
 }
 
@@ -105,14 +106,14 @@ function abDialog() {
   const dur = durSec(), val = (s) => (mine() && s != null ? clock(s, true) : '');
   const field = (k, label) => `<label class="field"><span class="rt-tech">${label}</span><span class="ab-in">
       <input type="text" id="ab${k}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${k === 'A' ? '1:20' : '1:40'}" value="${val(ab[k.toLowerCase()])}" aria-describedby="abErr">
-      <button type="button" class="btn-ghost rt-tech" data-ab-now="${k}">Agora</button></span></label>`;
+      <button type="button" class="btn-ghost rt-tech" data-ab-now="${k}">${tr('Agora')}</button></span></label>`;
   modal(`<form class="ab-form" novalidate>
-      <p class="modal-kicker rt-tech">Loop A-B</p><h2>Repetir um trecho</h2>
-      <p class="dim ab-song">${esc(t.title)} · ${clock(dur)}. Use minutos e segundos, como 1:20.</p>
-      <div class="ab-fields">${field('A', 'Início (A)')}${field('B', 'Fim (B)')}</div>
+      <p class="modal-kicker rt-tech">${tr('Loop A-B')}</p><h2>${tr('Repetir um trecho')}</h2>
+      <p class="dim ab-song">${tr`${esc(t.title)} · ${clock(dur)}. Use minutos e segundos, como 1:20.`}</p>
+      <div class="ab-fields">${field('A', tr('Início (A)'))}${field('B', tr('Fim (B)'))}</div>
       <p class="ab-err" id="abErr" role="alert"></p>
-      ${abRemember() ? `<label class="check"><input type="checkbox" id="abKeep" ${mine() && ab.keep ? 'checked' : ''}> <span>Lembrar este trecho nesta música</span></label>` : ''}
-      <div class="actions"><button type="button" class="btn-ghost" data-close>Cancelar</button><button type="submit" class="btn-primary">Repetir trecho</button></div>
+      ${abRemember() ? `<label class="check"><input type="checkbox" id="abKeep" ${mine() && ab.keep ? 'checked' : ''}> <span>${tr('Lembrar este trecho nesta música')}</span></label>` : ''}
+      <div class="actions"><button type="button" class="btn-ghost" data-close>${tr('Cancelar')}</button><button type="submit" class="btn-primary">${tr('Repetir trecho')}</button></div>
     </form>`, {
     onMount: (el, close) => {
       const form = $('form', el), err = $('#abErr', el);
@@ -125,19 +126,19 @@ function abDialog() {
         e.preventDefault();
         const ia = $('#abA', el), ib = $('#abB', el), a = parseClock(ia.value), b = parseClock(ib.value);
         const bad = (input, msg) => { input.setAttribute('aria-invalid', 'true'); input.focus(); err.textContent = msg; };
-        if (!Number.isFinite(a)) return bad(ia, 'Escreva o início em minutos e segundos, por exemplo 1:20');
-        if (!Number.isFinite(b)) return bad(ib, 'Escreva o fim em minutos e segundos, por exemplo 1:40');
-        if (dur && a >= dur) return bad(ia, `A música tem ${clock(dur)}: o início precisa vir antes disso`);
-        if (dur && b > dur + 0.5) return bad(ib, `A música tem ${clock(dur)}: o fim precisa vir antes disso`);
-        if (b <= a) return bad(ib, 'O fim (B) precisa vir depois do início (A)');
-        if (b - a < LOOP_MIN_S) return bad(ib, 'O trecho precisa ter pelo menos meio segundo');
+        if (!Number.isFinite(a)) return bad(ia, tr('Escreva o início em minutos e segundos, por exemplo 1:20'));
+        if (!Number.isFinite(b)) return bad(ib, tr('Escreva o fim em minutos e segundos, por exemplo 1:40'));
+        if (dur && a >= dur) return bad(ia, tr`A música tem ${clock(dur)}: o início precisa vir antes disso`);
+        if (dur && b > dur + 0.5) return bad(ib, tr`A música tem ${clock(dur)}: o fim precisa vir antes disso`);
+        if (b <= a) return bad(ib, tr('O fim (B) precisa vir depois do início (A)'));
+        if (b - a < LOOP_MIN_S) return bad(ib, tr('O trecho precisa ter pelo menos meio segundo'));
         const L = abSet(a, b);
-        if (!L) return bad(ia, 'Esse trecho não cabe nesta música');
+        if (!L) return bad(ia, tr('Esse trecho não cabe nesta música'));
         const keep = $('#abKeep', el);
         if (keep) abKeep(keep.checked);
         if (audio.currentTime < L.a || audio.currentTime >= L.b) seekMs(L.a * 1000); // hear the stretch right away
         close();
-        toast(`Repetindo ${clock(L.a)} a ${clock(L.b)} · Shift+L liga e desliga`);
+        toast(tr`Repetindo ${clock(L.a)} a ${clock(L.b)} · Shift+L liga e desliga`);
       });
     },
   });

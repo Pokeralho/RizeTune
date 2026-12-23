@@ -122,11 +122,38 @@ O comando só passa se a permissão estiver **no manifesto e permitida na instal
 | `theme` | cores do tema (veja abaixo) |
 | `reducedMotion` | `true` se o sistema ou o app pedem menos movimento |
 | `sampleRate` | taxa de amostragem do áudio (ex.: 48000) |
+| `rhythm` | o que a música está fazendo **no momento em que é ouvida** (veja [O ritmo](#o-ritmo)), ou `null` antes do primeiro som |
+| `lang` | idioma do app: `'en'` ou `'pt-BR'` |
 | `bands(freq, n, { min, max })` | `n` faixas logarítmicas (Float32Array de 0 a 1) a partir de `freq`; padrão de 30 Hz a 16 kHz |
 | `rgba('#rrggbb', a)` | cor com transparência, para o canvas |
 | `command(nome, positionMs?)` | pede um comando ao player (precisa de `player.control`) |
 | `resize(altura)` | painéis: pede uma altura em px (48 a 4000); a gaveta rola se passar da tela |
 | `log(...valores)` | escreve no console do app como `[extensão id] ...` (até 10 linhas por segundo, 300 caracteres) |
+
+## O ritmo
+
+Não procure batidas em `freq` por conta própria: `RizeTune.rhythm` (também `m.rhythm` na mensagem `audio`) já traz
+tudo, medido no som e entregue na hora em que a caixa toca, com o atraso do Bluetooth descontado.
+
+| Campo | Descrição |
+| --- | --- |
+| `kick`, `snare`, `hat` | 0 a 1: bumbo, caixa e chimbal. Sobe na pancada e depois cai |
+| `kicks`, `snares`, `hats` | quantos já foram: compare com o último valor para agir uma vez por pancada |
+| `beats`, `phase`, `bar` | batidas até aqui, o caminho até a próxima (0 a 1) e a posição no compasso (0 a 3) |
+| `bpm`, `locked` | andamento, e se ele é certo. Enquanto `locked` for `false`, use as pancadas, não as batidas |
+| `drop`, `drops` | 0 a 1 quando o grave volta depois de um trecho calmo |
+| `level`, `energy` | volume agora e nos últimos segundos |
+| `bass`, `mid`, `high` | os três registros, de 0 a 1, ajustados ao volume da própria música |
+| `bands` | 48 faixas do grave ao agudo (Float32Array de 0 a 1), com o mesmo ajuste |
+
+```js
+let kicks = 0;
+R.on('audio', ({ rhythm }) => {
+  if (!rhythm) return;
+  if (rhythm.kicks !== kicks) { kicks = rhythm.kicks; piscar(rhythm.kick); } // uma vez por bumbo
+  if (rhythm.locked) girar(rhythm.beats + rhythm.phase); // anda com o tempo da música
+});
+```
 
 ## Mensagens
 
@@ -136,11 +163,11 @@ Normalmente você usa só o cliente acima. Para referência, as mensagens são o
 
 | `type` | Campos | Quando |
 | --- | --- | --- |
-| `hello` | `api`, `kind` (`visualizer`/`panel`), `theme`, `reducedMotion` | quando o quadro carrega; o cliente responde `ready` sozinho |
+| `hello` | `api`, `kind` (`visualizer`/`panel`), `theme`, `reducedMotion`, `lang` | quando o quadro carrega; o cliente responde `ready` sozinho |
 | `track` | `track: { title, artist, album, durationMs, cover }` ou `track: null` | ao ficar pronto, a cada troca de música e quando a capa fica pronta. `cover` é um `data:image/jpeg` de 256 px ou `null`. |
 | `state` | `state: { playing, positionMs, durationMs, volume, visible }` | ao tocar, pausar, buscar, mudar o volume, esconder a janela e a cada 1 s tocando |
 | `lyric` | `text` | a cada nova linha da letra sincronizada |
-| `audio` | `freq` (Uint8Array, 1024 faixas lineares de 0 a 255), `wave` (Uint8Array, 2048 amostras, 128 = silêncio), `sampleRate` | até 60 vezes por segundo, **só** enquanto toca e o quadro está visível. Os buffers são transferidos, não copiados. |
+| `audio` | `freq` (Uint8Array, 1024 faixas lineares de 0 a 255), `wave` (Uint8Array, 2048 amostras, 128 = silêncio), `sampleRate`, `rhythm` | até 60 vezes por segundo, **só** enquanto toca e o quadro está visível. Os buffers são transferidos, não copiados. |
 | `theme` | `theme`, `reducedMotion` | quando o tema ou a preferência de movimento muda |
 | `denied` | `command`, `reason` (`permission`, `disabled`, `invalid`, `rate`) | quando um comando é recusado |
 

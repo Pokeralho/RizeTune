@@ -81,7 +81,7 @@ pub async fn spotify_playlist(app: AppHandle, id: String) -> Result<String, Stri
     let app2 = app.clone();
     let url = tauri::Url::parse(&format!("https://open.spotify.com/playlist/{id}")).map_err(|e| e.to_string())?;
     let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
-        .title("RizeTune — lendo playlist")
+        .title(crate::tr("RizeTune — lendo playlist", "RizeTune — reading playlist"))
         .inner_size(1100.0, 1300.0)
         // logical units: at 150-250 % display scale -30000 overflowed Windows' ±32767 window coordinates and
         // the page showed up on screen; -12000 stays in range at any scale and is still far off every monitor

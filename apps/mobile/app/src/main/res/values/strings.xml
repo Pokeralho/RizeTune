@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Names in the system share sheet: these follow the phone's language, not the one chosen in the app. -->
+<resources>
+    <string name="share_import">Import into RizeTune</string>
+    <string name="share_chat">Send in a chat</string>
+</resources>

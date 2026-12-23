@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.content.Context
 import android.os.Build
 import androidx.compose.runtime.getValue
@@ -17,7 +18,8 @@ import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, message: String) : Exception(message)
+/** [message] is read when it is shown, in the language of that moment. */
+class ApiException(val code: Int, private val raw: String) : Exception(raw) { override val message get() = trServer(raw) }
 
 /** The server's {"error": "..."} text, else "HTTP <code>". */
 internal fun errorText(body: String, code: Int): String =
@@ -55,7 +57,7 @@ internal fun endsSession(code: Int, path: String, sentToken: String?, currentTok
 object ServerFeatures {
     /** "Caçar": web discovery, link/playlist ingest, YouTube/Spotify imports, overrides. Self-hosters can turn it off. */
     var ingest by androidx.compose.runtime.mutableStateOf(true)
-    const val DISABLED = "O Caçar está desativado neste servidor"
+    val DISABLED get() = tr("O Caçar está desativado neste servidor", "Hunt (downloading from the web) is turned off on this server")
 }
 
 class Api(private val session: Session) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -92,14 +93,14 @@ fun LGestureLayer(content: @Composable () -> Unit) {
         if (Tutorial.practicing) { Tutorial.practiced = true; haptic(Haptic.Success); return@lGesture }
         val t = app.hub.current()
         when {
-            t == null -> app.store.toast.tryEmit("Nada tocando agora")
+            t == null -> app.store.toast.tryEmit(tr("Nada tocando agora", "Nothing playing right now"))
             t.id < 0 -> app.toggleLike(t)   // streamed song: explains that it has to be saved first
             else -> {
                 // local edition: the L likes / unlikes the song that is playing
                 haptic(Haptic.Success)
                 val liked = t.id in app.store.likes.value
                 app.toggleLike(t)
-                burst = if (liked) "${t.title} · removida das curtidas" else "${t.title} · curtida"
+                burst = if (liked) tr("${t.title} · removida das curtidas", "${t.title} · removed from Liked songs") else tr("${t.title} · curtida", "${t.title} · liked")
             }
         }
     }) {
@@ -143,18 +144,18 @@ fun TutorialOverlay() {
         AnimatedContent(page, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "tut", modifier = Modifier.fillMaxSize()) { p ->
             Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 when (p) {
-                    0 -> TutPage(true, "Bem-vindo à RizeTune", "Edição Local: sem conta e sem servidor.\n\nInício é sua home · Buscar acha músicas e importa playlists · Biblioteca mostra as músicas do celular · Recap conta o que você ouviu.")
-                    1 -> TutPage(true, "Tudo fica no celular", "As músicas vêm da memória do aparelho (MP3, FLAC, M4A, Opus…). Curtidas, playlists e histórico ficam só aqui — faça backup em Ajustes para levar a outro celular.")
-                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, "O gesto L", if (Tutorial.practiced) "Certo, é isso" else "Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai direto para as suas curtidas.\n\nTente agora, em qualquer lugar da tela:") }
-                    else -> TutPage(true, "Pronto", "Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.")
+                    0 -> TutPage(true, tr("Bem-vindo à RizeTune", "Welcome to RizeTune"), tr("Edição Local: sem conta e sem servidor.\n\nInício é sua home · Buscar acha músicas e importa playlists · Biblioteca mostra as músicas do celular · Recap conta o que você ouviu.", "Local Edition: no account and no server.\n\nHome is where you start · Search finds songs and imports playlists · Library shows the music on your phone · Recap tells what you listened to."))
+                    1 -> TutPage(true, tr("Tudo fica no celular", "Everything stays on your phone"), tr("As músicas vêm da memória do aparelho (MP3, FLAC, M4A, Opus…). Curtidas, playlists e histórico ficam só aqui — faça backup em Ajustes para levar a outro celular.", "The music comes from your device's storage (MP3, FLAC, M4A, Opus…). Liked songs, playlists and history stay only here. Make a backup in Settings to take them to another phone."))
+                    2 -> { LDemo(); Spacer(Modifier.height(18.dp)); TutPage(false, tr("O gesto L", "The L gesture"), if (Tutorial.practiced) tr("Certo, é isso", "Right, that's it") else tr("Com dois dedos, deslize para baixo e depois para a direita, formando um L.\nA música que está tocando vai direto para as suas curtidas.\n\nTente agora, em qualquer lugar da tela:", "With two fingers, slide down and then right, drawing an L.\nThe song that is playing goes straight to your Liked songs.\n\nTry it now, anywhere on the screen:")) }
+                    else -> TutPage(true, tr("Pronto", "Done"), tr("Funciona em qualquer tela do app — inclusive com a música aberta ou no visualizer. Dá pra rever este tutorial em Ajustes.", "It works on any screen of the app, even with the song or the visualizer open. You can see this tutorial again in Settings."))
                 }
             }
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) { repeat(pages) { Box(Modifier.size(if (it == page) 22.dp else 8.dp, 8.dp).clip(Corner).background(if (it == page) Rize.Accent else Rize.TextMuted)) } }
-            if (page < pages - 1) GhostButton("Pular") { Tutorial.done() }
+            if (page < pages - 1) GhostButton(tr("Pular", "Skip")) { Tutorial.done() }
             Spacer(Modifier.width(10.dp))
-            AccentButton(if (page == pages - 1) "Começar" else if (page == 2 && !Tutorial.practiced) "Depois" else "Próximo") { if (page == pages - 1) Tutorial.done() else page++ }
+            AccentButton(if (page == pages - 1) tr("Começar", "Start") else if (page == 2 && !Tutorial.practiced) tr("Depois", "Later") else tr("Próximo", "Next")) { if (page == pages - 1) Tutorial.done() else page++ }
         }
     }
 }

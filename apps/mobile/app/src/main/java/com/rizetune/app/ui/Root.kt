@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.both
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.data.Chat
 import com.rizetune.app.ui.theme.*
@@ -96,9 +99,9 @@ fun Root() {
         val v = sharedVideo ?: return@LaunchedEffect
         app.store.sharedVideo.value = null
         if (!com.rizetune.app.data.ServerFeatures.ingest) { app.store.toast.tryEmit(com.rizetune.app.data.ServerFeatures.DISABLED); return@LaunchedEffect }
-        app.store.toast.tryEmit("Preparando a música…")
-        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, "Do YouTube"); nav.nowPlaying = true }
-            .onFailure { app.store.toast.tryEmit("Falhou: ${it.message}") }
+        app.store.toast.tryEmit(tr("Preparando a música…", "Preparing the song…"))
+        runCatching { app.api.listenUrl(v) }.onSuccess { app.hub.playContext(listOf(it), 0, both("Do YouTube", "From YouTube")); nav.nowPlaying = true }
+            .onFailure { app.store.toast.tryEmit(tr("Falhou: ${it.message}", "Failed: ${it.message}")) }
     }
 
     CompositionLocalProvider(LocalNav provides nav) {
@@ -154,8 +157,8 @@ private fun TabBar(nav: Nav) {
     val unread by Chat.unread.collectAsState()
     val active = when (nav.stack.first()) { Route.Home -> 0; Route.Search -> 1; is Route.Library -> 2; Route.Chats -> 3; Route.Station, Route.People, is Route.Blend -> 4; Route.Settings -> 5; else -> -1 }.let { if (nav.stack.size > 1 && nav.top is Route.Album) 2 else it }
     Row(Modifier.fillMaxWidth().height(60.dp).background(Ink.Void).drawBehind { drawLine(Ink.Rule, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 2.dp)) {
-        listOf(Triple("Início", Ico.NavHome, Route.Home), Triple("Buscar", Ico.NavSearch, Route.Search), Triple("Biblioteca", Ico.NavLibrary, Route.Library()),
-            Triple("Conversa", Ico.NavChat, Route.Chats), Triple("Anteiku", Ico.NavCafe, Route.Station), Triple("Ajustes", Ico.NavSettings, Route.Settings))
+        listOf(Triple(tr("Início", "Home"), Ico.NavHome, Route.Home), Triple(tr("Buscar", "Search"), Ico.NavSearch, Route.Search), Triple(tr("Biblioteca", "Library"), Ico.NavLibrary, Route.Library()),
+            Triple(tr("Conversa", "Chat"), Ico.NavChat, Route.Chats), Triple("Anteiku", Ico.NavCafe, Route.Station), Triple(tr("Ajustes", "Settings"), Ico.NavSettings, Route.Settings))
             .forEachIndexed { i, (label, icon, route) -> NavTab(label, icon, i == active, if (route == Route.Chats) unread else 0) { haptic(Haptic.Tick); nav.tab(route) } }
     }
 }
@@ -245,10 +248,10 @@ private fun MiniPlayer(open: () -> Unit) {
                 Cover(shown.album.coverHash, 128, Modifier.size(42.dp))
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = Type.title.copy(color = Ink.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (jam != null) "● No ar • Jam ${jam!!.code}" else shown.artist.name, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (jam != null) tr("● No ar • Jam ${jam!!.code}", "● On air • Jam ${jam!!.code}") else shown.artist.label, style = if (jam != null) Type.tech.copy(color = Ink.Accent2) else Type.sub.copy(color = Ink.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 PlayButton(ui.playing, 44.dp, palette = Ink) { app.hub.toggle() }
-                IconBtn(Ico.Next, "Próxima", tint = Ink.Text, iconSize = 22.dp) { haptic(Haptic.Tick); dir = -1; app.hub.next() }
+                IconBtn(Ico.Next, tr("Próxima", "Next"), tint = Ink.Text, iconSize = 22.dp) { haptic(Haptic.Tick); dir = -1; app.hub.next() }
             }
         }
         // the zipper along the top edge (display only — the strip itself owns the swipe gestures)

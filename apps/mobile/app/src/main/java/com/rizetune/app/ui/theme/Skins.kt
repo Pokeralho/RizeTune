@@ -11,6 +11,9 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.rizetune.app.Phrase
+import com.rizetune.app.both
+import com.rizetune.app.tr
 import com.rizetune.app.R
 import kotlin.math.abs
 import kotlin.math.pow
@@ -33,11 +36,12 @@ val ArchivoWide = FontFamily(cut(R.font.archivo, 800, 112f), cut(R.font.archivo,
 
 /** One style. [scale]: titles are set this much larger than the Original's, so a condensed face fills the same width. */
 class Skin(
-    val key: String, val name: String, val about: String,
+    val key: String, val name: String, private val says: Phrase,
     val display: FontFamily, val heavy: FontWeight, val scale: Float, val leading: Float, val tracking: Float,
     val label: FontFamily, val labelWeight: FontWeight, val labelScale: Float,
     val text: FontFamily, radius: Dp, largeRadius: Dp,
 ) {
+    val about get() = says.text
     /** Covers, buttons, rows. */
     val corner = RoundedCornerShape(radius)
     /** Cards, sheets, dialogs. */
@@ -45,10 +49,10 @@ class Skin(
 }
 
 val SKINS = listOf(
-    Skin("", "Original", "Tinta e carmesim, com tudo à mão", Rajdhani, FontWeight.Bold, 1f, 0.95f, -0.015f, Rajdhani, FontWeight.SemiBold, 1f, Inter, 6.dp, 12.dp),
-    Skin("kakugan", "Kakugan", "O título da música em tamanho de cartaz", SofiaCondensed, FontWeight.Black, 1.5f, 0.84f, -0.012f, Inter, FontWeight.Medium, 0.94f, Inter, 0.dp, 0.dp),
-    Skin("sintonia", "Sintonia", "Um rádio com mostrador de estilos", BarlowCondensed, FontWeight.Bold, 1.1f, 0.95f, -0.005f, BarlowCondensed, FontWeight.SemiBold, 1.14f, Inter, 8.dp, 14.dp),
-    Skin("capa", "Capa", "Claro, na cor da capa que toca", ArchivoWide, FontWeight.Black, 0.76f, 1f, -0.025f, Archivo, FontWeight.Medium, 0.95f, Archivo, 0.dp, 0.dp),
+    Skin("", "Original", both("Tinta e carmesim, com tudo à mão", "Ink and crimson, everything at hand"), Rajdhani, FontWeight.Bold, 1f, 0.95f, -0.015f, Rajdhani, FontWeight.SemiBold, 1f, Inter, 6.dp, 12.dp),
+    Skin("kakugan", "Kakugan", both("O título da música em tamanho de cartaz", "The song title, poster-sized"), SofiaCondensed, FontWeight.Black, 1.5f, 0.84f, -0.012f, Inter, FontWeight.Medium, 0.94f, Inter, 0.dp, 0.dp),
+    Skin("sintonia", "Sintonia", both("Um rádio com mostrador de estilos", "A radio with a dial of styles"), BarlowCondensed, FontWeight.Bold, 1.1f, 0.95f, -0.005f, BarlowCondensed, FontWeight.SemiBold, 1.14f, Inter, 8.dp, 14.dp),
+    Skin("capa", "Capa", both("Claro, na cor da capa que toca", "Light, in the color of the cover playing"), ArchivoWide, FontWeight.Black, 0.76f, 1f, -0.025f, Archivo, FontWeight.Medium, 0.95f, Archivo, 0.dp, 0.dp),
 )
 fun skinOf(key: String) = SKINS.firstOrNull { it.key == key } ?: SKINS[0]
 

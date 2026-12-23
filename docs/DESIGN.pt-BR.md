@@ -109,7 +109,7 @@ Outfit e JetBrains Mono não são usadas. Letras: Inter 700, linha ativa em `--i
 | :--- | :--- |
 | Retrospectiva sob demanda (cards + PNG) | **Rize Recap** (relatório da CCG) |
 | Central social (Jam, Connect, Recap) | **Anteiku**, o café onde todo mundo se encontra |
-| Visualizador procedural | **Kagune** (tentáculos carmesim/osso) |
+| Visualizador procedural | **Kagune** (tentáculos 3D de escamas em volta da capa, movidos pela batida) |
 | Preset de EQ quente | **Anteiku Warm** |
 | Ingestão opcional da web | **Caçar** (yt-dlp, desligado por padrão) |
 | Lados do tema | **Ghoul / Humano / CCG** |

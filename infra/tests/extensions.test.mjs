@@ -157,6 +157,12 @@ test('the client helper is valid JavaScript and only listens to its parent', () 
   listeners[0]({ source: parent, data: { type: 'track', track: { title: 'real' } } });
   assert.equal(tracks, 1);
   assert.equal(RT.track.title, 'real');
+  assert.equal(RT.rhythm, null); // before the first sound
+  listeners[0]({ source: parent, data: { type: 'audio', freq: new Uint8Array(4), wave: new Uint8Array(4), sampleRate: 48000, rhythm: { kick: 0.5, kicks: 3 } } });
+  assert.equal(RT.rhythm.kicks, 3);
+  assert.equal(RT.lang, 'pt-BR'); // a host that does not say it
+  listeners[0]({ source: parent, data: { type: 'hello', api: 1, theme: {}, lang: 'en' } });
+  assert.equal(RT.lang, 'en');
   assert.equal(win.RTCPeerConnection, undefined);
   assert.throws(() => { 'use strict'; RT.on = null; }); // frozen
 });

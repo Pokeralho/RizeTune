@@ -6,14 +6,15 @@
 //   events  — play history [trackId, startedAtMs, playedMs, completed 0|1, skipped 0|1] (/api/me/history)
 //   likes   — Set of liked track ids;  grades — Map id → 1..6
 // Every shelf is built from those signals only; a shelf without enough real data is left out, never padded.
+import { tr } from './i18n.js';
 import { mulberry32, seedOf, smartOrder } from './smartshuffle.js';
 
 export const DAY = 86400e3;
 export const DAYPARTS = [
-  { key: 'madrugada', from: 0, to: 6, title: 'Sua madrugada', when: 'de madrugada' },
-  { key: 'manha', from: 6, to: 12, title: 'Sua manhã', when: 'de manhã' },
-  { key: 'tarde', from: 12, to: 18, title: 'Sua tarde', when: 'à tarde' },
-  { key: 'noite', from: 18, to: 24, title: 'Sua noite', when: 'à noite' },
+  { key: 'madrugada', from: 0, to: 6, title: tr('Sua madrugada'), sub: tr('O que você costuma ouvir de madrugada') },
+  { key: 'manha', from: 6, to: 12, title: tr('Sua manhã'), sub: tr('O que você costuma ouvir de manhã') },
+  { key: 'tarde', from: 12, to: 18, title: tr('Sua tarde'), sub: tr('O que você costuma ouvir à tarde') },
+  { key: 'noite', from: 18, to: 24, title: tr('Sua noite'), sub: tr('O que você costuma ouvir à noite') },
 ];
 export const daypartOf = (hour) => DAYPARTS.findIndex((p) => hour >= p.from && hour < p.to);
 const SESSION_GAP = 45 * 60e3;
@@ -126,7 +127,7 @@ function capPerArtist(list, per) {
   const c = new Map();
   return list.filter((t) => { const n = c.get(t.artist.id) ?? 0; c.set(t.artist.id, n + 1); return n < per; });
 }
-const names = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} e ${list.at(-1)}`);
+const names = (list) => (list.length <= 1 ? list.join('') : tr`${list.slice(0, -1).join(', ')} e ${list.at(-1)}`);
 
 /** "Continue de onde parou": the songs you played in the last two weeks, newest first (a song you just skipped is left out). */
 export function continueListening(T, n = 12) {
@@ -196,7 +197,7 @@ export function dailyMixes(T, rng, { max = 4, size = 30 } = {}) {
     if (list.length < 6) continue;
     members.slice(0, 3).forEach((a) => used.add(a.id));
     const shown = members.filter((a) => list.some((t) => t.artist.id === a.id)).slice(0, 3).map((a) => a.name);
-    mixes.push({ key: `mix-${seed.id}`, title: `Mix de ${seed.name}`, sub: names(shown), tracks: shuffled(T, list, rng) });
+    mixes.push({ key: `mix-${seed.id}`, title: tr`Mix de ${seed.name}`, sub: names(shown), tracks: shuffled(T, list, rng) });
   }
   return mixes;
 }
@@ -207,7 +208,7 @@ export function daypartMix(T, hour, rng, size = 25) {
   const list = [...T.stats.entries()].filter(([, s]) => !skipsALot(s) && (s.parts[p] >= 2 || (s.parts[p] >= 1 && s.parts[p] / s.n >= 0.5)))
     .map(([id, s]) => [T.byId.get(id), s.parts[p] + 0.5 * T.aff.get(id) + rng() * 0.5]).sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, size);
   if (list.length < 5) return null;
-  return { key: `part-${part.key}`, title: part.title, sub: `O que você costuma ouvir ${part.when}`, tracks: shuffled(T, list, rng), daypart: part.key };
+  return { key: `part-${part.key}`, title: part.title, sub: part.sub, tracks: shuffled(T, list, rng), daypart: part.key };
 }
 
 /** "Parecido com <artista>": a recent favourite (rotates daily) and songs of the artists closest to it. */
@@ -259,7 +260,7 @@ export function savedMixes(saved, rng, n = 6, size = 30) {
     const tracks = [];
     while (mine.length || others.length) { if (mine.length) tracks.push(mine.shift()); if (others.length) tracks.push(others.shift()); }
     const with_ = [...new Set(tracks.map((t) => mainName(t.artist.name)))].filter((x) => x.toLowerCase() !== a.name.toLowerCase()).slice(0, 2);
-    return { title: a.name, sub: with_.length ? `Com ${names(with_)}` : 'Do que você salvou', tracks };
+    return { title: a.name, sub: with_.length ? tr`Com ${names(with_)}` : tr('Do que você salvou'), tracks };
   });
 }
 
@@ -273,21 +274,21 @@ export function buildHome({ saved = [], ...input }, { hour = new Date().getHours
   const shelves = [];
   const firstRun = T.events.length < 3 && !T.likes.size && !T.grades.size && saved.length < 10;
   const cont = continueListening(T);
-  if (cont.length) shelves.push({ key: 'continue', title: 'Continue de onde parou', kind: 'tracks', items: cont });
+  if (cont.length) shelves.push({ key: 'continue', title: tr('Continue de onde parou'), kind: 'tracks', items: cont });
   const mixes = [daypartMix(T, hour, rng), ...dailyMixes(T, rng)].filter(Boolean);
-  if (mixes.length) shelves.push({ key: 'mixes', title: 'Feito para você', sub: 'Mixes do seu gosto, renovados todo dia', kind: 'mixes', items: mixes });
+  if (mixes.length) shelves.push({ key: 'mixes', title: tr('Feito para você'), sub: tr('Mixes do seu gosto, renovados todo dia'), kind: 'mixes', items: mixes });
   const fromSaved = mixes.length < 3 ? savedMixes(saved, rng) : [];
-  if (fromSaved.length) shelves.push({ key: 'saved', title: 'Das suas playlists', sub: 'Mixes dos artistas que você mais salvou', kind: 'mixes', items: fromSaved });
+  if (fromSaved.length) shelves.push({ key: 'saved', title: tr('Das suas playlists'), sub: tr('Mixes dos artistas que você mais salvou'), kind: 'mixes', items: fromSaved });
   const top = mostPlayed(T);
-  if (top.length >= 3) shelves.push({ key: 'top', title: 'Suas mais tocadas', sub: 'Últimos 90 dias', kind: 'tracks', items: top });
+  if (top.length >= 3) shelves.push({ key: 'top', title: tr('Suas mais tocadas'), sub: tr('Últimos 90 dias'), kind: 'tracks', items: top });
   const sim = similarTo(T, rng);
-  if (sim && sim.items.length >= 4) shelves.push({ key: 'similar', title: `Parecido com ${sim.artist.name}`, sub: 'Do seu acervo, perto do que você tem ouvido', kind: 'tracks', items: sim.items });
+  if (sim && sim.items.length >= 4) shelves.push({ key: 'similar', title: tr`Parecido com ${sim.artist.name}`, sub: tr('Do seu acervo, perto do que você tem ouvido'), kind: 'tracks', items: sim.items });
   const redis = rediscover(T, rng, 16, new Set(cont.map((t) => t.id)));
-  if (redis.length >= 3) shelves.push({ key: 'rediscover', title: 'Redescubra', sub: 'Você amava, faz um mês que não toca', kind: 'tracks', items: redis });
+  if (redis.length >= 3) shelves.push({ key: 'rediscover', title: tr('Redescubra'), sub: tr('Você amava, faz um mês que não toca'), kind: 'tracks', items: redis });
   const high = highGrades(T);
-  if (high.length >= 3) shelves.push({ key: 'grades', title: 'Notas altas', kind: 'tracks', items: high });
+  if (high.length >= 3) shelves.push({ key: 'grades', title: tr('Notas altas'), kind: 'tracks', items: high });
   const fresh = unheard(T, rng);
-  if (fresh.length >= 4) shelves.push({ key: 'unheard', title: 'Ainda sem play', sub: 'Do seu acervo, com a sua cara', kind: 'tracks', items: fresh });
+  if (fresh.length >= 4) shelves.push({ key: 'unheard', title: tr('Ainda sem play'), sub: tr('Do seu acervo, com a sua cara'), kind: 'tracks', items: fresh });
   return { firstRun, taste: T, shelves, similarSeed: sim?.artist ?? null, favourites: topArtists(T, 6).map((a) => a.name) };
 }
 

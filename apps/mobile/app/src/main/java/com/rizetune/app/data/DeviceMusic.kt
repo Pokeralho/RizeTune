@@ -1,5 +1,6 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.tr
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
@@ -26,12 +27,12 @@ object DeviceMusic {
             "${MediaStore.Audio.Media.ARTIST} COLLATE NOCASE, ${MediaStore.Audio.Media.ALBUM} COLLATE NOCASE, ${MediaStore.Audio.Media.TRACK}")?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                val artist = c.getString(2)?.takeUnless { it == "<unknown>" } ?: "Desconhecido"
+                val artist = c.getString(2)?.takeUnless { it == "<unknown>" } ?: NO_ARTIST.pt
                 val mime = c.getString(7) ?: ""
                 val name = c.getString(9) ?: ""
                 out += Track(
                     id = -(id.toInt().coerceAtLeast(1)), title = c.getString(1) ?: name, trackNo = c.getInt(6).takeIf { it > 0 }?.rem(1000), durationMs = c.getLong(5),
-                    artist = ArtistRef(0, artist), album = AlbumRef(0, c.getString(3) ?: "No aparelho", null, null),
+                    artist = ArtistRef(0, artist), album = AlbumRef(0, c.getString(3) ?: NO_ALBUM.pt, null, null),
                     audio = AudioInfo(name.substringAfterLast('.', "").uppercase(), mime, mime.contains("flac") || mime.contains("wav"), null, null, null, c.getLong(8)),
                     replayGainDb = null, bpm = null, energy = null, genre = null, hasWaveform = false, lyrics = null, sha256 = null,
                     raw = JSONObject().put("local", true),
@@ -46,7 +47,7 @@ object DeviceMusic {
 
     /** Stream a device file to POST /api/upload (one file per request — Cloudflare caps a request at 100 MB). */
     suspend fun upload(ctx: Context, api: Api, t: Track): JSONObject = withContext(Dispatchers.IO) {
-        val uri = Uri.parse(t.localUri ?: error("sem arquivo"))
+        val uri = Uri.parse(t.localUri ?: error(tr("sem arquivo", "no file")))
         val body = object : RequestBody() {
             override fun contentType() = (ctx.contentResolver.getType(uri) ?: "audio/mpeg").toMediaType()
             override fun contentLength() = t.audio.sizeBytes.takeIf { it > 0 } ?: -1
@@ -57,7 +58,7 @@ object DeviceMusic {
         api.http.newBuilder().writeTimeout(10, java.util.concurrent.TimeUnit.MINUTES).readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
             .newCall(req).execute().use { r ->
                 val j = JSONObject(r.body.string())
-                if (!r.isSuccessful) error(j.optString("error", "HTTP ${r.code}"))
+                if (!r.isSuccessful) error(trServer(j.optString("error", "HTTP ${r.code}")))
                 j.getJSONArray("results").getJSONObject(0)
             }
     }

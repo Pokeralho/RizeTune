@@ -1,6 +1,7 @@
 // Extensions host: visualizers and panels that run isolated in <iframe sandbox="allow-scripts"> (opaque origin, strict CSP).
 // They get the current song, playback state, lyrics line, live audio and theme colours over postMessage, and may send
 // a few player commands if they declared "player.control" and the user allowed it at install. docs/EXTENSIONS.md.
+import { lang, tr, trc, trMsg } from './i18n.js';
 import { $, $$, calm, coverUrl, emit, esc, menu, modal, on, toast } from './core.js';
 import * as player from './player.js';
 import {
@@ -9,6 +10,9 @@ import {
 } from './ext-core.js';
 
 const BUILTIN = ['rinkaku', 'kakugan', 'espectro', 'osciloscopio'];
+// the built-ins' names are Portuguese in their manifests; an installed extension keeps the name its author gave it
+const BUILTIN_NAME = { espectro: tr('Espectro'), osciloscopio: tr('Osciloscópio') };
+const nameOf = (e) => (e.builtin && BUILTIN_NAME[e.manifest.id]) || e.manifest.name;
 const ICON = {
   visualizer: '<svg viewBox="0 0 24 24"><path d="M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5"/></svg>',
   panel: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M14 4v16"/></svg>',
@@ -63,12 +67,12 @@ function mount(ext, parent, kind) {
   iframe.setAttribute('referrerpolicy', 'no-referrer');
   iframe.setAttribute('allow', '');
   iframe.className = 'ext-frame';
-  iframe.title = `Extensão: ${ext.manifest.name}`;
+  iframe.title = tr`Extensão: ${nameOf(ext)}`;
   const f = { ext, iframe, kind, ready: false, visible: true, loads: 0, msgs: rateLimiter(400, 1000), cmds: rateLimiter(4, 1000), logs: rateLimiter(10, 1000) };
   iframe.addEventListener('load', () => {
     // the first load is our srcdoc; any other means the extension navigated its frame away: stop it right there
-    if (++f.loads > 1) return kill(f, 'navegou para outro endereço');
-    post(f, { type: 'hello', api: API_VERSION, kind, theme: themeOf(parent), reducedMotion: calm() });
+    if (++f.loads > 1) return kill(f, tr('navegou para outro endereço'));
+    post(f, { type: 'hello', api: API_VERSION, kind, theme: themeOf(parent), reducedMotion: calm(), lang });
   });
   iframe.srcdoc = buildSrcdoc(ext.html);
   frames.add(f);
@@ -89,7 +93,7 @@ function kill(f, why) {
   const id = f.ext.manifest.id;
   note(id, 'killed', why);
   setEnabled(id, false);
-  toast(`Extensão “${f.ext.manifest.name}” desligada: ${why}`, 'error');
+  toast(tr`Extensão “${nameOf(f.ext)}” desligada: ${why}`, 'error');
 }
 const post = (f, msg, transfer) => { try { f.iframe.contentWindow?.postMessage(msg, '*', transfer); } catch { /* frame gone */ } };
 const broadcast = (make) => { if (!frames.size) return; const m = make(); frames.forEach((f) => f.ready && post(f, m)); };
@@ -211,10 +215,10 @@ function pump(now) {
   if (!an) return;
   const freq = new Uint8Array(an.frequencyBinCount), wave = new Uint8Array(an.fftSize);
   an.getByteFrequencyData(freq); an.getByteTimeDomainData(wave);
-  const sampleRate = an.context.sampleRate, targets = [...frames].filter((f) => f.ready && f.visible);
+  const sampleRate = an.context.sampleRate, beat = player.rhythm()?.snapshot(), targets = [...frames].filter((f) => f.ready && f.visible);
   targets.forEach((f, i) => {
     const last = i === targets.length - 1, fr = last ? freq : freq.slice(), wv = last ? wave : wave.slice();
-    post(f, { type: 'audio', freq: fr, wave: wv, sampleRate }, [fr.buffer, wv.buffer]); // transferred, not copied
+    post(f, { type: 'audio', freq: fr, wave: wv, sampleRate, rhythm: beat }, [fr.buffer, wv.buffer]); // transferred, not copied
   });
 }
 // position heartbeat (1 s) while something is mounted and playing; extensions interpolate in between
@@ -261,8 +265,8 @@ function syncViz() {
   if (!stage) return;
   const e = prefs.viz && exts.get(prefs.viz), on_ = !!(e?.enabled && e.manifest.type === 'visualizer');
   stage.cover.classList.toggle('ext-on', on_);
-  stage.pick.innerHTML = `${on_ ? ICON.visualizer : ICON.cover}<span>${esc(on_ ? e.manifest.name : 'Capa')}</span>`;
-  stage.pick.setAttribute('aria-label', `Visual: ${on_ ? e.manifest.name : 'capa do álbum'}. Trocar`);
+  stage.pick.innerHTML = `${on_ ? ICON.visualizer : ICON.cover}<span>${esc(on_ ? nameOf(e) : trc('imagem', 'Capa'))}</span>`;
+  stage.pick.setAttribute('aria-label', tr`Visual: ${on_ ? nameOf(e) : tr('capa do álbum')}. Trocar`);
   const np = stage.np, shown = np.classList.contains('open') && !stage.cinema.hidden && !np.classList.contains('mode-milkdrop') && !np.classList.contains('mode-lyrics');
   if (on_ && shown) {
     if (vizFrame?.ext !== e) { unmount(vizFrame); vizFrame = mount(e, stage.slot, 'visualizer'); }
@@ -275,12 +279,12 @@ async function openPicker(anchor) {
   await ready();
   const vis = list('visualizer').filter((e) => e.enabled), panels = list('panel').filter((e) => e.enabled), cur = prefs.viz && exts.get(prefs.viz)?.enabled ? prefs.viz : '';
   menu(anchor, [
-    { label: 'Capa do álbum', icon: ICON.cover, hint: cur ? '' : 'Atual', action: () => chooseViz('') },
-    ...vis.map((e) => ({ label: e.manifest.name, icon: ICON.visualizer, hint: cur === e.manifest.id ? 'Atual' : '', action: () => chooseViz(e.manifest.id) })),
+    { label: tr('Capa do álbum'), icon: ICON.cover, hint: cur ? '' : tr('Atual'), action: () => chooseViz('') },
+    ...vis.map((e) => ({ label: nameOf(e), icon: ICON.visualizer, hint: cur === e.manifest.id ? tr('Atual') : '', action: () => chooseViz(e.manifest.id) })),
     panels.length ? '-' : null,
-    ...panels.map((e) => ({ label: e.manifest.name, icon: ICON.panel, hint: 'Painel', action: () => openPanel(e.manifest.id) })),
+    ...panels.map((e) => ({ label: nameOf(e), icon: ICON.panel, hint: tr('Painel'), action: () => openPanel(e.manifest.id) })),
     '-',
-    { label: 'Gerenciar extensões', icon: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>', action: () => { $('[data-act="close-np"]')?.click(); location.hash = '#/settings'; setTimeout(() => $('[data-ext-settings]')?.scrollIntoView({ block: 'start' }), 400); } },
+    { label: tr('Gerenciar extensões'), icon: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>', action: () => { $('[data-act="close-np"]')?.click(); location.hash = '#/settings'; setTimeout(() => $('[data-ext-settings]')?.scrollIntoView({ block: 'start' }), 400); } },
   ]);
 }
 
@@ -293,9 +297,9 @@ export async function openPanel(id) {
   closePanel();
   const el = document.createElement('aside');
   el.className = 'ext-drawer';
-  el.setAttribute('aria-label', `Extensão ${e.manifest.name}`);
-  el.innerHTML = `<header class="ext-drawer-h"><span class="meta"><span class="rt-tech dim">Extensão · ${esc(e.manifest.author)}</span><b>${esc(e.manifest.name)}</b></span>
-    <button class="ctl" data-ext-close aria-label="Fechar painel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="ext-drawer-body"></div>`;
+  el.setAttribute('aria-label', tr`Extensão ${nameOf(e)}`);
+  el.innerHTML = `<header class="ext-drawer-h"><span class="meta"><span class="rt-tech dim">${tr`Extensão · ${esc(e.manifest.author)}`}</span><b>${esc(nameOf(e))}</b></span>
+    <button class="ctl" data-ext-close aria-label="${tr('Fechar painel')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="ext-drawer-body"></div>`;
   document.body.append(el);
   const f = mount(e, $('.ext-drawer-body', el), 'panel');
   const onKey = (k) => { if (k.key === 'Escape' && !document.querySelector('.modal-wrap')) closePanel(); };
@@ -313,75 +317,75 @@ export function closePanel() {
 // ---------------------------------------------------------------- install / remove
 async function install(file) {
   if (!file) return;
-  if (file.size > MAX_FILE_BYTES) return toast('Arquivo grande demais (máximo 2 MB)', 'error');
+  if (file.size > MAX_FILE_BYTES) return toast(tr('Arquivo grande demais (máximo 2 MB)'), 'error');
   await ready();
   const html = await file.text();
   const p = parseManifest(html);
   if (!p.ok) {
-    return modal(`<p class="modal-kicker rt-tech">Instalar extensão</p><h2>Não deu para instalar</h2>
-      <p class="dim">${esc(file.name)} não é uma extensão válida:</p><ul class="ext-errs">${p.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    return modal(`<p class="modal-kicker rt-tech">${tr('Instalar extensão')}</p><h2>${tr('Não deu para instalar')}</h2>
+      <p class="dim">${tr`${esc(file.name)} não é uma extensão válida:`}</p><ul class="ext-errs">${p.errors.map((x) => `<li>${esc(trMsg(x))}</li>`).join('')}</ul>
       <div class="actions"><button class="btn-primary" data-close>Ok</button></div>`);
   }
   const m = p.manifest, old = exts.get(m.id), plan = installPlan(m, old && !old.builtin ? old.manifest : null, BUILTIN.map((n) => exts.get(n)?.manifest.id ?? n));
-  if (plan === 'builtin' || old?.builtin) return toast(`“${m.id}” é o nome de uma extensão que já vem no app`, 'error');
+  if (plan === 'builtin' || old?.builtin) return toast(tr`“${m.id}” é o nome de uma extensão que já vem no app`, 'error');
   const acc = describeAccess(m);
-  const verb = { new: 'Instalar', update: 'Atualizar', same: 'Reinstalar', downgrade: 'Voltar versão' }[plan];
-  modal(`<p class="modal-kicker rt-tech">${plan === 'new' ? 'Instalar extensão' : `Já instalada: v${esc(old.manifest.version)}`}</p>
+  const verb = { new: tr('Instalar'), update: tr('Atualizar'), same: tr('Reinstalar'), downgrade: tr('Voltar versão') }[plan];
+  modal(`<p class="modal-kicker rt-tech">${plan === 'new' ? tr('Instalar extensão') : tr`Já instalada: v${esc(old.manifest.version)}`}</p>
     <h2>${esc(m.name)}</h2>
-    <p class="dim">${TYPE_LABEL[m.type]} · por ${esc(m.author)} · v${esc(m.version)}</p>
+    <p class="dim">${tr`${trMsg(TYPE_LABEL[m.type])} · por ${esc(m.author)} · v${esc(m.version)}`}</p>
     ${m.description ? `<p>${esc(m.description)}</p>` : ''}
     <div class="ext-access">
-      <p class="rt-tech">Pode</p><ul>${acc.can.slice(0, 1).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-      ${m.permissions.map((perm) => `<label class="check"><input type="checkbox" data-grant="${esc(perm)}" checked> <span>${esc(acc.can[1 + m.permissions.indexOf(perm)])}</span></label>`).join('')}
-      <p class="rt-tech">Não pode</p><ul class="no">${acc.cannot.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <p class="rt-tech">${tr('Pode')}</p><ul>${acc.can.slice(0, 1).map((x) => `<li>${esc(trMsg(x))}</li>`).join('')}</ul>
+      ${m.permissions.map((perm) => `<label class="check"><input type="checkbox" data-grant="${esc(perm)}" checked> <span>${esc(trMsg(acc.can[1 + m.permissions.indexOf(perm)]))}</span></label>`).join('')}
+      <p class="rt-tech">${tr('Não pode')}</p><ul class="no">${acc.cannot.map((x) => `<li>${esc(trMsg(x))}</li>`).join('')}</ul>
     </div>
-    ${plan === 'downgrade' ? '<p class="hot small">Esta versão é mais antiga que a instalada.</p>' : ''}
-    <p class="dim small">Instale só extensões de quem você confia. Ela fica só neste aparelho.</p>
-    <div class="actions"><button class="btn-ghost" data-close>Cancelar</button><button class="btn-primary" data-ext-confirm>${verb}</button></div>`, {
+    ${plan === 'downgrade' ? `<p class="hot small">${tr('Esta versão é mais antiga que a instalada.')}</p>` : ''}
+    <p class="dim small">${tr('Instale só extensões de quem você confia. Ela fica só neste aparelho.')}</p>
+    <div class="actions"><button class="btn-ghost" data-close>${tr('Cancelar')}</button><button class="btn-primary" data-ext-confirm>${verb}</button></div>`, {
     onMount: (el, close) => $('[data-ext-confirm]', el).addEventListener('click', async () => {
       const granted = $$('[data-grant]', el).filter((c) => c.checked).map((c) => c.dataset.grant).filter((x) => m.permissions.includes(x));
-      try { await tx('readwrite', (s) => s.put({ id: m.id, html, granted, installedAt: Date.now() })); } catch (err) { return toast(`Não deu para salvar: ${err.message}`, 'error'); }
+      try { await tx('readwrite', (s) => s.put({ id: m.id, html, granted, installedAt: Date.now() })); } catch (err) { return toast(tr`Não deu para salvar: ${err.message}`, 'error'); }
       for (const f of [...frames]) if (f.ext.manifest.id === m.id) unmount(f);
       if (panel?.id === m.id) closePanel();
       exts.set(m.id, { manifest: m, html, builtin: false, granted, enabled: true });
       prefs.off = prefs.off.filter((x) => x !== m.id); savePrefs();
       close(); syncViz(); emit('extensions');
-      toast(m.type === 'visualizer' ? `${m.name} instalada. Escolha no Now Playing, sobre a capa` : `${m.name} instalada`);
+      toast(m.type === 'visualizer' ? tr`${m.name} instalada. Escolha no Now Playing, sobre a capa` : tr`${m.name} instalada`);
     }),
   });
 }
 function remove(id) {
   const e = exts.get(id); if (!e || e.builtin) return;
-  modal(`<p class="modal-kicker rt-tech">Remover extensão</p><h2>${esc(e.manifest.name)}</h2><p class="dim">Ela sai deste aparelho. Dá para instalar de novo a partir do arquivo.</p>
-    <div class="actions"><button class="btn-ghost" data-close>Cancelar</button><button class="btn-primary" data-ext-rm>Remover</button></div>`, {
+  modal(`<p class="modal-kicker rt-tech">${tr('Remover extensão')}</p><h2>${esc(e.manifest.name)}</h2><p class="dim">${tr('Ela sai deste aparelho. Dá para instalar de novo a partir do arquivo.')}</p>
+    <div class="actions"><button class="btn-ghost" data-close>${tr('Cancelar')}</button><button class="btn-primary" data-ext-rm>${tr('Remover')}</button></div>`, {
     onMount: (el, close) => $('[data-ext-rm]', el).addEventListener('click', async () => {
       for (const f of [...frames]) if (f.ext.manifest.id === id) unmount(f);
       if (panel?.id === id) closePanel();
       await tx('readwrite', (s) => s.delete(id)).catch(() => {});
       exts.delete(id);
       prefs.off = prefs.off.filter((x) => x !== id); if (prefs.viz === id) prefs.viz = ''; savePrefs();
-      close(); syncViz(); emit('extensions'); toast(`${e.manifest.name} removida`);
+      close(); syncViz(); emit('extensions'); toast(tr`${e.manifest.name} removida`);
     }),
   });
 }
 
 // ---------------------------------------------------------------- Ajustes → Extensões
 function access(e) {
-  if (hasPermission(e, 'player.control')) return 'Lê a música e o som · pode controlar o player';
-  if (e.manifest.permissions.includes('player.control')) return 'Lê a música e o som · controle do player não permitido';
-  return 'Só lê a música, a letra e o som';
+  if (hasPermission(e, 'player.control')) return tr('Lê a música e o som · pode controlar o player');
+  if (e.manifest.permissions.includes('player.control')) return tr('Lê a música e o som · controle do player não permitido');
+  return tr('Só lê a música, a letra e o som');
 }
 const row = (e) => {
   const m = e.manifest;
   return `<div class="ext-row${e.enabled ? '' : ' off'}" data-ext-id="${esc(m.id)}">
     <span class="ext-ic" aria-hidden="true">${ICON[m.type]}</span>
-    <span class="meta"><span class="t1">${esc(m.name)}${e.builtin ? ' <i class="ext-tag rt-tech">No app</i>' : ''}</span>
-      <span class="t2">${TYPE_LABEL[m.type]} · por ${esc(m.author)} · v${esc(m.version)}</span>
+    <span class="meta"><span class="t1">${esc(nameOf(e))}${e.builtin ? ` <i class="ext-tag rt-tech">${tr('No app')}</i>` : ''}</span>
+      <span class="t2">${tr`${trMsg(TYPE_LABEL[m.type])} · por ${esc(m.author)} · v${esc(m.version)}`}</span>
       <span class="t3">${esc(access(e))}</span></span>
     <span class="ext-acts">
-      ${m.type === 'panel' && e.enabled ? '<button class="btn-ghost" data-ext-open>Abrir</button>' : ''}
-      ${e.builtin ? '' : `<button class="ctl" data-ext-remove aria-label="Remover ${esc(m.name)}" title="Remover"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>`}
-      <label class="switch" title="${e.enabled ? 'Ligada' : 'Desligada'}"><input type="checkbox" data-ext-toggle ${e.enabled ? 'checked' : ''} aria-label="${esc(m.name)} ligada"><span></span></label>
+      ${m.type === 'panel' && e.enabled ? `<button class="btn-ghost" data-ext-open>${tr('Abrir')}</button>` : ''}
+      ${e.builtin ? '' : `<button class="ctl" data-ext-remove aria-label="${tr`Remover ${esc(m.name)}`}" title="${tr('Remover')}"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>`}
+      <label class="switch" title="${e.enabled ? tr('Ligada') : tr('Desligada')}"><input type="checkbox" data-ext-toggle ${e.enabled ? 'checked' : ''} aria-label="${esc(nameOf(e))}"><span></span></label>
     </span></div>`;
 };
 export async function mountSettings(el) {
@@ -389,12 +393,12 @@ export async function mountSettings(el) {
   await ready();
   const paint = () => {
     if (!el.isConnected) return off();
-    const all = list();
-    el.innerHTML = `<section class="panel-card ext-card"><h3>Extensões</h3>
-      <p class="dim small">Visualizadores e painéis rodam isolados: veem a música, a letra e o som, mas não abrem seus arquivos, não usam a internet e não leem os dados do app.</p>
+    const all = list(), added = all.filter((e) => !e.builtin).length;
+    el.innerHTML = `<section class="panel-card ext-card"><h3>${tr('Extensões')}</h3>
+      <p class="dim small">${tr('Visualizadores e painéis rodam isolados: veem a música, a letra e o som, mas não abrem seus arquivos, não usam a internet e não leem os dados do app.')}</p>
       <div class="ext-list">${all.map(row).join('')}</div>
-      <div class="actions"><label class="btn-ghost rt-tech file-btn">Instalar extensão<input type="file" accept=".html,.htm,text/html" data-ext-install hidden></label>
-      <span class="dim small">Arquivo .html · ${all.filter((e) => !e.builtin).length} instaladas</span></div></section>`;
+      <div class="actions"><label class="btn-ghost rt-tech file-btn">${tr('Instalar extensão')}<input type="file" accept=".html,.htm,text/html" data-ext-install hidden></label>
+      <span class="dim small">${tr('Arquivo .html')} · ${added === 1 ? tr('1 instalada') : tr`${added} instaladas`}</span></div></section>`;
   };
   const off = on('extensions', paint);
   paint();

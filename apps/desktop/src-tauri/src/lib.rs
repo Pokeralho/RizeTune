@@ -48,6 +48,40 @@ fn set_opacity(window: WebviewWindow, alpha: f64) {
     { let _ = (window, alpha); }
 }
 
+// ---------------------------------------------------------------- language of the native texts (tray, window titles, dialogs)
+static ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The page keeps the choice (`rt_lang`) and tells it on every load; until then the texts are in Portuguese.
+pub(crate) fn tr(pt: &'static str, en: &'static str) -> &'static str {
+    if ENGLISH.load(std::sync::atomic::Ordering::Relaxed) { en } else { pt }
+}
+
+/// The tray's items: id, Portuguese, English.
+const TRAY: [(&str, &str, &str); 7] = [
+    ("toggle", "Tocar / Pausar", "Play / Pause"),
+    ("prev", "Anterior", "Previous"),
+    ("next", "Próxima", "Next"),
+    ("mini", "Mini Player", "Mini Player"),
+    ("show", "Abrir janela", "Open window"),
+    ("server", "Trocar servidor…", "Change server…"),
+    ("quit", "Sair (parar a música)", "Quit (stop the music)"),
+];
+const APP_NAME: &str = if option_env!("RM_LOCAL").is_some() { "RizeTune Local" } else { "RizeTune" };
+fn tray_tip() -> String { format!("{APP_NAME} — {}", tr("tocando em segundo plano; clique para abrir", "playing in the background; click to open")) }
+
+struct TrayItems(Vec<MenuItem<tauri::Wry>>);
+
+#[tauri::command]
+fn set_lang(app: tauri::AppHandle, lang: String) {
+    ENGLISH.store(lang == "en", std::sync::atomic::Ordering::Relaxed);
+    if let Some(items) = app.try_state::<TrayItems>() {
+        for it in &items.0 {
+            if let Some((_, pt, en)) = TRAY.iter().find(|t| it.id().as_ref() == t.0) { let _ = it.set_text(tr(pt, en)); }
+        }
+    }
+    if let Some(t) = app.tray_by_id("main") { let _ = t.set_tooltip(Some(tray_tip())); }
+}
+
 // ---------------------------------------------------------------- auto-update (signed packages from GitHub Releases)
 #[derive(Default)]
 struct PendingUpdate(std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>);
@@ -61,12 +95,13 @@ impl PendingUpdate {
 fn offer_update(w: &tauri::Webview, v: &str) {
     // the version comes from the signed manifest, but it is still text going into a script
     let v: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || ".-+".contains(*c)).take(32).collect();
+    let (ready, now, later) = (tr("Versão {v} pronta", "Version {v} is ready").replace("{v}", &v), tr("Atualizar agora", "Update now"), tr("Depois", "Later"));
     let _ = w.eval(format!(r#"(() => {{
   const show = () => {{
   if (document.getElementById('rmUpd') || !document.body) return;
   const b = document.createElement('div'); b.id = 'rmUpd';
   b.style.cssText = 'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9999;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 16px;background:var(--sheet,#131111);border:1.5px solid var(--ink,#ece4d8);color:var(--ink,#ece4d8);font:600 13px var(--font-body,system-ui);box-shadow:4px 4px 0 var(--kakugan-deep,#5c0915)';
-  b.innerHTML = '<span><i style="display:inline-block;width:3px;height:12px;margin-right:8px;background:var(--kakugan,#e0142f);vertical-align:-1px"></i>Versão {v} pronta</span><button style="background:var(--kakugan-btn,#b8102a);color:var(--on-kakugan,#f4ede2);border:0;padding:8px 14px;font:700 12px var(--font-tech,system-ui);letter-spacing:.08em;text-transform:uppercase;cursor:pointer">Atualizar agora</button><button style="background:none;border:0;color:var(--ink-2,#a69e93);cursor:pointer;font:600 12px var(--font-body,system-ui)">Depois</button>';
+  b.innerHTML = '<span><i style="display:inline-block;width:3px;height:12px;margin-right:8px;background:var(--kakugan,#e0142f);vertical-align:-1px"></i>{ready}</span><button style="background:var(--kakugan-btn,#b8102a);color:var(--on-kakugan,#f4ede2);border:0;padding:8px 14px;font:700 12px var(--font-tech,system-ui);letter-spacing:.08em;text-transform:uppercase;cursor:pointer">{now}</button><button style="background:none;border:0;color:var(--ink-2,#a69e93);cursor:pointer;font:600 12px var(--font-body,system-ui)">{later}</button>';
   b.children[1].onclick = () => window.__TAURI__.core.invoke('apply_update');
   b.children[2].onclick = () => b.remove();
   document.body.append(b);
@@ -154,7 +189,7 @@ pub fn run() {
         .manage(PendingUpdate::default())
         .manage(discord::Presence::new())
         .invoke_handler(tauri::generate_handler![
-            set_opacity, apply_update, debug_log,
+            set_opacity, apply_update, debug_log, set_lang,
             online::yt_search, online::yt_list, online::yt_taste, online::yt_audio, online::yt_stream, online::yt_diag, ytlogin::yt_login_open, ytlogin::yt_login_status, ytlogin::yt_logout, online::read_audio,
             online::dl_list, online::dl_delete, online::dl_open, online::fetch_image, online::dz_api,
             imports::web_page, imports::spotify_playlist,
@@ -164,25 +199,20 @@ pub fn run() {
         .setup(|app| {
             let Some(win) = app.get_webview_window("main") else { return Ok(()) };
 
-            let play = MenuItem::with_id(app, "toggle", "Tocar / Pausar", true, None::<&str>)?;
-            let next = MenuItem::with_id(app, "next", "Próxima", true, None::<&str>)?;
-            let prev = MenuItem::with_id(app, "prev", "Anterior", true, None::<&str>)?;
-            let mini = MenuItem::with_id(app, "mini", "Mini Player", true, None::<&str>)?;
-            let showi = MenuItem::with_id(app, "show", "Abrir janela", true, None::<&str>)?;
-            let server = MenuItem::with_id(app, "server", "Trocar servidor…", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Sair (parar a música)", true, None::<&str>)?;
+            let items = TRAY.iter().map(|(id, pt, en)| MenuItem::with_id(app, *id, tr(pt, en), true, None::<&str>)).collect::<Result<Vec<_>, _>>()?;
+            let [play, prev, next, mini, showi, server, quit] = &items[..] else { unreachable!("TRAY has 7 items") };
             let sep = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             // RM_LOCAL=1 at build time → "RizeTune Local": the UI ships inside the app, no server to switch
             let local = option_env!("RM_LOCAL").is_some();
-            let name = if local { "RizeTune Local" } else { "RizeTune" };
-            let menu = if local { Menu::with_items(app, &[&play, &prev, &next, &sep, &mini, &showi, &sep2, &quit])? }
-                else { Menu::with_items(app, &[&play, &prev, &next, &sep, &mini, &showi, &server, &sep2, &quit])? };
+            let menu = if local { Menu::with_items(app, &[play, prev, next, &sep, mini, showi, &sep2, quit])? }
+                else { Menu::with_items(app, &[play, prev, next, &sep, mini, showi, server, &sep2, quit])? };
+            app.manage(TrayItems(items));
 
             let mut tray = TrayIconBuilder::with_id("main");
             if let Some(icon) = app.default_window_icon() { tray = tray.icon(icon.clone()); }
             let tray = tray
-                .tooltip(format!("{name} — tocando em segundo plano; clique para abrir"))
+                .tooltip(tray_tip())
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| {
@@ -215,8 +245,8 @@ pub fn run() {
                 Err(e) => eprintln!("[rizetune] bandeja indisponível ({e}); o X fecha o app"),
             }
 
-            let _ = win.set_title(name);
-            mixer::spawn(name);
+            let _ = win.set_title(APP_NAME);
+            mixer::spawn(APP_NAME);
             online::auto_update(app.handle().clone());
             watch_updates(app.handle().clone());
             Ok(())

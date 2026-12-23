@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="rizetune-extension" content='{"id":"espectro","name":"Espectro","version":"1.0.0","type":"visualizer","author":"RizeTune","description":"Barras de frequência limpas, nas cores do tema. Picos em vermelho.","permissions":[]}'>
+<meta name="rizetune-extension" content='{"id":"espectro","name":"Espectro","version":"2.0.0","type":"visualizer","author":"RizeTune","description":"Barras de frequência limpas, nas cores do tema. Picos em vermelho.","permissions":[]}'>
 <title>Espectro</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0a; }
@@ -12,12 +12,14 @@
 <body>
 <canvas id="c"></canvas>
 <script>
-// Espectro: log-spaced bars on a 4 px grid, fast attack / soft release, peak caps that hold and fall.
+// Espectro: log-spaced bars on a 4 px grid, fast attack / soft release, peak caps that hold and fall. The rhythm plays them:
+// a kick lifts the lows, a snare the middle, a hat the highs, a ripple leaves the lows on every kick, and the baseline counts the bar.
 const R = window.RizeTune;
 const cv = document.getElementById('c'), g = cv.getContext('2d', { alpha: false });
 let T = { bg: '#0b0a0a', fg: '#ece4d8', faint: '#8a8279', accent: '#e0142f', dark: true };
 let W = 0, H = 0, n = 48, vals = new Float32Array(n), caps = new Float32Array(n), hold = new Float32Array(n);
-let freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
+const Z = { kick: 0, snare: 0, hat: 0, drop: 0, kicks: 0, beats: 0, phase: 1, bar: 0, locked: false };
+let Q = Z, kicks = 0, ripple = 9, power = 0, freq = new Uint8Array(1024), fresh = -1e9, last = 0, raf = 0;
 
 function fit() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -31,7 +33,7 @@ function fit() {
 function theme(t) { if (t) { T = t; document.body.style.background = T.bg; } wake(); }
 R.on('hello', () => theme(R.theme));
 R.on('theme', theme);
-R.on('audio', (m) => { freq = m.freq; fresh = performance.now(); wake(); });
+R.on('audio', (m) => { freq = m.freq; Q = m.rhythm || Z; fresh = performance.now(); wake(); });
 R.on('state', wake);
 addEventListener('resize', fit);
 
@@ -42,10 +44,18 @@ function frame(now) {
   const live = now - fresh < 200;
   const b = live ? R.bands(freq, n, { min: 35, max: 16000 }) : null;
   const slow = R.reducedMotion;
+  if (!live) Q = Z;
+  if (Q.kicks !== kicks) { kicks = Q.kicks; if (live && !slow) { ripple = 0; power = 0.4 + 0.6 * Q.kick; } }
+  ripple += dt * 2.4;
   let energy = 0;
   for (let i = 0; i < n; i++) {
     // a gentle tilt: highs carry less energy than lows, lift them a little so the right side is not always empty
     let v = b ? Math.max(0, (b[i] - 0.06) / 0.94) ** 1.25 * (0.88 + 0.24 * i / n) : 0;
+    if (b && !slow) { // the hits, each in its own register, and the ripple that runs from the lows to the highs
+      const u = i / (n - 1), d = (u - ripple) / 0.05;
+      v *= 1 + 0.35 * Q.kick * Math.exp(-u * u * 22) + 0.30 * Q.snare * Math.exp(-((u - 0.5) ** 2) * 16) + 0.45 * Q.hat * Math.exp(-((1 - u) ** 2) * 16) + 0.25 * Q.drop;
+      v += 0.16 * power * Math.exp(-d * d) * Math.max(0, 1 - ripple) * Math.min(1, v * 6);
+    }
     v = Math.min(1, v);
     const k = v > vals[i] ? (slow ? 0.25 : 0.55) : (slow ? 0.06 : 0.12);
     vals[i] += (v - vals[i]) * Math.min(1, k * dt * 60);
@@ -72,6 +82,10 @@ function draw() {
     g.fillText(label, Math.round(x) + 4, base + 12);
   }
   g.fillText('HZ', W - padX - 14, base + 12);
+  if (Q.locked) { // the bar: four strokes, the one being played in the accent, fading until the next beat
+    const w = (W - padX * 2) / 4;
+    for (let i = 0; i < 4; i++) { g.fillStyle = i === Q.bar ? R.rgba(T.accent, R.reducedMotion ? 0.8 : 1 - 0.75 * Q.phase) : R.rgba(T.fg, 0.10); g.fillRect(Math.round(padX + i * w), base + 4, Math.round(w - 4), 2); }
+  }
   const hot = 0.72;
   for (let i = 0; i < n; i++) {
     const x = Math.round(padX + i * step + (step - bw) / 2), v = vals[i];

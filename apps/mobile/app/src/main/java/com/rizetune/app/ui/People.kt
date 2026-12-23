@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.Chat
 import com.rizetune.app.data.ChatPeer
@@ -76,24 +77,24 @@ object Invites {
     fun message(name: String, username: String, password: String): String {
         val app = App.instance
         val base = app.session.server.trimEnd('/')
-        val me = clean(ProfileStore.profile.value?.displayName?.takeIf { it.isNotBlank() } ?: app.session.user?.username ?: "Alguém")
+        val me = clean(ProfileStore.profile.value?.displayName?.takeIf { it.isNotBlank() } ?: app.session.user?.username ?: tr("Alguém", "Someone"))
         // generic for any self-hosted server: the server address comes from this session, the app from the public releases
         return listOf(
-            "*RizeTune* · convite",
+            tr("*RizeTune* · convite", "*RizeTune* · invite"),
             "",
-            "Oi, ${clean(name)}! *$me* te convidou para um servidor RizeTune — música auto-hospedada, só da nossa turma.",
+            tr("Oi, ${clean(name)}! *$me* te convidou para um servidor RizeTune — música auto-hospedada, só da nossa turma.", "Hi, ${clean(name)}! *$me* invited you to a RizeTune server: self-hosted music, just for our crew."),
             "",
-            "*1. Baixe o app* (Android, Windows, Linux e Mac)",
+            tr("*1. Baixe o app* (Android, Windows, Linux e Mac)", "*1. Get the app* (Android, Windows, Linux and Mac)"),
             "https://github.com/Pokeralho/RizeTune/releases/latest",
             "",
-            "*2. Servidor* (cole no app ao entrar)",
+            tr("*2. Servidor* (cole no app ao entrar)", "*2. Server* (paste it in the app when you log in)"),
             base,
             "",
-            "*3. Seu acesso*",
-            "Usuário: ```${clean(username)}```",
-            "Senha: ```${password.filter { it.isLetterOrDigit() || it == '-' }}```",
+            tr("*3. Seu acesso*", "*3. Your login*"),
+            tr("Usuário: ```${clean(username)}```", "Username: ```${clean(username)}```"),
+            tr("Senha: ```${password.filter { it.isLetterOrDigit() || it == '-' }}```", "Password: ```${password.filter { it.isLetterOrDigit() || it == '-' }}```"),
             "",
-            "_Depois de entrar, troque a senha em Ajustes._",
+            tr("_Depois de entrar, troque a senha em Ajustes._", "_After you log in, change your password in Settings._"),
         ).joinToString("\n")
     }
 
@@ -117,11 +118,11 @@ object Invites {
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
             try { ctx.startActivity(Intent(base).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: ActivityNotFoundException) {}
         }
-        ctx.startActivity(Intent.createChooser(base, "Enviar convite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(base, tr("Enviar convite", "Send invite")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun copy(ctx: Context, text: String) {
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Convite RizeTune", text))
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(tr("Convite RizeTune", "RizeTune invite"), text))
     }
 }
 
@@ -150,46 +151,46 @@ fun PeopleScreen() {
         scope.launch {
             runCatching { app.api.createInvite(n).toInvite() }
                 .onSuccess { fresh = it; name = ""; reload() }
-                .onFailure { app.store.toast.tryEmit(it.message ?: "Não deu pra criar o convite") }
+                .onFailure { app.store.toast.tryEmit(it.message ?: tr("Não deu pra criar o convite", "Couldn't create the invite")) }
             busy = false
         }
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
-            ScreenTitle("Amigos", "Amigos e gestos")
+            IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
+            ScreenTitle(tr("Amigos", "Friends"), tr("Amigos e gestos", "Friends and gestures"))
         }
         item {
             Panel {
-                Text("Chamar alguém", style = Type.h2)
-                Text("Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.", style = Type.sub)
-                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Nome", style = Type.tech) },
+                Text(tr("Chamar alguém", "Invite someone"), style = Type.h2)
+                Text(tr("Crie a conta e mande tudo numa mensagem só: o app, o usuário e a senha.", "Create the account and send everything in one message: the app, the username and the password."), style = Type.sub)
+                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text(tr("Nome", "Name"), style = Type.tech) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { create() }), colors = fieldColors(), modifier = Modifier.fillMaxWidth())
-                AccentButton(if (busy) "Criando…" else "Criar convite", Modifier.fillMaxWidth()) { create() }
+                AccentButton(if (busy) tr("Criando…", "Creating…") else tr("Criar convite", "Create invite"), Modifier.fillMaxWidth()) { create() }
             }
         }
         item {
             Column(Modifier.padding(top = 8.dp)) {
-                SectionHeader("Pessoas")
-                Text("Desenhe a letra com DOIS dedos em qualquer tela e a música que está tocando vai direto pra essa pessoa.", style = Type.sub, modifier = Modifier.padding(bottom = 4.dp))
+                SectionHeader(tr("Pessoas", "People"))
+                Text(tr("Desenhe a letra com DOIS dedos em qualquer tela e a música que está tocando vai direto pra essa pessoa.", "Draw the letter with TWO fingers on any screen and the song that is playing goes straight to that person."), style = Type.sub, modifier = Modifier.padding(bottom = 4.dp))
             }
         }
-        if (people.isEmpty()) item { EmptyNote("Ninguém por aqui ainda — chame alguém aí em cima.") }
+        if (people.isEmpty()) item { EmptyNote(tr("Ninguém por aqui ainda — chame alguém aí em cima.", "Nobody here yet. Invite someone up above.")) }
         itemsIndexed(people, key = { _, it -> it.id }) { i, p ->
             val inv = invitedIds[p.id]
             PersonRow(i + 1, p, inv, Gestures.keyFor(p.id).also { bindings.size },
                 onGesture = { picking = p },
                 onChat = { scope.launch { runCatching { Chat.conversationWith(p.id) }.onSuccess { Chat.openRequest.value = it; nav.tab(Route.Chats) } } },
-                onReset = inv?.let { { scope.launch { runCatching { app.api.resetInvite(it.id).toInvite() }.onSuccess { r -> fresh = r.copy(joined = it.joined) }.onFailure { e -> app.store.toast.tryEmit(e.message ?: "erro") } } } })
+                onReset = inv?.let { { scope.launch { runCatching { app.api.resetInvite(it.id).toInvite() }.onSuccess { r -> fresh = r.copy(joined = it.joined) }.onFailure { e -> app.store.toast.tryEmit(e.message ?: tr("erro", "error")) } } } })
         }
     }
 
     fresh?.let { inv ->
         InviteSheet(inv,
-            onWhatsApp = { withApk -> scope.launch { runCatching { Invites.whatsapp(ctx, Invites.message(inv.name, inv.username, inv.password!!), withApk) }.onFailure { app.store.toast.tryEmit("Não abriu o WhatsApp: ${it.message}") } } },
-            onCopy = { Invites.copy(ctx, Invites.message(inv.name, inv.username, inv.password!!)); app.store.toast.tryEmit("Convite copiado") },
+            onWhatsApp = { withApk -> scope.launch { runCatching { Invites.whatsapp(ctx, Invites.message(inv.name, inv.username, inv.password!!), withApk) }.onFailure { app.store.toast.tryEmit(tr("Não abriu o WhatsApp: ${it.message}", "Couldn't open WhatsApp: ${it.message}")) } } },
+            onCopy = { Invites.copy(ctx, Invites.message(inv.name, inv.username, inv.password!!)); app.store.toast.tryEmit(tr("Convite copiado", "Invite copied")) },
             onGesture = { fresh = null; picking = peers.firstOrNull { it.id == inv.id } ?: ChatPeer(inv.id, inv.username, inv.name, null) },
             onClose = { fresh = null })
     }
@@ -212,10 +213,10 @@ private fun PersonRow(n: Int, p: ChatPeer, inv: Invite?, gesture: String?, onGes
         PeerAvatar(p, 40)
         Column(Modifier.weight(1f)) {
             Text(p.displayName, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val status = when { inv == null -> "@${p.username}"; inv.joined -> "@${p.username} · convidado por você"; else -> "@${p.username} · ainda não entrou" }
+            val status = when { inv == null -> "@${p.username}"; inv.joined -> tr("@${p.username} · convidado por você", "@${p.username} · invited by you"); else -> tr("@${p.username} · ainda não entrou", "@${p.username} · has not joined yet") }
             Text(status, style = Type.tech.copy(fontSize = Type.small(12), color = if (inv != null && !inv.joined) Rize.Kakugan else Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (onReset != null) Text("Nova senha", style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)), maxLines = 1, modifier = Modifier.border(1.dp, Rize.Border, Corner).clickable(onClick = onReset).padding(horizontal = 8.dp, vertical = 6.dp))
+        if (onReset != null) Text(tr("Nova senha", "New password"), style = Type.tech.copy(color = Rize.TextMuted, fontSize = Type.small(12)), maxLines = 1, modifier = Modifier.border(1.dp, Rize.Border, Corner).clickable(onClick = onReset).padding(horizontal = 8.dp, vertical = 6.dp))
         GestureChip(gesture, onGesture)
     }
 }
@@ -256,21 +257,21 @@ private fun InviteSheet(inv: Invite, onWhatsApp: (Boolean) -> Unit, onCopy: () -
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(20.dp).fillMaxWidth().inkDialog().padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Kicker(if (inv.joined) "Nova senha" else "Convite pronto")
+            Kicker(if (inv.joined) tr("Nova senha", "New password") else tr("Convite pronto", "Invite ready"))
             Text(inv.name, style = Type.display.copy(fontSize = Type.big(34)), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Column(Modifier.fillMaxWidth().clip(Corner).background(Rize.Void).border(1.dp, Rize.Border, Corner).screentone(alpha = 0.05f).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Cred("Usuário", inv.username); Cred("Senha", inv.password ?: "—")
+                Cred(tr("Usuário", "Username"), inv.username); Cred(tr("Senha", "Password"), inv.password ?: "—")
             }
-            Text("A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.", style = Type.sub)
-            AccentButton("Enviar no WhatsApp", Modifier.fillMaxWidth()) { onWhatsApp(false) }
+            Text(tr("A senha só aparece agora. Mande pelo WhatsApp e pronto — dá pra gerar outra depois se perder.", "The password is only shown now. Send it on WhatsApp and you're done — you can create another one later if it gets lost."), style = Type.sub)
+            AccentButton(tr("Enviar no WhatsApp", "Send on WhatsApp"), Modifier.fillMaxWidth()) { onWhatsApp(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                SoftButton("Mandar o APK", Modifier.weight(1f)) { onWhatsApp(true) }
-                SoftButton("Copiar", Modifier.weight(1f), onClick = onCopy)
+                SoftButton(tr("Mandar o APK", "Send the APK"), Modifier.weight(1f)) { onWhatsApp(true) }
+                SoftButton(tr("Copiar", "Copy"), Modifier.weight(1f), onClick = onCopy)
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                GhostButton("Escolher gesto", color = Rize.Kakugan, onClick = onGesture)
+                GhostButton(tr("Escolher gesto", "Choose gesture"), color = Rize.Kakugan, onClick = onGesture)
                 Spacer(Modifier.weight(1f))
-                GhostButton("Pronto", onClick = onClose)
+                GhostButton(tr("Pronto", "Done"), onClick = onClose)
             }
         }
     }
@@ -305,16 +306,16 @@ private fun GesturePicker(p: ChatPeer, onClose: () -> Unit) {
     val current = Gestures.keyFor(p.id).also { bindings.size }
     fun bind(key: String?, drawn: List<Offset>? = null) = scope.launch {
         runCatching { Gestures.bind(key ?: current ?: return@launch, if (key == null) null else p.id, drawn) }
-            .onSuccess { haptic(Haptic.Success); app.store.toast.tryEmit(if (key == null) "Gesto removido" else "Pronto: desenhe com dois dedos pra mandar pra ${p.displayName}"); onClose() }
-            .onFailure { app.store.toast.tryEmit(it.message ?: "Não salvou") }
+            .onSuccess { haptic(Haptic.Success); app.store.toast.tryEmit(if (key == null) tr("Gesto removido", "Gesture removed") else tr("Pronto: desenhe com dois dedos pra mandar pra ${p.displayName}", "Done: draw it with two fingers to send to ${p.displayName}")); onClose() }
+            .onFailure { app.store.toast.tryEmit(it.message ?: tr("Não salvou", "Not saved")) }
     }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(16.dp).fillMaxWidth().inkDialog().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Kicker("Gesto")
-            Text("Pra ${p.displayName}", style = Type.h2.copy(fontSize = Type.big(24)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Kicker(tr("Gesto", "Gesture"))
+            Text(tr("Pra ${p.displayName}", "For ${p.displayName}"), style = Type.h2.copy(fontSize = Type.big(24)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!drawing) {
-                Text("Escolha uma letra. O ponto mostra por onde começar.", style = Type.sub)
+                Text(tr("Escolha uma letra. O ponto mostra por onde começar.", "Choose a letter. The dot shows where to start."), style = Type.sub)
                 val letters = Gestures.LETTERS.keys.toList()
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     letters.chunked(6).forEach { row ->
@@ -328,22 +329,22 @@ private fun GesturePicker(p: ChatPeer, onClose: () -> Unit) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    GhostButton("Desenhar", color = Rize.Kakugan) { drawing = true; stroke = emptyList() }
+                    GhostButton(tr("Desenhar", "Draw"), color = Rize.Kakugan) { drawing = true; stroke = emptyList() }
                     Spacer(Modifier.weight(1f))
-                    if (current != null) { GhostButton("Remover", color = Rize.Error) { bind(null) }; Spacer(Modifier.width(8.dp)) }
-                    GhostButton("Fechar", onClick = onClose)
+                    if (current != null) { GhostButton(tr("Remover", "Remove"), color = Rize.Error) { bind(null) }; Spacer(Modifier.width(8.dp)) }
+                    GhostButton(tr("Fechar", "Close"), onClick = onClose)
                 }
             } else {
-                Text("Desenhe com um dedo, de uma vez só. Depois é só repetir com dois dedos em qualquer tela.", style = Type.sub)
+                Text(tr("Desenhe com um dedo, de uma vez só. Depois é só repetir com dois dedos em qualquer tela.", "Draw with one finger, in a single stroke. Then just repeat it with two fingers on any screen."), style = Type.sub)
                 DrawPad(stroke) { stroke = it }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    GhostButton("Voltar") { drawing = false }
+                    GhostButton(tr("Voltar", "Back")) { drawing = false }
                     Spacer(Modifier.weight(1f))
-                    GhostButton("Limpar") { stroke = emptyList() }
+                    GhostButton(tr("Limpar", "Clear")) { stroke = emptyList() }
                     Spacer(Modifier.width(8.dp))
-                    AccentButton("Usar") {
+                    AccentButton(tr("Usar", "Use")) {
                         val len = (1 until stroke.size).sumOf { (stroke[it] - stroke[it - 1]).getDistance().toDouble() }
-                        if (stroke.size < 8 || len < 120) app.store.toast.tryEmit("Desenhe um traço maior") else bind(Gestures.nextCustomKey(), stroke)
+                        if (stroke.size < 8 || len < 120) app.store.toast.tryEmit(tr("Desenhe um traço maior", "Draw a longer stroke")) else bind(Gestures.nextCustomKey(), stroke)
                     }
                 }
             }
@@ -380,7 +381,7 @@ private fun DrawPad(stroke: List<Offset>, onStroke: (List<Offset>) -> Unit) {
                 onDragCancel = { live = emptyList() },
             )
         }, contentAlignment = Alignment.Center) {
-        AnimatedVisibility(shown.isEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) { Text("Desenhe aqui", style = Type.tech.copy(color = Rize.TextMuted)) }
+        AnimatedVisibility(shown.isEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) { Text(tr("Desenhe aqui", "Draw here"), style = Type.tech.copy(color = Rize.TextMuted)) }
         Canvas(Modifier.fillMaxSize()) {
             if (shown.size > 1) {
                 val path = Path().apply { moveTo(shown[0].x, shown[0].y); shown.drop(1).forEach { lineTo(it.x, it.y) } }
@@ -406,8 +407,8 @@ fun PeopleEntry(modifier: Modifier = Modifier) {
             people.take(3).forEachIndexed { i, p -> Box(Modifier.offset(x = (18 * i).dp).border(2.dp, Rize.Surface, CircleShape)) { PeerAvatar(p, 34) } }
         }
         Column(Modifier.weight(1f)) {
-            Text("Amigos e gestos", style = Type.h2.copy(fontSize = Type.big(18)))
-            Text("Convide pelo WhatsApp · uma letra pra cada pessoa", style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr("Amigos e gestos", "Friends and gestures"), style = Type.h2.copy(fontSize = Type.big(18)))
+            Text(tr("Convide pelo WhatsApp · uma letra pra cada pessoa", "Invite on WhatsApp · a letter for each person"), style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

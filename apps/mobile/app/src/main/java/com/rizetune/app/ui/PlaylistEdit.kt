@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.data.aboutLabel
+import com.rizetune.app.tr
 import com.rizetune.app.App
 import com.rizetune.app.data.Playlist
 import com.rizetune.app.ui.theme.*
@@ -34,7 +36,7 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     var name by remember { mutableStateOf(p.name) }
-    var about by remember { mutableStateOf(p.description ?: "") }
+    var about by remember { mutableStateOf(p.description?.let(::aboutLabel) ?: "") }
     var collab by remember { mutableStateOf(p.collaborative) }
     var color by remember { mutableStateOf(p.color ?: "") }
     var cover by remember { mutableStateOf(if (p.customCover) p.covers.firstOrNull() else null) }
@@ -57,14 +59,14 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
 
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, containerColor = Rize.Surface, shape = Corner,
         modifier = Modifier.border(1.5.dp, Rize.Kakugan, Corner),
-        title = { Text("Excluir “${p.name}”?", style = Type.h2) },
-        text = { Text("A playlist some para todo mundo. As músicas continuam no acervo.", style = Type.sub) },
-        confirmButton = { AccentButton("Excluir") { confirmDelete = false; scope.launch { runCatching { app.api.deletePlaylist(p.id) }.onSuccess { app.store.toast.tryEmit("Playlist excluída"); onDone(true) }.onFailure { err = it.message } } } },
-        dismissButton = { GhostButton("Cancelar") { confirmDelete = false } })
+        title = { Text(tr("Excluir “${p.name}”?", "Delete “${p.name}”?"), style = Type.h2) },
+        text = { Text(tr("A playlist some para todo mundo. As músicas continuam no acervo.", "The playlist disappears for everyone. The songs stay in the library."), style = Type.sub) },
+        confirmButton = { AccentButton(tr("Excluir", "Delete")) { confirmDelete = false; scope.launch { runCatching { app.api.deletePlaylist(p.id) }.onSuccess { app.store.toast.tryEmit(tr("Playlist excluída", "Playlist deleted")); onDone(true) }.onFailure { err = it.message } } } },
+        dismissButton = { GhostButton(tr("Cancelar", "Cancel")) { confirmDelete = false } })
 
     AlertDialog(onDismissRequest = { if (!busy) onDone(false) }, containerColor = Rize.Surface, shape = Corner,
         modifier = Modifier.border(1.5.dp, Rize.Text.copy(alpha = 0.6f), Corner),
-        title = { Column { Kicker("Playlist"); Text("Editar", style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
+        title = { Column { Kicker("Playlist"); Text(tr("Editar", "Edit"), style = Type.h2, modifier = Modifier.padding(top = 6.dp)) } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -74,43 +76,43 @@ fun PlaylistEditDialog(p: Playlist, onDone: (deleted: Boolean) -> Unit) {
                         if (coverBusy) Countdown(compact = true, modifier = Modifier.background(Rize.Void).padding(4.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GhostButton(if (cover != null) "Trocar capa" else "Escolher capa") { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                        if (cover != null) GhostButton("Capa automática", color = Rize.TextMuted) {
+                        GhostButton(if (cover != null) tr("Trocar capa", "Change cover") else tr("Escolher capa", "Choose cover")) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        if (cover != null) GhostButton(tr("Capa automática", "Automatic cover"), color = Rize.TextMuted) {
                             scope.launch { runCatching { app.api.removePlaylistCover(p.id) }.onSuccess { cover = null } }
                         }
                     }
                 }
-                OutlinedTextField(name, { name = it.take(100) }, label = { Text("Nome", style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(about, { about = it.take(500) }, label = { Text("Descrição", style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                Text("COR", style = Type.tech.copy(color = Rize.TextMuted))
+                OutlinedTextField(name, { name = it.take(100) }, label = { Text(tr("Nome", "Name"), style = Type.tech) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(about, { about = it.take(500) }, label = { Text(tr("Descrição", "Description"), style = Type.tech) }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                Text(tr("COR", "COLOR"), style = Type.tech.copy(color = Rize.TextMuted))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in SWATCHES) {
                         val col = if (c.isEmpty()) Rize.Surface else Color(android.graphics.Color.parseColor(c))
                         Box(Modifier.size(34.dp).background(col)
                             .border(if (color == c) 3.dp else 1.5.dp, if (color == c) Rize.Text else Rize.Border, Corner)
                             .clickable { haptic(Haptic.Tick); color = c }, contentAlignment = Alignment.Center) {
-                            if (c.isEmpty()) Text("Sem", style = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted))
+                            if (c.isEmpty()) Text(tr("Sem", "None"), style = Type.tech.copy(fontSize = Type.small(12), color = Rize.TextMuted))
                         }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().drawLedgerRule().padding(vertical = 8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("Colaborativa", style = Type.title); Text("Quem usa o servidor pode adicionar músicas", style = Type.sub) }
+                    Column(Modifier.weight(1f)) { Text(tr("Colaborativa", "Collaborative"), style = Type.title); Text(tr("Quem usa o servidor pode adicionar músicas", "Anyone on the server can add songs"), style = Type.sub) }
                     InkSwitch(collab, { collab = it })
                 }
                 err?.let { Text(it, style = Type.sub.copy(color = Rize.Error)) }
-                GhostButton("Excluir playlist", color = Rize.Error) { confirmDelete = true }
+                GhostButton(tr("Excluir playlist", "Delete playlist"), color = Rize.Error) { confirmDelete = true }
             }
         },
         confirmButton = {
-            AccentButton(if (busy) "Salvando…" else "Salvar") {
+            AccentButton(if (busy) tr("Salvando…", "Saving…") else tr("Salvar", "Save")) {
                 if (busy || name.isBlank()) return@AccentButton
                 busy = true; err = null
                 scope.launch {
-                    runCatching { app.api.updatePlaylist(p.id, name.trim(), about.trim(), collab, color) }
+                    runCatching { app.api.updatePlaylist(p.id, name.trim(), if (about == p.description?.let(::aboutLabel)) p.description else about.trim(), collab, color) }
                         .onSuccess { haptic(Haptic.Success); app.refresh(); onDone(false) }
                         .onFailure { err = it.message; busy = false }
                 }
             }
         },
-        dismissButton = { GhostButton("Cancelar") { if (!busy) onDone(false) } })
+        dismissButton = { GhostButton(tr("Cancelar", "Cancel")) { if (!busy) onDone(false) } })
 }

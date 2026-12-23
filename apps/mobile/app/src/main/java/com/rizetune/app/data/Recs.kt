@@ -1,5 +1,7 @@
 package com.rizetune.app.data
 
+import com.rizetune.app.Phrase
+import com.rizetune.app.both
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.ceil
@@ -35,10 +37,12 @@ private fun flag(v: Any?) = v == true || (v is Number && v.toInt() != 0)
 private const val DAY = 86_400_000L
 private const val SESSION_GAP = 45 * 60_000L
 
-class Daypart(val key: String, val from: Int, val to: Int, val title: String, val at: String)
+class Daypart(val key: String, val from: Int, val to: Int, val name: Phrase, val usual: Phrase)
 val DAYPARTS = listOf(
-    Daypart("madrugada", 0, 6, "Sua madrugada", "de madrugada"), Daypart("manha", 6, 12, "Sua manhã", "de manhã"),
-    Daypart("tarde", 12, 18, "Sua tarde", "à tarde"), Daypart("noite", 18, 24, "Sua noite", "à noite"),
+    Daypart("madrugada", 0, 6, both("Sua madrugada", "Your late nights"), both("O que você costuma ouvir de madrugada", "What you usually play late at night")),
+    Daypart("manha", 6, 12, both("Sua manhã", "Your mornings"), both("O que você costuma ouvir de manhã", "What you usually play in the morning")),
+    Daypart("tarde", 12, 18, both("Sua tarde", "Your afternoons"), both("O que você costuma ouvir à tarde", "What you usually play in the afternoon")),
+    Daypart("noite", 18, 24, both("Sua noite", "Your evenings"), both("O que você costuma ouvir à noite", "What you usually play in the evening")),
 )
 fun daypartOf(hour: Int) = DAYPARTS.indexOfFirst { hour >= it.from && hour < it.to }
 
@@ -244,10 +248,18 @@ fun buildTaste(tracks: List<Track>, plays: List<Play>, likes: Set<Int>, grades: 
 }
 
 // ---------------------------------------------------------------- shelves
-/** A mix to play as a context. [daypart]: the time-of-day mix ("Agora"). */
-data class Mix(val key: String, val title: String, val sub: String, val tracks: List<Track>, val daypart: String? = null)
+/** A mix to play as a context. [daypart]: the time-of-day mix ("Agora"). [short]: its name on the dial. */
+data class Mix(val key: String, val name: Phrase, val about: Phrase, val tracks: List<Track>, val daypart: String? = null, val short: Phrase = name) {
+    val title get() = name.text
+    val sub get() = about.text
+    /** What the player shows as "Tocando de". */
+    val source get() = both("Mix • ${short.pt}", "Mix • ${short.en}")
+}
 /** A shelf of Início: songs or mixes. */
-data class Shelf(val key: String, val title: String, val sub: String? = null, val tracks: List<Track> = emptyList(), val mixes: List<Mix> = emptyList())
+data class Shelf(val key: String, val name: Phrase, val about: Phrase? = null, val tracks: List<Track> = emptyList(), val mixes: List<Mix> = emptyList()) {
+    val title get() = name.text
+    val sub get() = about?.text
+}
 /** [similarSeed] / [favourites]: what the online shelves would ask the internet about. */
 data class HomeFeed(val firstRun: Boolean, val shelves: List<Shelf>, val similarSeed: ArtistRef?, val favourites: List<String>)
 
@@ -258,7 +270,7 @@ private fun capPerArtist(list: List<Track>, per: Int): List<Track> {
     val c = HashMap<Int, Int>()
     return list.filter { val n = c[it.artist.id] ?: 0; c[it.artist.id] = n + 1; n < per }
 }
-private fun names(l: List<String>) = if (l.size <= 1) l.joinToString("") else l.dropLast(1).joinToString(", ") + " e " + l.last()
+private fun names(l: List<String>, and: String) = if (l.size <= 1) l.joinToString("") else l.dropLast(1).joinToString(", ") + " $and " + l.last()
 private fun List<Pair<Track, Double>>.ranked() = sortedByDescending { it.second }.map { it.first }
 
 /** "Continue de onde parou": songs played in the last two weeks, newest first (one just skipped is left out). */
@@ -320,7 +332,8 @@ fun dailyMixes(T: Taste, rng: () -> Double, count: Int = 4, size: Int = 30): Lis
         if (list.size < 6) continue
         members.take(3).forEach { used += it.id }
         val shown = members.filter { a -> list.any { it.artist.id == a.id } }.take(3).map { it.name }
-        mixes += Mix("mix-${seed.id}", "Mix de ${seed.name}", names(shown), shuffled(T, list, rng))
+        mixes += Mix("mix-${seed.id}", both("Mix de ${seed.name}", "${artistEn(seed.name)} mix"), both(names(shown, "e"), names(shown.map(::artistEn), "and")), shuffled(T, list, rng),
+            short = both(seed.name, artistEn(seed.name)))
     }
     return mixes
 }
@@ -331,7 +344,7 @@ fun daypartMix(T: Taste, hour: Int, rng: () -> Double, size: Int = 25): Mix? {
     val list = T.stats.entries.filter { (_, s) -> !skipsALot(s) && (s.parts[p] >= 2 || (s.parts[p] >= 1 && s.parts[p].toDouble() / s.n >= 0.5)) }
         .map { (id, s) -> T.byId.getValue(id) to s.parts[p] + 0.5 * T.affOf(id) + rng() * 0.5 }.ranked().take(size)
     if (list.size < 5) return null
-    return Mix("part-${part.key}", part.title, "O que você costuma ouvir ${part.at}", shuffled(T, list, rng), part.key)
+    return Mix("part-${part.key}", part.name, part.usual, shuffled(T, list, rng), part.key)
 }
 
 /** "Parecido com <artista>": a recent favourite (rotates daily) and songs of the artists closest to it. */
@@ -371,19 +384,20 @@ fun buildHome(
     val shelves = mutableListOf<Shelf>()
     val firstRun = T.events.size < 3 && likes.isEmpty() && grades.isEmpty()
     val cont = continueListening(T)
-    if (cont.isNotEmpty()) shelves += Shelf("continue", "Continue de onde parou", tracks = cont)
+    if (cont.isNotEmpty()) shelves += Shelf("continue", both("Continue de onde parou", "Pick up where you left off"), tracks = cont)
     val mixes = listOfNotNull(daypartMix(T, hour, rng)) + dailyMixes(T, rng)
-    if (mixes.isNotEmpty()) shelves += Shelf("mixes", "Feito para você", "Mixes do seu gosto, renovados todo dia", mixes = mixes)
+    if (mixes.isNotEmpty()) shelves += Shelf("mixes", both("Feito para você", "Made for you"), both("Mixes do seu gosto, renovados todo dia", "Mixes of your taste, refreshed every day"), mixes = mixes)
     val top = mostPlayed(T)
-    if (top.size >= 3) shelves += Shelf("top", "Suas mais tocadas", "Últimos 90 dias", top)
+    if (top.size >= 3) shelves += Shelf("top", both("Suas mais tocadas", "Your most played"), both("Últimos 90 dias", "Last 90 days"), top)
     val sim = similarTo(T, rng)
-    if (sim != null && sim.second.size >= 4) shelves += Shelf("similar", "Parecido com ${sim.first.name}", "Do seu acervo, perto do que você tem ouvido", sim.second)
+    if (sim != null && sim.second.size >= 4) shelves += Shelf("similar", both("Parecido com ${sim.first.name}", "Similar to ${artistEn(sim.first.name)}"),
+        both("Do seu acervo, perto do que você tem ouvido", "From your library, close to what you've been playing"), sim.second)
     val redis = rediscover(T, rng, 16, cont.mapTo(HashSet()) { it.id })
-    if (redis.size >= 3) shelves += Shelf("rediscover", "Redescubra", "Você amava, faz um mês que não toca", redis)
+    if (redis.size >= 3) shelves += Shelf("rediscover", both("Redescubra", "Rediscover"), both("Você amava, faz um mês que não toca", "You loved these, not played in a month"), redis)
     val high = highGrades(T)
-    if (high.size >= 3) shelves += Shelf("grades", "Notas altas", tracks = high)
+    if (high.size >= 3) shelves += Shelf("grades", both("Notas altas", "Highly rated"), tracks = high)
     val fresh = unheard(T, rng)
-    if (fresh.size >= 4) shelves += Shelf("unheard", "Ainda sem play", "Do seu acervo, com a sua cara", fresh)
+    if (fresh.size >= 4) shelves += Shelf("unheard", both("Ainda sem play", "Not played yet"), both("Do seu acervo, com a sua cara", "From your library, right up your alley"), fresh)
     return HomeFeed(firstRun, shelves, sim?.first, topArtists(T, 6).map { it.name })
 }
 
@@ -394,5 +408,5 @@ fun buildHome(
 fun homeFeed(tracks: List<Track>, plays: List<Play>?, recent: List<Track>, likes: Set<Int>, grades: Map<Int, Int>, now: Long, zone: ZoneId = ZoneId.systemDefault()): HomeFeed {
     val h = buildHome(tracks, plays.orEmpty(), likes, grades, now, zone)
     if (plays != null || recent.isEmpty()) return h
-    return h.copy(shelves = listOf(Shelf("continue", "Continue de onde parou", tracks = recent)) + h.shelves)
+    return h.copy(shelves = listOf(Shelf("continue", both("Continue de onde parou", "Pick up where you left off"), tracks = recent)) + h.shelves)
 }

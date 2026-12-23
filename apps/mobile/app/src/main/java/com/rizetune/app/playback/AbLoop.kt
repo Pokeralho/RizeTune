@@ -1,5 +1,6 @@
 package com.rizetune.app.playback
 
+import com.rizetune.app.tr
 import org.json.JSONArray
 import kotlin.math.roundToLong
 
@@ -44,13 +45,13 @@ object AbLoop {
 
     /** [durMs] ≤ 0 = length unknown (no upper bound). B past the end by up to half a second is taken as the end. */
     fun check(a: Long?, b: Long?, durMs: Long): Check {
-        if (a == null || a < 0) return Check.Bad('a', "Escreva o início em minutos e segundos, por exemplo 1:20")
-        if (b == null || b < 0) return Check.Bad('b', "Escreva o fim em minutos e segundos, por exemplo 1:40")
-        if (durMs > 0 && a >= durMs) return Check.Bad('a', "A música tem ${clock(durMs)}: o início precisa vir antes disso")
-        if (durMs > 0 && b > durMs + 500) return Check.Bad('b', "A música tem ${clock(durMs)}: o fim precisa vir antes disso")
+        if (a == null || a < 0) return Check.Bad('a', tr("Escreva o início em minutos e segundos, por exemplo 1:20", "Enter the start in minutes and seconds, for example 1:20"))
+        if (b == null || b < 0) return Check.Bad('b', tr("Escreva o fim em minutos e segundos, por exemplo 1:40", "Enter the end in minutes and seconds, for example 1:40"))
+        if (durMs > 0 && a >= durMs) return Check.Bad('a', tr("A música tem ${clock(durMs)}: o início precisa vir antes disso", "The song is ${clock(durMs)} long: the start must come before that"))
+        if (durMs > 0 && b > durMs + 500) return Check.Bad('b', tr("A música tem ${clock(durMs)}: o fim precisa vir antes disso", "The song is ${clock(durMs)} long: the end must come before that"))
         val end = if (durMs > 0) minOf(b, durMs) else b
-        if (end <= a) return Check.Bad('b', "O fim (B) precisa vir depois do início (A)")
-        if (end <= a + MIN_MS) return Check.Bad('b', "O trecho precisa ter mais de 1 segundo")
+        if (end <= a) return Check.Bad('b', tr("O fim (B) precisa vir depois do início (A)", "The end (B) must come after the start (A)"))
+        if (end <= a + MIN_MS) return Check.Bad('b', tr("O trecho precisa ter mais de 1 segundo", "The section has to be longer than 1 second"))
         return Check.Ok(Range(a, end))
     }
 

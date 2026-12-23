@@ -1,6 +1,7 @@
 // RizeTune Local — PC app only: the internet half of the mobile edition, with no server.
 //  • Deezer public catalog (clean title / artist / album / cover)  • YouTube search, playlists and Mix (yt-dlp in the app)
 //  • ▶ listen now (streamed through the app's local proxy)  • ⇩ download into Music/RizeTune (shows up in the library as "Baixadas")
+import { tr } from '../js/i18n.js';
 import { keyedId, kv, lib, norm, onlineId, plainWant } from './library.js';
 import { rank, friendly } from './match.js';
 import { artistKey, artistsFrom, freshFrom, mix, pickWeighted, songKey, songsFrom } from './taste.js';
@@ -28,7 +29,7 @@ export function dto(w) {
   const id = register(w);
   return {
     id, title: w.title, trackNo: null, discNo: null, durationMs: w.durationMs || null,
-    artist: { id: keyedId('ar', norm(w.artist)), name: w.artist }, album: { id: 0, title: w.album || 'Da internet', year: null, coverHash: w.cover ? 'url:' + w.cover : null },
+    artist: { id: keyedId('ar', norm(w.artist)), name: w.artist }, album: { id: 0, title: w.album || tr('Da internet'), year: null, coverHash: w.cover ? 'url:' + w.cover : null },
     audio: { container: 'M4A', codec: 'AAC', lossless: false, bitrate: 128000, sampleRate: 44100, bitDepth: null, channels: 2 },
     replayGain: {}, genre: null, hasWaveform: false, lyrics: 'ok', remote: true, online: true, ytUrl: w.ytUrl ?? null,
   };

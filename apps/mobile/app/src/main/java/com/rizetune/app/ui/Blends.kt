@@ -25,6 +25,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rizetune.app.data.trServer
+import com.rizetune.app.both
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.App
 import com.rizetune.app.data.Chat
 import com.rizetune.app.data.ChatPeer
@@ -53,34 +57,34 @@ fun BlendsSection() {
     val blends = list.orEmpty()
     val busyWith = blends.mapNotNull { it.peer("with")?.id }.toSet()
     val candidates = peers.filter { it.username != "admin" && it.id !in busyWith }
-    fun act(block: suspend () -> Unit, ok: String) = scope.launch { runCatching { block() }.onSuccess { haptic(Haptic.Success); app.store.toast.tryEmit(ok); tick++ }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+    fun act(block: suspend () -> Unit, ok: String) = scope.launch { runCatching { block() }.onSuccess { haptic(Haptic.Success); app.store.toast.tryEmit(ok); tick++ }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader("Blends")
-        if (list != null && blends.isEmpty()) Text("Junte o seu gosto com o de alguém numa mistura que muda todo dia. Chame uma pessoa abaixo.", style = Type.sub)
+        if (list != null && blends.isEmpty()) Text(tr("Junte o seu gosto com o de alguém numa mistura que muda todo dia. Chame uma pessoa abaixo.", "Mix your taste with someone else's in a blend that changes every day. Invite a person below."), style = Type.sub)
         blends.forEach { b ->
             val p = b.peer("with") ?: return@forEach
             when {
                 b.optString("status") == "active" -> BlendTile(p) { nav.go(Route.Blend(b.getInt("id"))) }
                 b.optBoolean("incoming") -> InviteTile(p,
-                    onAccept = { act({ app.api.acceptBlend(b.getInt("id")) }, "Blend com ${p.displayName} criado") },
-                    onDecline = { act({ app.api.declineBlend(b.getInt("id")) }, "Convite recusado") })
+                    onAccept = { act({ app.api.acceptBlend(b.getInt("id")) }, tr("Blend com ${p.displayName} criado", "Blend with ${p.displayName} created")) },
+                    onDecline = { act({ app.api.declineBlend(b.getInt("id")) }, tr("Convite recusado", "Invite declined")) })
                 else -> Row(Modifier.fillMaxWidth().inkPanel().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PeerAvatar(p, 38)
                     Column(Modifier.weight(1f)) {
                         Text(p.displayName, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Convite enviado · esperando", style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1)
+                        Text(tr("Convite enviado · esperando", "Invite sent · waiting"), style = Type.tech.copy(fontSize = Type.small(12)), maxLines = 1)
                     }
-                    GhostButton("Cancelar") { act({ app.api.leaveBlend(b.getInt("id")) }, "Convite cancelado") }
+                    GhostButton(tr("Cancelar", "Cancel")) { act({ app.api.leaveBlend(b.getInt("id")) }, tr("Convite cancelado", "Invite canceled")) }
                 }
             }
         }
         if (candidates.isNotEmpty()) {
-            Text("Chamar pra um Blend", style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 4.dp))
+            Text(tr("Chamar pra um Blend", "Invite to a Blend"), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 4.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(candidates, key = { it.id }) { p ->
-                    Column(Modifier.width(76.dp).inkPanel().clickable { act({ app.api.inviteBlend(p.id) }, "Convite de Blend enviado pra ${p.displayName}") }.padding(vertical = 8.dp, horizontal = 4.dp),
+                    Column(Modifier.width(76.dp).inkPanel().clickable { act({ app.api.inviteBlend(p.id) }, tr("Convite de Blend enviado pra ${p.displayName}", "Blend invite sent to ${p.displayName}")) }.padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box { PeerAvatar(p, 48); Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(Corner).background(Rize.KakuganBtn).border(1.5.dp, Rize.Surface, Corner), contentAlignment = Alignment.Center) { Text("+", style = Type.tech.copy(color = Bone, fontSize = Type.small(12))) } }
                         Text(p.displayName, style = Type.tech.copy(fontSize = Type.small(12), color = Rize.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -100,8 +104,8 @@ private fun BlendTile(p: ChatPeer, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         PairAvatars(App.instance.session.user?.let { ChatPeer(it.id, it.username, ProfileStore.profile.value?.displayName ?: it.username, ProfileStore.profile.value?.avatarHash) }, p, 40)
         Column(Modifier.weight(1f)) {
-            Text("Você + ${p.displayName}", style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LiveMark("Mistura do dia pronta")
+            Text(tr("Você + ${p.displayName}", "You + ${p.displayName}"), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LiveMark(tr("Mistura do dia pronta", "Today's mix is ready"))
         }
     }
 }
@@ -113,14 +117,14 @@ private fun InviteTile(p: ChatPeer, onAccept: () -> Unit, onDecline: () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PeerAvatar(p, 44)
             Column(Modifier.weight(1f)) {
-                Kicker("Convite de Blend")
-                Text("${p.displayName} quer fazer um Blend", style = Type.title)
-                Text("Uma mistura dos dois gostos, nova todo dia.", style = Type.sub)
+                Kicker(tr("Convite de Blend", "Blend invite"))
+                Text(tr("${p.displayName} quer fazer um Blend", "${p.displayName} wants to make a Blend"), style = Type.title)
+                Text(tr("Uma mistura dos dois gostos, nova todo dia.", "A mix of both your tastes, new every day."), style = Type.sub)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentButton("Aceitar", Modifier.weight(1f), onClick = onAccept)
-            GhostButton("Agora não", onClick = onDecline)
+            AccentButton(tr("Aceitar", "Accept"), Modifier.weight(1f), onClick = onAccept)
+            GhostButton(tr("Agora não", "Not now"), onClick = onDecline)
         }
     }
 }
@@ -144,34 +148,34 @@ fun BlendScreen(id: Int) {
     val res by load(id) { app.api.blendDetail(id) }
     val d = res?.getOrNull()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (d == null) { item { IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() } }; item { Loading(res) }; return@LazyColumn }
+        if (d == null) { item { IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() } }; item { Loading(res) }; return@LazyColumn }
         val me = d.peer("me"); val other = d.peer("with")
         val mix = d.tracks("mix")
         // chapter mark: the numeral is the mix's track count (docs/DESIGN.md §4.1)
         item {
-            IconBtn(Ico.Back, "Voltar", tint = Rize.Text) { nav.back() }
-            ScreenTitle("Blend", "Você + ${other?.displayName ?: ""} · ${plural(mix.size, "faixa", "faixas")}")
+            IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
+            ScreenTitle("Blend", tr("Você + ${other?.displayName ?: ""} · ${plural(mix.size, "faixa", "faixas")}", "You + ${other?.displayName ?: ""} · ${plural(mix.size, "song", "songs")}"))
         }
         item { BlendHero(d, me, other) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AccentButton("Tocar a mistura", Modifier.weight(1f)) { if (mix.isNotEmpty()) { haptic(Haptic.Light); app.hub.playContext(mix, 0, "Blend • ${other?.displayName}") } }
-                GhostButton("Salvar") {
-                    scope.launch { runCatching { app.api.saveBlend(id) }.onSuccess { j -> haptic(Haptic.Success); app.refresh(); app.store.toast.tryEmit("Salvo: ${j.optString("name")}"); j.optInt("playlistId").takeIf { it > 0 }?.let { nav.go(Route.Playlist(it)) } }.onFailure { app.store.toast.tryEmit(it.message ?: "erro") } }
+                AccentButton(tr("Tocar a mistura", "Play the mix"), Modifier.weight(1f)) { if (mix.isNotEmpty()) { haptic(Haptic.Light); app.hub.playContext(mix, 0, both("Blend • ${other?.displayName}")) } }
+                GhostButton(tr("Salvar", "Save")) {
+                    scope.launch { runCatching { app.api.saveBlend(id) }.onSuccess { j -> haptic(Haptic.Success); app.refresh(); app.store.toast.tryEmit(tr("Salvo: ${j.optString("name")}", "Saved: ${j.optString("name")}")); j.optInt("playlistId").takeIf { it > 0 }?.let { nav.go(Route.Playlist(it)) } }.onFailure { app.store.toast.tryEmit(it.message ?: tr("erro", "error")) } }
                 }
             }
         }
         item { Breakdown(d.optJSONObject("breakdown") ?: JSONObject()) }
         d.optJSONObject("bridge")?.toTrack()?.let { bridge ->
             item {
-                Column(Modifier.fillMaxWidth().inkPanel().clickable { app.hub.playContext(listOf(bridge), 0, "Blend • música-ponte") }.padding(14.dp),
+                Column(Modifier.fillMaxWidth().inkPanel().clickable { app.hub.playContext(listOf(bridge), 0, both("Blend • música-ponte", "Blend • bridge song")) }.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Kicker("A música-ponte")
-                    Text("A que fica bem no meio do som de vocês dois.", style = Type.sub)
+                    Kicker(tr("A música-ponte", "The bridge song"))
+                    Text(tr("A que fica bem no meio do som de vocês dois.", "The one that sits right between your sounds."), style = Type.sub)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Cover(bridge.album.coverHash, 256, Modifier.size(64.dp).border(1.dp, Rize.Kakugan, Corner))
-                        Column(Modifier.weight(1f)) { Text(bridge.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(bridge.artist.name, style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        Box(Modifier.size(42.dp).clip(Corner).background(Rize.KakuganBtn), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(Ico.Play, "Tocar", tint = Rize.OnAccent, modifier = Modifier.size(20.dp)) }
+                        Column(Modifier.weight(1f)) { Text(bridge.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(bridge.artist.label, style = Type.tech, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Box(Modifier.size(42.dp).clip(Corner).background(Rize.KakuganBtn), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(Ico.Play, tr("Tocar", "Play"), tint = Rize.OnAccent, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -179,29 +183,29 @@ fun BlendScreen(id: Int) {
         val top = d.optJSONObject("topArtists")
         if (top != null && (top.optString("me").isNotBlank() || top.optString("them").isNotBlank())) item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TopArtist("Você não para de ouvir", top.optString("me").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
-                TopArtist("${other?.displayName} não para de ouvir", top.optString("them").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
+                TopArtist(tr("Você não para de ouvir", "You keep playing"), top.optString("me").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
+                TopArtist(tr("${other?.displayName} não para de ouvir", "${other?.displayName} keeps playing"), top.optString("them").takeIf { it.isNotBlank() && it != "null" } ?: "—", Modifier.weight(1f))
             }
         }
         val shared = d.optJSONArray("sharedArtists")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         if (shared.isNotEmpty()) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader("Artistas em comum")
+                SectionHeader(tr("Artistas em comum", "Artists in common"))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { shared.forEach { MChip(it, false) {} } }
             }
         }
-        listOf(Triple("Ponto de encontro", "vocês dois amam", d.tracks("meetingPoint")),
-            Triple("Pra você", "o que ${other?.displayName} ouve e você ainda não", d.tracks("forYou")),
-            Triple("Pra ${other?.displayName}", "o que você mostraria", d.tracks("forThem"))).forEach { (title, sub, ts) ->
+        listOf(Triple(tr("Ponto de encontro", "Meeting point"), tr("vocês dois amam", "you both love these"), d.tracks("meetingPoint")),
+            Triple(tr("Pra você", "For you"), tr("o que ${other?.displayName} ouve e você ainda não", "what ${other?.displayName} plays and you don't yet"), d.tracks("forYou")),
+            Triple(tr("Pra ${other?.displayName}", "For ${other?.displayName}"), tr("o que você mostraria", "what you'd show them"), d.tracks("forThem"))).forEach { (title, sub, ts) ->
             if (ts.isNotEmpty()) {
                 item { Column { SectionHeader(title); Text(sub, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.offset(y = (-6).dp)) } }
-                itemsIndexed(ts.take(6), key = { i, t -> "$title-${t.id}-$i" }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(ts, i, "Blend • ${title}") }) }
+                itemsIndexed(ts.take(6), key = { i, t -> "$title-${t.id}-$i" }) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(ts, i, both("Blend • ${title}")) }) }
             }
         }
-        if (!d.optBoolean("enoughData")) item { Text("Ouçam mais algumas músicas e o Blend fica bem mais certeiro.", style = Type.sub) }
+        if (!d.optBoolean("enoughData")) item { Text(tr("Ouçam mais algumas músicas e o Blend fica bem mais certeiro.", "Listen to a few more songs and the Blend gets much sharper."), style = Type.sub) }
         item {
-            GhostButton("Sair do Blend", color = Rize.Error) {
-                scope.launch { runCatching { app.api.leaveBlend(id) }.onSuccess { app.store.toast.tryEmit("Blend desfeito"); nav.back() } }
+            GhostButton(tr("Sair do Blend", "Leave Blend"), color = Rize.Error) {
+                scope.launch { runCatching { app.api.leaveBlend(id) }.onSuccess { app.store.toast.tryEmit(tr("Blend desfeito", "Blend ended")); nav.back() } }
             }
         }
     }
@@ -217,8 +221,8 @@ private fun BlendHero(d: JSONObject, me: ChatPeer?, other: ChatPeer?) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             PairAvatars(me, other, 48)
             Column(Modifier.weight(1f)) {
-                Text("Você + ${other?.displayName ?: ""}", style = Type.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Mistura de hoje · muda amanhã", style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1)
+                Text(tr("Você + ${other?.displayName ?: ""}", "You + ${other?.displayName ?: ""}"), style = Type.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Mistura de hoje · muda amanhã", "Today's mix · changes tomorrow"), style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1)
             }
         }
         Row(verticalAlignment = Alignment.Bottom) {
@@ -227,20 +231,20 @@ private fun BlendHero(d: JSONObject, me: ChatPeer?, other: ChatPeer?) {
             Spacer(Modifier.weight(1f))
             vibe?.let { v ->
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 12.dp).widthIn(max = 170.dp)) {
-                    Text(v.optString("label"), style = Type.tech.copy(color = Rize.Kakugan, fontSize = Type.small(14)))
-                    Text(v.optString("detail"), style = Type.sub.copy(fontSize = 12.sp), maxLines = 2)
+                    Text(trServer(v.optString("label")), style = Type.tech.copy(color = Rize.Kakugan, fontSize = Type.small(14)))
+                    Text(trServer(v.optString("detail")), style = Type.sub.copy(fontSize = 12.sp), maxLines = 2)
                 }
             }
         }
-        Text("de compatibilidade", style = Type.tech.copy(color = Rize.TextSecondary), modifier = Modifier.offset(y = (-14).dp))
+        Text(tr("de compatibilidade", "match"), style = Type.tech.copy(color = Rize.TextSecondary), modifier = Modifier.offset(y = (-14).dp))
     }
 }
 
 @Composable
 private fun Breakdown(b: JSONObject) {
-    val rows = listOf("Artistas" to b.optInt("artists"), "Gêneros" to b.optInt("genres"), "Energia" to b.optInt("energy"), "Ritmo" to b.optInt("tempo"))
+    val rows = listOf(tr("Artistas", "Artists") to b.optInt("artists"), tr("Gêneros", "Genres") to b.optInt("genres"), tr("Energia", "Energy") to b.optInt("energy"), tr("Ritmo", "Rhythm") to b.optInt("tempo"))
     Column(Modifier.fillMaxWidth().inkPanel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Onde vocês combinam", style = Type.h2)
+        Text(tr("Onde vocês combinam", "Where you match"), style = Type.h2)
         rows.forEachIndexed { i, (label, v) ->
             val p = remember { Animatable(0f) }
             LaunchedEffect(v) { kotlinx.coroutines.delay(60L * i); p.animateTo(v / 100f, tween(700, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))) }

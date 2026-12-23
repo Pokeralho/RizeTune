@@ -17,6 +17,10 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.rizetune.app.Phrase
+import com.rizetune.app.both
+import com.rizetune.app.tr
+import com.rizetune.app.data.label
 import com.rizetune.app.data.Api
 import com.rizetune.app.data.Track
 import com.rizetune.app.offline.Offline
@@ -45,13 +49,13 @@ const val SLEEP_END_OF_TRACK = -1
 data class PlayerUi(
     val track: Track? = null, val playing: Boolean = false, val buffering: Boolean = false,
     val queue: List<Track> = emptyList(), val index: Int = -1, val shuffle: Shuffle = Shuffle.OFF,
-    val source: String = "", val error: String? = null,
+    val source: Phrase = Phrase(""), val error: String? = null,
 )
 
 /** Shared Jam state as broadcast by the server. */
 data class JamState(
     val code: String, val members: List<Pair<Int, String>>, val online: Set<Int>, val trackId: Int?, val playing: Boolean,
-    val positionMs: Long, val anchor: Long, val queue: List<Triple<Int, String, String>>, val lastAction: String?,
+    val positionMs: Long, val anchor: Long, val queue: List<Triple<Int, String, String>>, val lastAction: Pair<String, String>?,
 )
 
 @OptIn(UnstableApi::class)
@@ -160,7 +164,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private fun item(t: Track): MediaItem = MediaItem.Builder()
         .setMediaId(t.id.toString())
         .setUri(t.localUri?.let(Uri::parse) ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.name).setAlbumTitle(t.album.title)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.label).setAlbumTitle(t.album.label)
             .setArtworkUri((t.localArt ?: api.coverUrl(t.album.coverHash, 512))?.let(Uri::parse)).setIsPlayable(true).build())
         .build()
 
@@ -248,7 +252,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         ab.value = Ab(t.id, s?.a, s?.b)
         if (s == null) { armLoop(); return }
         abSaved = AbLoop.touch(abSaved, t.id.toString()); abPersist()
-        toasts.tryEmit("Loop A-B lembrado: ${AbLoop.clock(s.a)} a ${AbLoop.clock(s.b)}")
+        toasts.tryEmit(tr("Loop A-B lembrado: ${AbLoop.clock(s.a)} a ${AbLoop.clock(s.b)}", "A-B loop remembered: ${AbLoop.clock(s.a)} to ${AbLoop.clock(s.b)}"))
         if (exo.currentPosition < 1000) loopBack(s.a) else abSync() // from the start: right at A; a handoff mid-song keeps its second
     }
 
@@ -286,7 +290,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     private fun abAllowed(): Boolean {
         if (!inJam()) return true
-        toasts.tryEmit("O loop A-B fica desligado durante um Jam"); return false
+        toasts.tryEmit(tr("O loop A-B fica desligado durante um Jam", "The A-B loop stays off during a Jam")); return false
     }
 
     /** Marca A or B at the playhead. With both marks the loop starts; a B at or past the playhead goes back to A. */
@@ -300,9 +304,9 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             val c = s.b?.let { AbLoop.check(at, it, dur) }
             if (c is AbLoop.Check.Ok) { abApply(t.id, c.range); return }
             ab.value = Ab(t.id, at, null); armLoop()   // a B that no longer fits after the new A is dropped
-            toasts.tryEmit("Início marcado em ${AbLoop.clock(at)} · agora marque o fim (B)")
+            toasts.tryEmit(tr("Início marcado em ${AbLoop.clock(at)} · agora marque o fim (B)", "Start marked at ${AbLoop.clock(at)} · now mark the end (B)"))
         } else {
-            val a = s.a ?: run { ab.value = Ab(t.id, null, at); armLoop(); toasts.tryEmit("Fim marcado em ${AbLoop.clock(at)} · agora marque o início (A)"); return }
+            val a = s.a ?: run { ab.value = Ab(t.id, null, at); armLoop(); toasts.tryEmit(tr("Fim marcado em ${AbLoop.clock(at)} · agora marque o início (A)", "End marked at ${AbLoop.clock(at)} · now mark the start (A)")); return }
             when (val c = AbLoop.check(a, at, dur)) {
                 is AbLoop.Check.Ok -> abApply(t.id, c.range)
                 is AbLoop.Check.Bad -> toasts.tryEmit(c.message)
@@ -312,8 +316,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     /** Typed times. Ok: the loop is on and, when the playhead is outside it, playback goes to A right away. */
     fun abSet(a: Long?, b: Long?): AbLoop.Check {
-        val t = current() ?: return AbLoop.Check.Bad('a', "Nada tocando")
-        if (!abAllowed()) return AbLoop.Check.Bad('a', "O loop A-B fica desligado durante um Jam")
+        val t = current() ?: return AbLoop.Check.Bad('a', tr("Nada tocando", "Nothing playing"))
+        if (!abAllowed()) return AbLoop.Check.Bad('a', tr("O loop A-B fica desligado durante um Jam", "The A-B loop stays off during a Jam"))
         val c = AbLoop.check(a, b, durationMs())
         if (c is AbLoop.Check.Ok) {
             if (exo.currentPosition < c.range.a) { ab.value = Ab(t.id, c.range.a, c.range.b); abStore(t.id, c.range); loopBack(c.range.a); abToast(c.range) }
@@ -328,7 +332,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         abSync()
         abToast(loop)
     }
-    private fun abToast(loop: AbLoop.Range) = toasts.tryEmit("Repetindo ${AbLoop.clock(loop.a)} a ${AbLoop.clock(loop.b)}")
+    private fun abToast(loop: AbLoop.Range) = toasts.tryEmit(tr("Repetindo ${AbLoop.clock(loop.a)} a ${AbLoop.clock(loop.b)}", "Repeating ${AbLoop.clock(loop.a)} to ${AbLoop.clock(loop.b)}"))
 
     /** Tirar loop: forget this song's marks (and its remembered loop). */
     fun abClear() {
@@ -336,7 +340,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         if (s.trackId != null) abStore(s.trackId, null)
         ab.value = Ab(current()?.id)
         armLoop()
-        toasts.tryEmit("Loop desfeito")
+        toasts.tryEmit(tr("Loop desfeito", "Loop removed"))
     }
 
     // ---------------------------------------------------------------- sleep timer (mirrors web setSleep): lives here, so it survives the UI closing
@@ -365,15 +369,15 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
     private fun sleepNow() {
         if (!wantsPlay()) return
-        if (jamSend != null) { pause(); toasts.tryEmit("Timer: boa noite"); return }
+        if (jamSend != null) { pause(); toasts.tryEmit(tr("Timer: boa noite", "Timer: good night")); return }
         // a slow 8 s fade, then pause (the next ▶ fades back in as usual)
-        fadeTo(0f, 8000) { if (exo.playWhenReady) exo.pause(); fadeLevel = 1f; pushVolume(); publish(); toasts.tryEmit("Timer: boa noite") }
+        fadeTo(0f, 8000) { if (exo.playWhenReady) exo.pause(); fadeLevel = 1f; pushVolume(); publish(); toasts.tryEmit(tr("Timer: boa noite", "Timer: good night")) }
     }
     private fun sleepEndOfTrack() {
         if (!sleep.value.endOfTrack) return
         exo.pauseAtEndOfMediaItems = false
         sleep.value = Sleep()
-        toasts.tryEmit("Timer: fim da faixa")
+        toasts.tryEmit(tr("Timer: fim da faixa", "Timer: end of the song"))
     }
 
     // ---------------------------------------------------------------- queue & shuffle
@@ -395,7 +399,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private var contextJob: Job? = null
 
     /** order: how to arrange the list (default: the user's shuffle setting). Only the latest call applies. */
-    fun playContext(list: List<Track>, index: Int, source: String, radio: Boolean = false, order: Shuffle = ui.value.shuffle) {
+    fun playContext(list: List<Track>, index: Int, source: Phrase, radio: Boolean = false, order: Shuffle = ui.value.shuffle) {
         if (list.isEmpty()) return
         radioOn = radio
         jamSend?.let { send -> send("jam.load", JSONObject().put("trackId", list[index.coerceIn(0, list.size - 1)].id).put("positionMs", 0)); return }
@@ -425,7 +429,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     fun addToQueue(list: List<Track>, next: Boolean) {
         jamSend?.let { send -> list.forEach { send("jam.enqueue", JSONObject().put("trackId", it.id)) }; return }
-        if (exo.mediaItemCount == 0) return playContext(list, 0, "Fila")
+        if (exo.mediaItemCount == 0) return playContext(list, 0, both("Fila", "Queue"))
         val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
         exo.addMediaItems(at, list.map(::item))
         tracks = tracks.toMutableList().apply { addAll(at.coerceAtMost(size), list) }
@@ -472,8 +476,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private var radioLoading = false
     /** Played from search: this track now, and a never-ending tail of similar songs after it. */
     fun playWithRadio(t: Track) {
-        if (jamSend != null) return playContext(listOf(t), 0, "Busca")
-        playContext(listOf(t), 0, "Rádio • ${t.title}", radio = true)
+        if (jamSend != null) return playContext(listOf(t), 0, both("Busca", "Search"))
+        playContext(listOf(t), 0, both("Rádio • ${t.title}", "Radio • ${t.title}"), radio = true)
         topUpRadio(force = true, seed = t)
     }
     private fun topUpRadio(force: Boolean = false, seed: Track? = null) {
@@ -504,7 +508,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         runCatching { api.radio(seed.id) }.onSuccess { list ->
             // the user picked something else while the radio loaded
             if (list.isEmpty() || inJam() || gen != queueGen) return@onSuccess
-            playContext(list, 0, "Rádio • ${seed.title}", order = Shuffle.OFF)
+            playContext(list, 0, both("Rádio • ${seed.title}", "Radio • ${seed.title}"), order = Shuffle.OFF)
         }
     }
 
@@ -537,7 +541,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     fun jumpTo(i: Int) { if (i in 0 until exo.mediaItemCount) { dipAround { exo.seekTo(i, 0); exo.play() }; if (!exo.isPlaying) exo.play() } }
 
     /** Load a list without touching shuffle state (Connect handoff / Jam). */
-    fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: String) {
+    fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: Phrase) {
         radioOn = false
         ++queueGen; contextJob?.cancel()
         tracks = list; original = list
@@ -604,7 +608,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             if (!isActive || loadingJamTrack != tid) return@launch
             loadingJamTrack = null
             val now = jam.value?.takeIf { it.trackId == tid } ?: return@launch
-            if (t != null) loadExternal(listOf(t), 0, expected(now).coerceAtLeast(0), now.playing && !jamHold, "Jam • ${now.code}")
+            if (t != null) loadExternal(listOf(t), 0, expected(now).coerceAtLeast(0), now.playing && !jamHold, both("Jam • ${now.code}"))
         }
     }
     private fun expected(j: JamState) = if (j.playing) j.positionMs + (serverNow() - j.anchor) else j.positionMs

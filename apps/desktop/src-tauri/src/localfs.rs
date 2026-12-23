@@ -74,7 +74,7 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<Value>, String> {
     use tauri_plugin_dialog::DialogExt;
     let picked = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
-        move || app.dialog().file().set_title("Escolha uma pasta de músicas").blocking_pick_folder()
+        move || app.dialog().file().set_title(crate::tr("Escolha uma pasta de músicas", "Choose a music folder")).blocking_pick_folder()
     }).await.map_err(|e| e.to_string())?;
     let Some(fp) = picked else { return Ok(None) };
     let dir = fp.into_path().map_err(|e| e.to_string())?.canonicalize().map_err(|e| e.to_string())?;
