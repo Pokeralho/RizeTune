@@ -9,6 +9,7 @@ globalThis.window ??= { RM_LOCAL: true };
 globalThis.location ??= { hostname: 'localhost', protocol: 'http:', origin: 'http://localhost' };
 globalThis.document ??= { querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {}, style: { setProperty() {} } }, body: { classList: { toggle() {}, contains: () => false } }, addEventListener() {} };
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { m: new Map(), getItem(k) { return this.m.get(k) ?? null; }, setItem(k, v) { this.m.set(k, String(v)); }, removeItem(k) { this.m.delete(k); } } });
+localStorage.setItem('rt_lang', 'pt-BR'); // not the language of the machine that runs the tests
 const L = await import('../../apps/web/local/library.js');
 const on = await import('../../apps/web/local/online.js');
 
