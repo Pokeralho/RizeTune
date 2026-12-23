@@ -105,7 +105,7 @@ Outfit and JetBrains Mono are not used. Lyrics: Inter 700, active line in `--ink
 | :--- | :--- |
 | On-demand recap (cards + PNG) | **Rize Recap** (CCG report) |
 | Social hub (Jam, Connect, Recap) | **Anteiku**, the café where everyone meets |
-| Procedural visualizer | **Kagune** (3D scaled tendrils around the cover, moved by the beat) |
+| Procedural visualizer | **Kagune** (3D scaled tendrils around the cover, moved by the beat); **Verse** (the line being sung is the window the spectrum is seen through) |
 | Warm EQ preset | **Anteiku Warm** |
 | Optional web ingestion | **Caçar** (hunt): optional yt-dlp web ingestion, off by default |
 | Theme sides | **Ghoul / Humano / CCG** |

@@ -9,6 +9,17 @@
 //   Names stay as they are: Jam, Connect, Blend, Recap, Anteiku, Kagune, Kakugan, Sintonia, Capa, Ghoul, CCG, Smart Shuffle.
 // Sentence case, short, no "please". Actions that open something else end in "…", like in Portuguese.
 export default {
+  // lyrics: Verso visualizer, picking them by hand (js/verse.js, js/player.js, local/api.js)
+  'Verso': 'Verse',
+  'Letra na tela': 'Lyrics on screen',
+  'Não consegui buscar a letra': 'Couldn\'t get the lyrics',
+  'Procurar letra': 'Find lyrics',
+  'Letra errada? Procurar outra': 'Wrong lyrics? Find others',
+  'Artista e música': 'Artist and song',
+  'no tempo da música': 'timed',
+  'só o texto': 'text only',
+  'Nada encontrado. Tente só o nome da música.': 'Nothing found. Try just the song name.',
+  'Não consegui buscar a letra. Tente de novo em instantes.': 'Couldn\'t get the lyrics. Try again in a moment.',
   // js/abloop.js
   'Loop A-B ligado, {0}': 'A-B loop on, {0}',
   'Loop A-B desligado': 'A-B loop off',

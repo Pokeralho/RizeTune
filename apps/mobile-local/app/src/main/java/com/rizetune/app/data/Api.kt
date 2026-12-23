@@ -40,6 +40,9 @@ import kotlin.math.abs
  * Smart Radio / Smart Shuffle / Rize Recap are computed here. The only optional network call is LRCLIB (lyrics).
  */
 
+/** How songs are matched to lyrics (LyricMatch.kt); answers kept by older rules are asked again. */
+private const val LYRICS_RULES = 2
+
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** What an import made: the new playlist and how much of the original came through ([missingOf] = songs the original has, when not all came). */
@@ -483,21 +486,47 @@ class Api(private val session: Session, private val ctx: Context) {
     /** Warm the lyrics of the song that just started, so the Letra tab opens instantly. */
     fun prefetchLyrics(t: Track) { bg.launch { catching { lyrics(t) } } }
 
+    /** Goes up when the user picks lyrics by hand: whoever shows them asks again. */
+    val lyricsPicked = MutableStateFlow(0)
+
+    private fun lyricsFile(key: String) = File(ctx.filesDir, "lyrics3/${md5(key)}.json").apply { parentFile?.mkdirs() }
+    private fun saveLyrics(key: String, text: String?, picked: Boolean = false) = lyricsFile(key).writeText(JSONObject().put("text", text ?: JSONObject.NULL).put("source", "LRCLIB")
+        .put("at", System.currentTimeMillis()).put("v", LYRICS_RULES).put("picked", picked).toString())
+
     private fun loadLyrics(t: Track, key: String): Lyrics {
+        val kept = runCatching { JSONObject(lyricsFile(key).readText()) }.getOrNull()
+        val old = kept?.takeIf { !it.isNull("text") }?.let { parseLrc(it.optString("text"), it.optString("source", "LRCLIB")) }
+        if (kept?.optBoolean("picked") == true && old != null) return old
         // the song's own lyrics (.lrc beside it, or embedded tags) always win over anything cached from the internet
         localLyrics(t)?.let { return parseLrc(it, LYRICS_FILE) }
-        val f = File(ctx.filesDir, "lyrics3/${md5(key)}.json").apply { parentFile?.mkdirs() }
-        runCatching { JSONObject(f.readText()) }.getOrNull()?.let { j ->
-            // a found text is kept forever; "not found" is retried after a day (LRCLIB keeps growing)
-            if (!j.isNull("text")) return parseLrc(j.optString("text"), j.optString("source", "LRCLIB"))
-            if (System.currentTimeMillis() - j.optLong("at") < 86_400_000L) return Lyrics(false, emptyList(), "none")
-        }
-        if (!onlineLyrics) return Lyrics(false, emptyList(), "off")
-        val res = fetchLrclib(t)
+        // timed lyrics stay; plain ones may get their times later, missing ones may appear (LRCLIB keeps growing)
+        val age = System.currentTimeMillis() - (kept?.optLong("at") ?: 0)
+        if (kept?.optInt("v") == LYRICS_RULES && (old?.synced == true || age < (if (old != null) 7 else 1) * 86_400_000L)) return old ?: Lyrics(false, emptyList(), "none")
+        if (!onlineLyrics) return old ?: Lyrics(false, emptyList(), "off")
+        val lrc = Lrclib(); val album = t.album.title.takeUnless { it == NO_ALBUM.pt || it == t.title }
+        val secs = (t.durationMs / 1000).takeIf { it > 0 }
+        val found = findLyrics(t.title, t.artist.name.takeUnless { it == NO_ARTIST.pt }, secs?.toDouble(), exact = { n ->
+            val q = mapOf("track_name" to n.title, "artist_name" to n.artist.orEmpty(), "duration" to secs.toString())
+            album?.let { lrc.get("get", q + ("album_name" to it)) }?.takeIf { l -> l.any { it.synced != null } } ?: lrc.get("get", q)
+        }, search = { lrc.get("search", it) })
         // network failure ≠ "no lyrics": only a real answer is cached
-        if (res.failed && res.text == null) return Lyrics(false, emptyList(), "error")
-        f.writeText(JSONObject().put("text", res.text ?: JSONObject.NULL).put("source", "LRCLIB").put("at", System.currentTimeMillis()).toString())
-        return parseLrc(res.text, "LRCLIB")
+        if (found == null && lrc.failed) return old ?: Lyrics(false, emptyList(), "error")
+        val text = found?.text ?: kept?.takeIf { old != null }?.optString("text")   // never lose lyrics that were already here
+        saveLyrics(key, text)
+        return parseLrc(text, "LRCLIB")
+    }
+
+    /** What LRCLIB has for the words the user typed. */
+    suspend fun searchLyrics(t: Track, q: String): List<LyricChoice> = withContext(Dispatchers.IO) {
+        val lrc = Lrclib(); val hits = lrc.get("search", mapOf("q" to q))
+        if (hits.isEmpty() && lrc.failed) throw ApiException(503, tr("Sem conexão para buscar a letra", "No connection to look for the lyrics"))
+        lyricChoices(hits, t.durationMs / 1000.0)
+    }
+    /** The user's choice stays with the song. */
+    suspend fun pickLyrics(t: Track, text: String) {
+        val key = lyricsKey(t.artist.name, t.title, t.durationMs)
+        withContext(Dispatchers.IO) { saveLyrics(key, text, picked = true) }
+        lyricsMem.remove(key); lyricsPicked.value++
     }
 
     /** Lyrics that ship with the song itself: a side-by-side .lrc file, or USLT (MP3) / LYRICS (FLAC) tags. */
@@ -535,52 +564,22 @@ class Api(private val session: Session, private val ctx: Context) {
         return g
     }
 
-    private class LrcResult(val text: String?, val failed: Boolean)
-    private fun fetchLrclib(t: Track): LrcResult {
+    /** LRCLIB for one lookup. [failed] tells "no answer" (network, too many requests) from "no such lyrics". */
+    private inner class Lrclib {
         var failed = false
-        fun get(path: String, q: Map<String, String>): String? = try {
+        fun get(path: String, q: Map<String, String>): List<LyricHit> = try {
             val url = "https://lrclib.net/api/$path".toHttpUrl().newBuilder().apply { q.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
             http.newCall(Request.Builder().url(url).header("User-Agent", "RizeTune-Local/1.2 (https://github.com/Pokeralho/RizeTune)").build()).execute().use {
-                when { it.isSuccessful -> it.body.string(); it.code == 404 -> null; else -> { failed = true; null } }
+                if (!it.isSuccessful) { if (it.code != 404) failed = true; return emptyList() }
+                val body = it.body.string()
+                if (path == "get") listOf(hit(JSONObject(body))) else JSONArray(body).map(::hit)
             }
-        } catch (e: Exception) { failed = true; null }
-        fun textOf(j: JSONObject): String? = j.optString("syncedLyrics").takeIf { !j.isNull("syncedLyrics") && it.isNotBlank() }
-            ?: j.optString("plainLyrics").takeIf { !j.isNull("plainLyrics") && it.isNotBlank() }
-            ?: if (j.optBoolean("instrumental")) "[00:00.00]♪ (instrumental)" else null
-
-        var artist = t.artist.name.takeUnless { it == NO_ARTIST.pt }
-        var title = cleanTitle(t.title)
-        // files named "Artist - Title" with no tags
-        if (artist == null && " - " in title) { artist = title.substringBefore(" - ").trim(); title = title.substringAfter(" - ").trim() }
-        val secs = (t.durationMs / 1000).takeIf { it > 0 }
-        val album = t.album.title.takeUnless { it == NO_ALBUM.pt || it == t.title }
-
-        if (artist != null) {
-            val q = mapOf("track_name" to title, "artist_name" to artist)
-            for (extra in listOfNotNull(
-                buildMap { album?.let { put("album_name", it) }; secs?.let { put("duration", it.toString()) } }.takeIf { album != null },
-                secs?.let { mapOf("duration" to it.toString()) },
-            )) get("get", q + extra)?.let { runCatching { textOf(JSONObject(it)) }.getOrNull() }?.let { return LrcResult(it, false) }
+        } catch (e: Exception) { failed = true; emptyList() }
+        private fun hit(j: JSONObject): LyricHit {
+            fun s(k: String) = if (j.isNull(k)) null else j.optString(k).takeIf { it.isNotBlank() }
+            return LyricHit(s("trackName") ?: s("name").orEmpty(), s("artistName").orEmpty(), j.optDouble("duration", 0.0).takeUnless { it.isNaN() } ?: 0.0, s("syncedLyrics"), s("plainLyrics"), s("albumName").orEmpty(), j.optBoolean("instrumental"))
         }
-        val queries = listOfNotNull(
-            artist?.let { mapOf("track_name" to title, "artist_name" to it) },
-            mapOf("q" to listOfNotNull(artist, title).joinToString(" ")),
-        )
-        for (q in queries) {
-            val arr = get("search", q)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: continue
-            val hits = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { textOf(it) != null }
-            // closest length wins (±15 s); synced lyrics preferred among equally close
-            val best = hits.filter { secs == null || abs(it.optDouble("duration", 0.0) - secs) <= 15 }
-                .minByOrNull { (if (secs == null) 0.0 else abs(it.optDouble("duration", 0.0) - secs)) + (if (it.isNull("syncedLyrics")) 5 else 0) }
-                ?: hits.firstOrNull().takeIf { secs == null }
-            best?.let { return LrcResult(textOf(it), false) }
-        }
-        return LrcResult(null, failed)
     }
-    private fun cleanTitle(s: String): String = s
-        .replace(Regex("""\s*[(\[][^)\]]*(official|video|vídeo|audio|áudio|lyric|letra|clipe|visualizer|hd|4k|remaster|ao vivo|live)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("""\s*[(\[]?\s*(feat\.?|ft\.?|featuring)\s.*$""", RegexOption.IGNORE_CASE), "")
-        .trim().ifEmpty { s }
 
     suspend fun waveform(id: Int): FloatArray = throw ApiException(404, tr("sem waveform", "no waveform"))
 

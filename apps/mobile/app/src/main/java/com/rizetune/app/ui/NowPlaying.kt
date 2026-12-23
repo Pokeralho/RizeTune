@@ -123,11 +123,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val c2 by animateColorAsState(m2, tween(700), label = "m2")
 
     var peaks by remember(t.id) { mutableStateOf<FloatArray?>(null) }
-    var lyrics by remember(t.id) { mutableStateOf<Lyrics?>(null) }
+    val lyrics = rememberLyrics(t)
     LaunchedEffect(t.id) {
         if (t.id < 0) return@LaunchedEffect // file from this phone: no server data
         peaks = app.offline.waveform(t.id) ?: if (t.hasWaveform) runCatching { app.api.waveform(t.id) }.getOrNull() else null
-        lyrics = app.offline.lyrics(t.id) ?: runCatching { app.api.lyrics(t.id) }.getOrNull()
     }
 
     // GPU-only ambient mesh; paused when not playing or with "Reduzir animações" (and Compose stops drawing in background)
@@ -252,6 +251,15 @@ private val LYRIC_THEMES = listOf(
         weight = androidx.compose.ui.text.font.FontWeight.Black),
     LyricTheme("clean", both("Clean"), { Rize.Text }, { Rize.Text.copy(alpha = 0.3f) }, { null }, blur = false, size = 26),
 )
+
+/** The song's lyrics: the downloaded copy first. A file from this phone has no server data. */
+@Composable
+internal fun rememberLyrics(t: Track): Lyrics? {
+    val app = App.instance
+    var lyrics by remember(t.id) { mutableStateOf(if (t.id < 0) Lyrics(false, emptyList(), "none") else null) }
+    LaunchedEffect(t.id) { if (t.id >= 0) lyrics = app.offline.lyrics(t.id) ?: runCatching { app.api.lyrics(t.id) }.getOrElse { Lyrics(false, emptyList(), "error") } }
+    return lyrics
+}
 
 /** SpiceLyrics-style: karaoke fill on the active verse, glow, depth blur by distance, faded edges,
  *  tap a verse to seek; manual scrolling pauses auto-follow for 4 s. A verse that wraps fills line by line, in reading order. */

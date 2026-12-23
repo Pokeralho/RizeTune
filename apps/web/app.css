@@ -584,6 +584,21 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 .kagune-card b { font: 700 clamp(20px, 3.4vmin, 38px)/1.05 var(--font-display); text-transform: var(--title-case); letter-spacing: var(--title-track); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kagune-card span { font: 500 clamp(13px, 1.7vmin, 18px)/1.3 var(--font-sans); color: #a69e93; }
 .np.ui-on .kagune-card { opacity: 0; }
+/* the verse over a visualizer; the song's name gives it the place */
+.np-verse { display: none; }
+.np.mode-milkdrop.viz-lyric-on:not(.mode-verse) .np-verse:not([hidden]) { position: absolute; inset: auto max(24px, 8vw) max(5vh, env(safe-area-inset-bottom)); z-index: 1; display: block; margin: 0; text-align: center; pointer-events: none; text-wrap: balance;
+  font: 700 clamp(24px, 5vmin, 60px)/1.08 var(--font-display); text-transform: var(--title-case); letter-spacing: var(--title-track); filter: drop-shadow(0 1px 10px #000) drop-shadow(0 0 2px #000); transition: opacity 200ms linear 200ms; } /* waits for the controls to leave */
+.np-verse span { --f: 0%; color: transparent; -webkit-background-clip: text; background-clip: text; -webkit-box-decoration-break: slice; box-decoration-break: slice; background-image: linear-gradient(90deg, #ece4d8 var(--f), rgba(236, 228, 216, 0.5) var(--f)); }
+.np.viz-lyric-on.has-verse .kagune-card, .np.mode-milkdrop.ui-on .np-verse { opacity: 0 !important; transition-delay: 0ms !important; }
+.viz-lyric { display: none; }
+.np.mode-verse .np-info { padding-top: 72px; } .np.mode-verse .np-info :is(h2, .np-badges, .shuffle-label), .np.mode-verse .np-info > p { display: none; } /* the words are the picture */
+.np.mode-milkdrop:not(.mode-verse) .viz-lyric { display: inline-flex; min-height: 32px; cursor: pointer; }
+.viz-lyric[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+.lyric-find { margin: 28px 0 0; } .lyric-empty + .lyric-find { text-align: center; margin-top: 16px; }
+.lf-list { display: grid; gap: 2px; min-height: 120px; align-content: start; }
+.lf-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 12px; text-align: left; border-radius: var(--r); color: var(--ink); }
+.lf-hit b, .lf-hit span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lf-hit span { grid-column: 1; color: var(--ink-2); font-size: 14px; } .lf-hit small { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--ink-2); }
+.lf-hit:hover, .lf-hit:focus-visible { background: var(--sheet-2); }
 
 /* ============================================================ lyrics: Inter 700, active in ink, others at 30 % */
 .lyrics-box { overflow-y: auto; scrollbar-width: none; padding: 30vh 0; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 78%, transparent); }

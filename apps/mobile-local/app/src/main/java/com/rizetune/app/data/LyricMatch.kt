@@ -1,0 +1,123 @@
+package com.rizetune.app.data
+
+import kotlin.math.abs
+import kotlin.math.min
+
+/*
+ * Which lyrics belong to a song. Titles come from uploads as often as from catalogues: "VMZ - Redento (Ichigo) [Prod. X] |
+ * Clipe Oficial". The web / PC app has the same rules in apps/web/local/lrc.js; change both. No Android types here.
+ */
+
+/** One answer of LRCLIB. */
+data class LyricHit(val title: String, val artist: String, val secs: Double, val synced: String?, val plain: String?, val album: String = "", val instrumental: Boolean = false)
+data class LyricName(val title: String, val artist: String?)
+data class LyricFound(val text: String, val synced: Boolean, val cost: Double)
+/** One line of the list to pick from by hand. */
+data class LyricChoice(val title: String, val artist: String, val secs: Double, val synced: Boolean, val text: String)
+
+/** Seconds: up to here the times of another cut still fit. */
+const val SAME_CUT = 8.0
+
+private val JUNK = Regex("""\b(official|oficial|clipe|video ?clipe|video|audio|lyrics?|letra|legendado|traducao|visuali[sz]er|hd|hq|4k|mv|m/v|amv|remaster(ed|izado)?|ao vivo|live|explicit|prod|beat|feat|ft|com|with|participacao)\b|\bpart\.(?!\s*\d)""")
+private val TAIL = Regex("""\s*(?:[(\[]\s*)?(?:\b(?:feat|ft|part|prod|c/)\.(?!\s*\d)|\b(?:feat|ft|featuring|participação|prod by|produced by)\s).*$""", RegexOption.IGNORE_CASE)
+private val CHANNEL = Regex("""\s*(- topic|vevo|\b(oficial|official|channel|canal|music|tv)\b)\s*$""", RegexOption.IGNORE_CASE)
+private val GROUP = Regex("""\s*[(\[][^()\[\]]*[)\]]""")
+private val HASHTAG = Regex("""#[\p{L}\p{N}_]+""")
+private val QUOTES = Regex("""["“”„«»]""")
+private val EDGES = Regex("""^[\s\-–—|:•.,]+|[\s\-–—|:•,]+$""")
+private val PARTS = Regex("""\s+[-–—|｜•]+\s+|\s*[|｜]\s*|\s*//\s*""")
+private val OTHERS = Regex(""",|&|;|/| x | feat\.? | ft\.? | part\. | e (?=[A-ZÀ-Ú])""")
+private val BLANKS = Regex("\\s+")
+private val DIGITS = Regex("\\d+")
+
+private fun tidy(s: String) = s.replace(HASHTAG, " ").replace(QUOTES, "").replace(BLANKS, " ").replace(EDGES, "").trim()
+private fun junk(s: String) = JUNK.containsMatchIn(norm(s))
+/** "Song (Official Video) [HD] feat. X" → "Song"; other brackets ("(Interlude)") stay. */
+fun cleanTitle(s: String): String = tidy(s.replace(GROUP) { if (junk(it.value)) "" else it.value }.replace(TAIL, "")).ifEmpty { s.trim() }
+private fun bare(s: String) = tidy(s.replace(GROUP, "")).ifEmpty { s }
+private fun joined(s: String?) = words(s.orEmpty()).joinToString("")
+private fun phrase(s: String) = " ${words(s).joinToString(" ")} "
+private fun mainArtist(a: String) = tidy(a.split(OTHERS, 2).first().replace(CHANNEL, ""))
+
+/** Whether two artist names share someone: the same main artist, or one named whole inside the other. */
+private fun sameArtist(a: String, b: String): Boolean {
+    val x = mainArtist(a); val y = mainArtist(b)
+    if (joined(x).isEmpty() || joined(y).isEmpty()) return false
+    return joined(x) == joined(y) || phrase(x) in phrase(b) || phrase(y) in phrase(a)
+}
+
+/** What the song may be called, likeliest first. An upload's title often carries the artist, in either order. */
+fun lyricNames(title: String, artist: String?): List<LyricName> {
+    val out = mutableListOf<LyricName>()
+    fun add(t: String, a: String?) {
+        val n = LyricName(tidy(t), a?.let(::mainArtist)?.ifEmpty { null })
+        if (n.title.isNotEmpty() && out.none { joined(it.title) == joined(n.title) && joined(it.artist) == joined(n.artist) }) out += n
+    }
+    val full = cleanTitle(title)
+    // "a - b | c": the parts, without the ones that only say what kind of upload it is
+    val parts = full.split(PARTS).map { tidy(it.replace(TAIL, "")) }.filter { p -> p.isNotEmpty() && !(junk(p) && words(p).all { DIGITS.matches(it) || junk(it) }) }
+    val own = parts.filter { !(artist != null && sameArtist(it, artist)) }
+    if (parts.size > 1 && own.isNotEmpty() && own.size < parts.size) own.take(2).forEach { add(it, artist); add(bare(it), artist) } // the artist was in the title
+    else if (parts.size > 1) { // someone else's channel: "Artist - Song", then "Song - Artist"
+        add(full, artist); add(bare(parts[1]), parts[0]); add(bare(parts[0]), parts[1]); add(bare(parts[0]), artist)
+    } else { val t = parts.firstOrNull() ?: full; add(t, artist); add(bare(t), artist) }
+    add(full, artist)
+    return out
+}
+
+/** The words to look a song up with by hand: its shortest name, without what an upload adds. */
+fun searchWords(title: String, artist: String?): String {
+    val names = lyricNames(title, artist); val first = names.firstOrNull() ?: return ""
+    return listOfNotNull(first.artist, names.filter { it.artist == first.artist }.minBy { it.title.length }.title).joinToString(" ")
+}
+
+/** Timed lyrics without their times: the words of another edit of the song, whose times would be wrong here. */
+fun untimed(lrc: String): String = parseLrc(lrc).lines.joinToString("\n") { it.text }
+
+/**
+ * The best answer for a song, or null. The title and the artist must match. When the length doesn't (a video with an
+ * intro, a sped-up edit) the words are still right, so they come without the times.
+ */
+fun pickLyrics(hits: List<LyricHit>, name: LyricName, secs: Double?): LyricFound? = hits.mapNotNull { h ->
+    val any = h.synced ?: h.plain ?: (if (h.instrumental) "[00:00.00]♪ (instrumental)" else return@mapNotNull null)
+    val want = words(name.title); val core = words(bare(name.title))
+    val hit = cleanTitle(h.title); val hw = words(hit); val hc = words(bare(hit))
+    val known = (want + words(name.artist.orEmpty()) + words(h.artist)).toSet()
+    val same = joined(hit) == joined(name.title) || joined(bare(hit)) == joined(bare(name.title))
+    val found = core.count { it in hw } / core.size.coerceAtLeast(1).toDouble()
+    val extra = hc.count { it !in known } / hc.size.coerceAtLeast(1).toDouble()
+    if (!same && (found < 0.75 || extra > 0.34)) return@mapNotNull null
+    if (if (name.artist != null) !(sameArtist(name.artist, h.artist) || phrase(name.artist) in phrase(h.title)) else !same) return@mapNotNull null
+    val off = if (secs != null && h.secs > 0) abs(h.secs - secs) else null
+    if (name.artist == null && (off == null || off > SAME_CUT)) return@mapNotNull null // a title alone says little: the length has to agree
+    val fits = off == null || off <= SAME_CUT
+    if (h.synced == null && h.plain == null && !fits) return@mapNotNull null
+    val timed = fits && h.synced != null
+    val text = if (timed) h.synced!! else h.plain ?: if (h.synced != null) untimed(h.synced) else any
+    LyricFound(text, timed, (if (timed) 0.0 else 20.0) + (if (off == null) 4.0 else min(off, 60.0) / (if (fits) 1 else 6)) + (if (hw == want) 0 else if (same) 1 else 6))
+}.minByOrNull { it.cost }
+
+/**
+ * Looks a song up, one name after the other. [exact] (title, artist, with the album?) and [search] (query) ask LRCLIB.
+ * Stops at timed lyrics; settles for plain ones.
+ */
+fun findLyrics(title: String, artist: String?, secs: Double?, exact: (LyricName) -> List<LyricHit>, search: (Map<String, String>) -> List<LyricHit>): LyricFound? {
+    val names = lyricNames(title, artist).take(4)
+    val first = names.firstOrNull() ?: return null
+    var best = if (first.artist != null && secs != null) pickLyrics(exact(first), first, secs) else null
+    if (best?.synced == true) return best
+    for (n in names) {
+        val hits = (n.artist?.let { search(mapOf("track_name" to n.title, "artist_name" to it)) } ?: emptyList()).let { a ->
+            if (pickLyrics(a, n, secs)?.synced == true) a else a + search(mapOf("q" to listOfNotNull(n.artist, n.title).joinToString(" "))) }
+        pickLyrics(hits, n, secs)?.let { if (best == null || it.cost < best!!.cost) best = it }
+        if (best != null) return best
+    }
+    return best
+}
+
+/** Search answers as a list to pick from: timed ones of the right length first. Times that don't fit this cut are dropped. */
+fun lyricChoices(hits: List<LyricHit>, secs: Double?): List<LyricChoice> = hits.filter { it.synced != null || it.plain != null }.map { h ->
+    val off = if (secs != null && secs > 0 && h.secs > 0) abs(h.secs - secs) else 0.0
+    val timed = h.synced != null && off <= SAME_CUT
+    off to LyricChoice(h.title, h.artist, h.secs, timed, if (timed) h.synced!! else h.plain ?: untimed(h.synced!!))
+}.sortedWith(compareBy({ !it.second.synced }, { it.first })).take(20).map { it.second }

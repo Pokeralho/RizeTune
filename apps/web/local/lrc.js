@@ -1,5 +1,5 @@
 // Lyrics helpers for RizeTune Local (pure, unit-tested with `node --test`).
-import { fold, titleWords, artistWords, words } from './match.js';
+import { fold, words } from './match.js';
 
 const STAMP = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
 const LEAD = /^(?:\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+/;
@@ -51,24 +51,107 @@ export function parseLrc(text) {
   return lines.length ? { synced: false, lines, status: 'ok' } : { synced: false, lines: [], status: 'none' };
 }
 
-/** "Song (Official Video) [HD] feat. X" → "Song". */
-export const cleanTitle = (s) => String(s ?? '').replace(/\s*[([][^)\]]*(official|video|vídeo|audio|áudio|lyric|letra|clipe|visualizer|hd|4k|remaster|ao vivo|live)[^)\]]*[)\]]/gi, '')
-  .replace(/\s*[([]?\s*(feat\.?|ft\.?|featuring)\s.*$/i, '').trim() || String(s ?? '');
+// ---------------------------------------------------------------- which lyrics belong to a song
+// Titles come from uploads as often as from catalogues: "VMZ - Redento (Ichigo) [Prod. X] | Clipe Oficial". The Android
+// app has the same rules in data/LyricMatch.kt; change both.
+const JUNK = /\b(official|oficial|clipe|video ?clipe|video|vídeo|audio|áudio|lyrics?|lyric video|letra|legendado|tradução|visuali[sz]er|hd|hq|4k|mv|m\/v|amv|remaster(ed|izado)?|ao vivo|live|explicit|prod|beat|feat|ft|com|with|participação)\b|\bpart\.(?!\s*\d)/i;
+const TAIL = /\s*(?:[([]\s*)?(?:\b(?:feat|ft|part|prod|c\/)\.(?!\s*\d)|\b(?:feat|ft|featuring|participação|prod by|produced by)\s).*$/i;
+const CHANNEL = /\s*(- topic|vevo|\b(oficial|official|channel|canal|music|tv)\b)\s*$/i;
+const tidy = (s) => s.replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/["“”„«»]/g, '').replace(/\s+/g, ' ').replace(/^[\s\-–—|:•.,]+|[\s\-–—|:•,]+$/g, '').trim();
+/** "Song (Official Video) [HD] feat. X" → "Song"; other brackets ("(Interlude)") stay. */
+export const cleanTitle = (s) => tidy(String(s ?? '').replace(/\s*[([][^()[\]]*[)\]]/g, (b) => (JUNK.test(b) ? '' : b)).replace(TAIL, '')) || String(s ?? '').trim();
+const bare = (s) => tidy(s.replace(/\s*[([][^()[\]]*[)\]]/g, '')) || s;
+const joined = (s) => words(s).join('');
+const mainArtist = (a) => tidy(String(a ?? '').split(/,|&|;|\/| x | feat\.? | ft\.? | part\. | e (?=[A-ZÀ-Ú])/i)[0].replace(CHANNEL, ''));
+/** Whether two artist names share someone: the same main artist, or one named whole inside the other. */
+function sameArtist(a, b) {
+  const x = joined(mainArtist(a)), y = joined(mainArtist(b));
+  if (!x || !y) return false;
+  const inside = (small, big) => ` ${words(big).join(' ')} `.includes(` ${words(mainArtist(small)).join(' ')} `);
+  return x === y || inside(a, b) || inside(b, a);
+}
+
+/** What the song may be called, likeliest first: [{ title, artist }]. An upload's title often carries the artist, in either order. */
+export function lyricNames(title, artist) {
+  const out = [], add = (t, a) => {
+    t = tidy(t ?? ''); a = a ? mainArtist(a) : null;
+    if (t && !out.some((o) => joined(o.title) === joined(t) && joined(o.artist) === joined(a))) out.push({ title: t, artist: a || null });
+  };
+  const full = cleanTitle(title);
+  // "a - b | c": the parts, without the ones that only say what kind of upload it is
+  const parts = full.split(/\s+[-–—|｜•]+\s+|\s*[|｜]\s*|\s*\/\/\s*/).map((x) => tidy(x.replace(TAIL, ''))).filter((x) => x && !(JUNK.test(x) && words(x).every((w) => /^\d+$/.test(w) || JUNK.test(w))));
+  const own = parts.filter((x) => !(artist && sameArtist(x, artist)));
+  if (parts.length > 1 && own.length && own.length < parts.length) { for (const x of own.slice(0, 2)) { add(x, artist); add(bare(x), artist); } } // the artist was in the title
+  else if (parts.length > 1) { // someone else's channel: "Artist - Song", then "Song - Artist"
+    add(full, artist);
+    add(bare(parts[1]), parts[0]); add(bare(parts[0]), parts[1]); add(bare(parts[0]), artist);
+  } else { add(parts[0] ?? full, artist); add(bare(parts[0] ?? full), artist); }
+  add(full, artist);
+  return out;
+}
+
+/** The words to look a song up with by hand: its shortest name, without what an upload adds. */
+export function searchWords(title, artist) {
+  const [first, ...rest] = lyricNames(title, artist); if (!first) return '';
+  const t = rest.filter((n) => n.artist === first.artist).reduce((a, n) => (n.title.length < a.length ? n.title : a), first.title);
+  return [first.artist, t].filter(Boolean).join(' ');
+}
 
 export const lyricText = (h) => h?.syncedLyrics || h?.plainLyrics || (h?.instrumental ? '[00:00.00]♪ (instrumental)' : null);
+/** Timed lyrics without their times: the words of another edit of the song, whose times would be wrong here. */
+export const untimed = (lrc) => parseLrc(lrc).lines.map((l) => l.text).join('\n');
+export const SAME_CUT = 8; // seconds: up to here the times still fit
 
-/** Best LRCLIB search hit for a song, or null: same title and artist, length within 8 s, synced preferred. */
-export function pickHit(hits, { title, artist, secs }) {
-  const tw = titleWords(title), aw = artist ? artistWords(artist) : [];
-  const ok = (h) => {
-    if (!lyricText(h)) return false;
-    const ht = ` ${words(h.trackName ?? h.name).join(' ')} `, ha = ` ${words(h.artistName).join(' ')} `;
-    const tHit = tw.filter((w) => ht.includes(` ${w} `)).length / Math.max(1, tw.length);
-    if (tHit < 0.6) return false;
-    if (aw.length && !aw.some((w) => ha.includes(` ${w} `) || ht.includes(` ${w} `))) return false;
-    return !secs || !h.duration || Math.abs(h.duration - secs) <= 8;
-  };
-  const cost = (h) => (secs && h.duration ? Math.abs(h.duration - secs) : 4) + (h.syncedLyrics ? 0 : 6);
-  return (hits ?? []).filter(ok).sort((a, b) => cost(a) - cost(b))[0] ?? null;
+/**
+ * The best LRCLIB answer for a song, or null: { text, synced, cost }. The title and the artist must match. When the length
+ * doesn't (a video with an intro, a sped-up edit) the words are still right, so they come without the times.
+ */
+export function pickLyrics(hits, { title, artist, secs }) {
+  const want = words(title).join(' '), core = words(bare(title));
+  const rated = (hits ?? []).map((h) => {
+    const text = lyricText(h); if (!text) return null;
+    const name = cleanTitle(h.trackName ?? h.name), hw = words(name), hc = words(bare(name));
+    const known = new Set([...words(title), ...words(artist), ...words(h.artistName)]);
+    const found = core.filter((w) => hw.includes(w)).length / Math.max(1, core.length);
+    const extra = hc.filter((w) => !known.has(w)).length / Math.max(1, hc.length);
+    const same = joined(name) === joined(title) || joined(bare(name)) === joined(bare(title));
+    if (!same && (found < 0.75 || extra > 0.34)) return null;
+    if (artist ? !(sameArtist(artist, h.artistName) || ` ${words(h.trackName).join(' ')} `.includes(` ${words(artist).join(' ')} `)) : !same) return null;
+    const off = secs && h.duration ? Math.abs(h.duration - secs) : null;
+    if (!artist && (off == null || off > SAME_CUT)) return null; // a title alone says little: the length has to agree
+    const fits = off == null || off <= SAME_CUT;
+    if (h.instrumental && !h.plainLyrics && !fits) return null;
+    const synced = !!h.syncedLyrics && fits;
+    return { text: synced || h.plainLyrics || !h.syncedLyrics ? (synced ? h.syncedLyrics : h.plainLyrics || text) : untimed(h.syncedLyrics), synced,
+      cost: (synced ? 0 : 20) + (off == null ? 4 : Math.min(off, 60) / (fits ? 1 : 6)) + (words(name).join(' ') === want ? 0 : same ? 1 : 6) };
+  }).filter(Boolean);
+  return rated.sort((a, b) => a.cost - b.cost)[0] ?? null;
+}
+
+/** Looks a song up with `get(path, query)` (LRCLIB's API), one name after the other. Stops at timed lyrics; settles for plain ones. */
+export async function findLyrics(get, { title, artist, album, secs }) {
+  const names = lyricNames(title, artist).slice(0, 4), first = names[0];
+  let best = null;
+  if (first?.artist && secs) { // exact: LRCLIB also asks its own sources for these
+    const q = { track_name: first.title, artist_name: first.artist, duration: secs };
+    const hits = (await Promise.all([album ? get('get', { ...q, album_name: album }) : null, get('get', q)])).filter(Boolean);
+    best = pickLyrics(hits, { ...first, secs });
+    if (best?.synced) return best;
+  }
+  for (const n of names) {
+    const lists = await Promise.all([n.artist ? get('search', { track_name: n.title, artist_name: n.artist }) : null, get('search', { q: [n.artist, n.title].filter(Boolean).join(' ') })]);
+    const hit = pickLyrics(lists.flat().filter(Boolean), { ...n, secs });
+    if (hit && (!best || hit.cost < best.cost)) best = hit;
+    if (best) return best;
+  }
+  return best;
+}
+
+/** Search answers as a list to pick from: timed ones of the right length first. Times that don't fit this cut are dropped. */
+export function choices(hits, secs) {
+  return (hits ?? []).filter((h) => h.syncedLyrics || h.plainLyrics).map((h) => {
+    const off = secs && h.duration ? Math.abs(h.duration - secs) : 0, synced = !!h.syncedLyrics && off <= SAME_CUT;
+    return { title: h.trackName ?? h.name, artist: h.artistName, album: h.albumName, secs: h.duration || 0, synced, off, text: synced ? h.syncedLyrics : h.plainLyrics || untimed(h.syncedLyrics) };
+  }).sort((a, b) => b.synced - a.synced || a.off - b.off).slice(0, 20);
 }
 export { fold };

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { score, rank, friendly, titleWords, artistWords, MAX_SCORE } from '../../apps/web/local/match.js';
-import { parseLrc, pickHit, cleanTitle } from '../../apps/web/local/lrc.js';
+import { parseLrc, pickLyrics, lyricNames, searchWords, findLyrics, choices, cleanTitle } from '../../apps/web/local/lrc.js';
 
 const yt = (title, channel, sec, extra = {}) => ({ title, channel, durationMs: sec * 1000, url: `https://www.youtube.com/watch?v=${title.length}`, ...extra });
 
@@ -114,16 +114,47 @@ test('plain lyrics: trimmed, single blank lines kept between stanzas', () => {
   assert.equal(parseLrc('   ').status, 'none');
 });
 
-test('LRCLIB: picks the same song within 8 s, synced first, never a different song', () => {
+test('LRCLIB: picks the same song, timed first, never a different song', () => {
   const hits = [
     { trackName: 'Other Song', artistName: 'Adele', duration: 295, syncedLyrics: '[00:01.00]x' },
     { trackName: 'Hello', artistName: 'Adele', duration: 296, plainLyrics: 'hello' },
     { trackName: 'Hello', artistName: 'Adele', duration: 299, syncedLyrics: '[00:01.00]hello' },
-    { trackName: 'Hello', artistName: 'Lionel Richie', duration: 295, syncedLyrics: '[00:01.00]hello' },
-    { trackName: 'Hello', artistName: 'Adele', duration: 367, syncedLyrics: '[00:01.00]video' },
+    { trackName: 'Hello', artistName: 'Lionel Richie', duration: 295, syncedLyrics: '[00:01.00]wrong' },
+    { trackName: 'Hello', artistName: 'Adele', duration: 367, syncedLyrics: '[00:09.00]video' },
   ];
-  assert.equal(pickHit(hits, { title: 'Hello', artist: 'Adele', secs: 295 }).duration, 299);
-  assert.equal(pickHit(hits.slice(0, 1), { title: 'Hello', artist: 'Adele', secs: 295 }), null);
+  const want = { title: 'Hello', artist: 'Adele', secs: 295 };
+  assert.equal(pickLyrics(hits, want).text, '[00:01.00]hello');
+  assert.equal(pickLyrics([hits[0], hits[3]], want), null);
+  // another cut of the song: the words, without times that would be wrong
+  assert.deepEqual([pickLyrics([hits[4]], want).text, pickLyrics([hits[4]], want).synced], ['video', false]);
+  // no artist known: only a title that is the same and a length that agrees
+  assert.equal(pickLyrics([hits[2]], { title: 'Hello', artist: null, secs: 295 }).synced, true);
+  assert.equal(pickLyrics([hits[4]], { title: 'Hello', artist: null, secs: 295 }), null);
+});
+test('lyrics: the song behind an upload title', () => {
+  const first = (t, a) => { const n = lyricNames(t, a)[0]; return `${n.artist} / ${n.title}`; };
+  const has = (t, a, artist, title) => assert.ok(lyricNames(t, a).some((n) => n.title === title && n.artist === artist), `${t}: ${JSON.stringify(lyricNames(t, a))}`);
+  assert.equal(first('Redento', 'VMZ'), 'VMZ / Redento');
+  has('VMZ - REDENTO (Ichigo) ft. Rodrigo Zin', 'VMZ', 'VMZ', 'REDENTO');
+  has('Redento (Ichigo) (part. Rodrigo Zin)', 'VMZ', 'VMZ', 'Redento');
+  assert.equal(first('REDENTO | VMZ (Prod. WB)', 'VMZ Oficial'), 'VMZ / REDENTO');
+  has('Banda Tal - Uma Música Pt. 2 (Clipe Oficial)', 'Canal Qualquer', 'Banda Tal', 'Uma Música Pt. 2');
+  assert.equal(first('Bohemian Rhapsody - Remastered 2011', 'Queen'), 'Queen / Bohemian Rhapsody');
+  assert.equal(first('Numb [Official Music Video]', 'Linkin Park - Topic'), 'Linkin Park / Numb');
+  assert.equal(first('Sequel (Part. 2)', 'Someone'), 'Someone / Sequel (Part. 2)');
+  assert.equal(searchWords('VMZ - REDENTO (Ichigo) ft. Rodrigo Zin', 'VMZ'), 'VMZ REDENTO');
+});
+test('lyrics: looks on with the other names, and tells "none" from "no answer"', async () => {
+  const asked = [];
+  const db = [{ trackName: 'Redento', artistName: 'VMZ, Rodrigo Zin', duration: 276, plainLyrics: 'letra' }];
+  const get = async (path, q) => { asked.push(path); return path === 'search' && (q.track_name ?? q.q).toLowerCase().endsWith('redento') ? db : path === 'search' ? [] : null; };
+  assert.equal((await findLyrics(get, { title: 'VMZ - REDENTO (Ichigo) ft. Rodrigo Zin', artist: 'VMZ', secs: 290 })).text, 'letra');
+  assert.ok(asked.length <= 6);
+  assert.equal(await findLyrics(async () => null, { title: 'Nada', artist: 'X', secs: 100 }), null);
+});
+test('lyrics: the list to pick from puts the timed ones that fit first', () => {
+  const l = choices([{ trackName: 'A', artistName: 'B', duration: 100, plainLyrics: 'p' }, { trackName: 'A', artistName: 'B', duration: 200, syncedLyrics: '[00:01.00]longe' }, { trackName: 'A', artistName: 'B', duration: 101, syncedLyrics: '[00:01.00]t' }, { trackName: 'vazia' }], 100);
+  assert.deepEqual(l.map((x) => [x.synced, x.text]), [[true, '[00:01.00]t'], [false, 'p'], [false, 'longe']]);
 });
 
 test('cleanTitle drops video noise and features', () => {

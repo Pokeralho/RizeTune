@@ -149,13 +149,14 @@
       <button role="tab" aria-selected="false" data-mode="lyrics">Letras</button>
       <button role="tab" aria-selected="false" data-mode="milkdrop">MilkDrop</button>
       <button role="tab" aria-selected="false" data-mode="kagune">Kagune</button>
+      <button role="tab" aria-selected="false" data-mode="verse">Verso</button>
     </div>
   </header>
   <div class="np-body" data-np-body>
     <div class="np-cinema" data-pane="cinema"><div class="cover cover-lg empty" data-cover="1024"></div></div>
     <div class="lyrics-box big" data-lyrics data-pane="lyrics" hidden></div>
     <div class="np-info">
-      <div class="np-badges"><button class="tech-badge rt-tech" data-badge data-act="eq" title="DSP / Equalizador"></button><span class="onair-pill rt-tech" data-onair hidden></span></div>
+      <div class="np-badges"><button class="tech-badge rt-tech" data-badge data-act="eq" title="DSP / Equalizador"></button><span class="onair-pill rt-tech" data-onair hidden></span><button class="tech-badge rt-tech viz-lyric" data-act="viz-lyric" aria-pressed="false">Letra na tela</button></div>
       <h2 data-np-title>—</h2>
       <p data-np-sub></p>
       <div class="seek seek-lg" data-seek>
@@ -178,6 +179,8 @@
   </div>
   <canvas class="milkdrop" id="milkdrop" data-pane="milkdrop" hidden title="Clique para trocar o preset"></canvas>
   <canvas class="milkdrop" id="kagune" data-pane="kagune" hidden></canvas>
+  <canvas class="milkdrop" id="verse" data-pane="verse" hidden></canvas>
+  <p class="np-verse" data-np-verse aria-hidden="true" hidden><span></span></p>
 </section>
 
 <!-- Mini player: Document PiP, Tauri mini mode (400 × 172) or a floating card. Always ink. -->

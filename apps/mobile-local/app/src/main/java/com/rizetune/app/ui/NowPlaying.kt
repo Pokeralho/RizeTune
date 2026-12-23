@@ -127,6 +127,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showAb by remember { mutableStateOf(false) }
+    var showFind by remember { mutableStateOf(false) }
     val ab by app.hub.ab.collectAsState()
     val abMine = ab.trackId == t.id && jam == null   // a Jam keeps everyone at the same second: no loop
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -144,10 +145,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val c2 by animateColorAsState(m2, tween(700), label = "m2")
 
     var peaks by remember(t.id) { mutableStateOf<FloatArray?>(null) }
-    var lyrics by remember(t.id) { mutableStateOf<Lyrics?>(Lyrics(false, emptyList(), "pending")) }
-    LaunchedEffect(t.id) {
-        lyrics = com.rizetune.app.data.catching { app.api.lyrics(t) }.getOrElse { Lyrics(false, emptyList(), "error") }
-    }
+    val lyrics = rememberLyrics(t)
     val streamed = t.id < 0   // a song from the internet: not in the library, so no like / playlist / album page
 
     // GPU-only ambient mesh; paused when not playing or with "Reduzir animações" (and Compose stops drawing in background)
@@ -211,7 +209,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                                 Cover(shown.album.coverHash, 1024, Modifier.fillMaxSize().shadow(if (Look.skin == "capa") 0.dp else 18.dp, CornerLg), CornerLg, art = shown.localArt)
                             }
                         }
-                    } else LyricsView(lyrics, ui.playing, c1) { app.hub.seekTo(it) }
+                    } else LyricsView(lyrics, ui.playing, c1, onFind = { showFind = true }) { app.hub.seekTo(it) }
                   }
                 }
             }
@@ -280,6 +278,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     if (showQueue) QueueSheet { showQueue = false }
     if (showAdd) PlaylistPicker(listOf(t)) { showAdd = false }
     if (showAb) AbSheet(t) { showAb = false }
+    if (showFind) FindLyrics(t) { showFind = false }
 }
 
 /** A lyric look: colours of the sung / unsung text, glow, alignment, depth blur. */
@@ -299,7 +298,7 @@ private val LYRIC_THEMES = listOf(
 /** SpiceLyrics-style: karaoke fill on the active verse, glow, depth blur by distance, faded edges,
  *  tap a verse to seek; manual scrolling pauses auto-follow for 4 s. A verse that wraps fills line by line, in reading order. */
 @Composable
-private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (Long) -> Unit) {
+private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: () -> Unit, onSeek: (Long) -> Unit) {
     val app = App.instance
     val haptic = rememberHaptic()
     val state = rememberLazyListState()
@@ -325,6 +324,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Mark(Rize.Kakugan, 9.dp)
             Text(when (lyrics?.status) { "pending" -> tr("Procurando a letra…", "Looking for the lyrics…"); "off" -> tr("Busca de letras desligada (Ajustes)", "Lyrics search is off (Settings)"); "error" -> tr("Sem conexão para buscar a letra", "No connection to look for the lyrics"); else -> tr("Sem letra para esta música", "No lyrics for this song") }, style = Type.h2.copy(color = Rize.TextSecondary))
+            if (lyrics != null && lyrics.status != "pending" && lyrics.status != "off") TextButton(onFind) { Text(tr("Procurar letra", "Find lyrics"), color = Rize.Accent) }
         }
         return
     }
@@ -416,6 +416,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
             }
         }
         lyrics.source?.let { src -> item { Text(tr("Letra: $src", "Lyrics: ${if (src == LYRICS_FILE) "file" else src}"), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 20.dp)) } }
+        item { Text(tr("Letra errada? Procurar outra", "Wrong lyrics? Find others"), style = Type.title.copy(color = Rize.TextSecondary), modifier = Modifier.clip(Corner).clickable(onClick = onFind).padding(vertical = 12.dp, horizontal = 2.dp)) }
     }
     // back to the live verse after reading around
     androidx.compose.animation.AnimatedVisibility(reading && lyrics.synced, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
@@ -443,6 +444,57 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
         }
     }
     }
+}
+
+/** The song's lyrics, asked again when the user picks others. */
+@Composable
+internal fun rememberLyrics(t: Track): Lyrics? {
+    val app = App.instance
+    var lyrics by remember(t.id) { mutableStateOf<Lyrics?>(Lyrics(false, emptyList(), "pending")) }
+    val picked by app.api.lyricsPicked.collectAsState()
+    LaunchedEffect(t.id, picked) {
+        lyrics = com.rizetune.app.data.catching { app.api.lyrics(t) }.getOrElse { Lyrics(false, emptyList(), "error") }
+    }
+    return lyrics
+}
+
+/** Pick the lyrics by hand: the search words are the user's, the choice stays with the song. */
+@Composable
+private fun FindLyrics(t: Track, onDone: () -> Unit) {
+    val app = App.instance
+    val scope = rememberCoroutineScope()
+    val haptic = rememberHaptic()
+    var q by remember { mutableStateOf(com.rizetune.app.data.searchWords(t.title, t.artist.name.takeUnless { it == com.rizetune.app.data.NO_ARTIST.pt })) }
+    var turn by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(true) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<com.rizetune.app.data.LyricChoice>>(emptyList()) }
+    LaunchedEffect(turn) {
+        busy = true; said = null
+        com.rizetune.app.data.catching { app.api.searchLyrics(t, q.trim()) }
+            .onSuccess { found = it; if (it.isEmpty()) said = tr("Nada encontrado. Tente só o nome da música.", "Nothing found. Try just the song name.") }
+            .onFailure { found = emptyList(); said = it.message }
+        busy = false
+    }
+    AlertDialog(onDismissRequest = onDone, containerColor = Rize.Elevated, title = { Text(tr("Procurar letra", "Find lyrics"), style = Type.h2) }, text = {
+        Column(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(q, { q = it }, label = { Text(tr("Artista e música", "Artist and song")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (q.isNotBlank()) turn++ }))
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Rize.Kakugan, trackColor = Rize.Border)
+            said?.let { Text(it, style = Type.sub) }
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                itemsIndexed(found) { _, c ->
+                    Column(Modifier.fillMaxWidth().clip(Corner).clickable { haptic(Haptic.Tick); scope.launch { app.api.pickLyrics(t, c.text); onDone() } }.padding(vertical = 10.dp, horizontal = 6.dp)) {
+                        Text(c.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(c.artist, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${fmt((c.secs * 1000).toLong())} · ${if (c.synced) tr("no tempo da música", "timed") else tr("só o texto", "text only")}", style = Type.tech.copy(color = if (c.synced) Rize.Kakugan else Rize.TextMuted))
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton({ turn++ }, enabled = !busy && q.isNotBlank()) { Text(tr("Buscar", "Search"), color = Rize.Accent) } },
+        dismissButton = { TextButton(onDone) { Text(tr("Fechar", "Close"), color = Rize.TextSecondary) } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

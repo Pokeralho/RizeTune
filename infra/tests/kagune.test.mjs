@@ -45,7 +45,7 @@ test('the Android apps draw the same Kagune: shaders and arms', async () => {
   }
 });
 test('the two Android apps have the same visualizers', () => {
-  for (const f of ['main/java/com/rizetune/app/playback/Rhythm.kt', 'main/java/com/rizetune/app/playback/Spectrum.kt', 'main/java/com/rizetune/app/ui/Visualizers.kt', 'main/java/com/rizetune/app/ui/KaguneBody.kt', 'main/java/com/rizetune/app/ui/KaguneGl.kt', 'test/java/com/rizetune/app/playback/RhythmTest.kt']) {
+  for (const f of ['main/java/com/rizetune/app/playback/Rhythm.kt', 'main/java/com/rizetune/app/playback/Spectrum.kt', 'main/java/com/rizetune/app/ui/Visualizers.kt', 'main/java/com/rizetune/app/ui/Verse.kt', 'main/java/com/rizetune/app/ui/VerseLogic.kt', 'test/java/com/rizetune/app/ui/VerseLogicTest.kt', 'main/java/com/rizetune/app/ui/KaguneBody.kt', 'main/java/com/rizetune/app/ui/KaguneGl.kt', 'test/java/com/rizetune/app/playback/RhythmTest.kt']) {
     const [a, b] = ['mobile', 'mobile-local'].map((d) => fs.readFileSync(new URL(`../../apps/${d}/app/src/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
     assert.ok(a === b, f);
   }

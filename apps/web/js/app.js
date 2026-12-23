@@ -2,12 +2,13 @@
 import { lang, tr, trMsg } from './i18n.js';
 import { $, $$, LOCAL, S, api, coverAttrs, coverClass, emit, esc, fmt, modal, on, paintSide, setSide, side, SIDES, skin, toast } from './core.js';
 import {
-  EQ_FREQS, EQ_PRESETS, P, applyDsp, audio, bindSeek, current, cycleShuffle, drawWaveforms, dsp, jumpTo, lyricBoxEvents,
+  lyricsShown,  EQ_FREQS, EQ_PRESETS, P, applyDsp, audio, bindSeek, current, cycleShuffle, drawWaveforms, dsp, jumpTo, lyricBoxEvents,
   next, nextPreset, prev, removeFromQueue, resizeVisualizer, setVolume, startVisualizer, stopVisualizer, toggle, toggleMute, vol,
 } from './player.js';
 import { L, connect, disconnect } from './live.js';
 import { loadProfile } from './extras.js';
 import { startKagune, stopKagune } from './kagune.js';
+import { startVerse, stopVerse } from './verse.js';
 import { rhythm, current as curTrack, positionMs, audio as audioEl, repaintMini, seekMs, durSec, sleep, setSleep } from './player.js';
 import { coverUrl } from './core.js';
 import { initChatBadge } from './social.js';
@@ -149,37 +150,51 @@ on('jam', (j) => {
 const np = $('#np');
 np.inert = true;
 let npMode = 'cinema';
-function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (npMode === 'milkdrop') startVisualizer($('#milkdrop')); if (npMode === 'kagune') startKagune($('#kagune'), rhythm, kaguneInfo); }
-function closeNP() { np.classList.remove('open', 'ui-on'); np.inert = true; stopVisualizer(); stopKagune(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
-const kaguneInfo = () => { const t = curTrack(); return { title: t?.title, artist: t?.artist?.name, cover: t?.album?.coverHash ? coverUrl(t.album.coverHash, 512) : null,
-  pos: positionMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused }; };
+const VISUAL = ['milkdrop', 'kagune', 'verse'];
+function runViz(mode) {
+  if (mode === 'milkdrop') startVisualizer($('#milkdrop')); else stopVisualizer();
+  if (mode === 'kagune') startKagune($('#kagune'), rhythm, songInfo); else stopKagune();
+  if (mode === 'verse') startVerse($('#verse'), rhythm, songInfo); else stopVerse();
+}
+function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (VISUAL.includes(npMode)) runViz(npMode); }
+function closeNP() { np.classList.remove('open', 'ui-on'); np.inert = true; runViz(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+const songInfo = () => { const t = curTrack(); return { title: t?.title, artist: t?.artist?.name, cover: t?.album?.coverHash ? coverUrl(t.album.coverHash, 512) : null,
+  pos: positionMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused, lyrics: lyricsShown() }; };
 // visual modes are immersive: only the visual; controls fade in on mouse move / tap and hide again
 let uiTimer = 0;
 function pokeUI() { np.classList.add('ui-on'); clearTimeout(uiTimer); uiTimer = setTimeout(() => np.classList.remove('ui-on'), 3200); }
 np.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && np.classList.contains('mode-milkdrop')) pokeUI(); });
-$$('#milkdrop, #kagune').forEach((c) => c.addEventListener('click', () => { if (np.classList.contains('ui-on')) np.classList.remove('ui-on'); else pokeUI(); }));
+$$('#milkdrop, #kagune, #verse').forEach((c) => c.addEventListener('click', () => { if (np.classList.contains('ui-on')) np.classList.remove('ui-on'); else pokeUI(); }));
 $('#dockNow').addEventListener('click', openNP);
 $$('.np-modes [data-mode]').forEach((b) => b.addEventListener('click', () => {
   npMode = b.dataset.mode;
   $$('.np-modes [data-mode]').forEach((x) => x.setAttribute('aria-selected', x === b));
   $$('[data-pane]', np).forEach((p) => (p.hidden = p.dataset.pane !== npMode));
-  np.classList.toggle('mode-milkdrop', npMode === 'milkdrop' || npMode === 'kagune');
-  if (npMode === 'kagune') startKagune($('#kagune'), rhythm, kaguneInfo); else stopKagune();
-  const visual = npMode === 'milkdrop' || npMode === 'kagune';
+  const visual = VISUAL.includes(npMode);
+  np.classList.toggle('mode-milkdrop', visual);
+  np.classList.toggle('mode-verse', npMode === 'verse');
   if (visual) { pokeUI(); if (!document.fullscreenElement) np.requestFullscreen?.().catch(() => {}); }
   else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   np.classList.toggle('mode-lyrics', npMode === 'lyrics');
-  if (npMode === 'milkdrop') startVisualizer($('#milkdrop')); else stopVisualizer();
+  runViz(npMode);
 }));
 $('#milkdrop').addEventListener('dblclick', () => nextPreset());
 /** Straight into the visualizer (the last one used): dock button, double-click on the cover, or the V key. */
 function openViz() {
   if (!current()) return;
   let last = 'kagune'; try { last = localStorage.getItem('rm_viz') || 'kagune'; } catch {}
-  if (!['milkdrop', 'kagune'].includes(last)) { last = 'kagune'; try { localStorage.setItem('rm_viz', last); } catch {} } // migrates the retired 'jojo'
+  if (!VISUAL.includes(last)) { last = 'kagune'; try { localStorage.setItem('rm_viz', last); } catch {} } // migrates the retired 'jojo'
   openNP(); $(`.np-modes [data-mode="${last}"]`)?.click();
 }
-$$('.np-modes [data-mode]').forEach((b) => b.addEventListener('click', () => { if (['milkdrop', 'kagune'].includes(b.dataset.mode)) try { localStorage.setItem('rm_viz', b.dataset.mode); } catch {} }));
+$$('.np-modes [data-mode]').forEach((b) => b.addEventListener('click', () => { if (VISUAL.includes(b.dataset.mode)) try { localStorage.setItem('rm_viz', b.dataset.mode); } catch {} }));
+// the verse over MilkDrop and Kagune (Verso is made of it)
+const vizLyric = () => np.classList.contains('viz-lyric-on');
+function setVizLyric(on) {
+  np.classList.toggle('viz-lyric-on', on);
+  $('[data-act="viz-lyric"]').setAttribute('aria-pressed', on);
+  try { localStorage.setItem('rt_viz_lyric', on ? '1' : '0'); } catch {}
+}
+setVizLyric((() => { try { return localStorage.getItem('rt_viz_lyric') !== '0'; } catch { return true; } })());
 $('.np-cinema').addEventListener('dblclick', openViz);
 document.addEventListener('keydown', (e) => {
   if (e.repeat || e.target.closest?.('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'v') return;
@@ -389,6 +404,7 @@ function shellClick(e) {
     shuffle: cycleShuffle,
     queue: () => togglePanel('queue'),
     'side-lyrics': () => togglePanel('lyrics'),
+    'viz-lyric': () => setVizLyric(!vizLyric()),
     'close-panel': () => closeSheet(),
     fullscreen: openNP, 'close-np': closeNP, viz: openViz,
     like: () => t && toggleLike(t),

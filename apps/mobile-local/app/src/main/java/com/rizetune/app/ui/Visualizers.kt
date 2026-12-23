@@ -64,8 +64,8 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-val VIZ_MODES = listOf("kagune", "spectrum", "radial", "galaxy")
-fun vizName(id: String) = when (id) { "spectrum" -> tr("Espectro", "Spectrum"); "radial" -> tr("Vinil", "Vinyl"); "galaxy" -> "Warp"; else -> "Kagune" }
+val VIZ_MODES = listOf("kagune", "verse", "spectrum", "radial", "galaxy")
+fun vizName(id: String) = when (id) { "verse" -> tr("Verso", "Verse"); "spectrum" -> tr("Espectro", "Spectrum"); "radial" -> tr("Vinil", "Vinyl"); "galaxy" -> "Warp"; else -> "Kagune" }
 
 /** Ids of styles that no longer exist (removed sprite visualizers) → the default style. */
 private fun migrateVizMode(m: String?): String = m?.takeIf { id -> id in VIZ_MODES } ?: "kagune"
@@ -78,6 +78,9 @@ object VisualState {
         if (prefs.getString("vizMode", null).let { it != null && it != m }) prefs.edit().putString("vizMode", m).apply()
     })
     fun choose(m: String) { mode = m; prefs.edit().putString("vizMode", m).apply() }
+    /** The verse being sung, over the styles that have none of their own. */
+    var words by mutableStateOf(prefs.getBoolean("vizLyric", true))
+    fun showWords(on: Boolean) { words = on; prefs.edit().putBoolean("vizLyric", on).apply() }
     fun cycle(d: Int) { choose(VIZ_MODES[(VIZ_MODES.indexOf(mode) + d + VIZ_MODES.size) % VIZ_MODES.size]) }
 }
 
@@ -106,6 +109,7 @@ fun FullscreenVisualizer() {
     var poke by remember { mutableIntStateOf(0) }
     LaunchedEffect(controls, poke) { if (controls) { delay(3800); controls = false } }
     val (m1, m2) = rememberMood(t.album.coverHash)
+    val lyrics = rememberLyrics(t)
 
     Box(Modifier.fillMaxSize().background(Color.Black)
         .pointerInput(Unit) { detectTapGestures(onTap = { controls = !controls; poke++ }, onDoubleTap = { haptic(Haptic.Light); VisualState.cycle(1) }) }
@@ -113,7 +117,11 @@ fun FullscreenVisualizer() {
             var dx = 0f
             detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (abs(dx) > 120) { haptic(Haptic.Tick); VisualState.cycle(if (dx < 0) 1 else -1) } }) { _, d -> dx += d }
         }) {
-        VisualizerCanvas(VisualState.mode, m1, m2, Modifier.fillMaxSize())
+        if (VisualState.mode == "verse") { LaunchedEffect(t.id) { Spectrum.newSong() }; VerseCanvas(lyrics, t.title, t.artist.label, m1, Modifier.fillMaxSize()) }
+        else {
+            VisualizerCanvas(VisualState.mode, m1, m2, Modifier.fillMaxSize())
+            if (VisualState.words && !controls) VerseLine(lyrics, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 28.dp, vertical = 56.dp))
+        }
         AnimatedVisibility(controls, Modifier.fillMaxSize(), enter = fadeIn(tween(220)), exit = fadeOut(tween(380))) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(160.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))))
@@ -127,6 +135,7 @@ fun FullscreenVisualizer() {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 6.dp)) {
                         items(VIZ_MODES) { k -> MChip(vizName(k), VisualState.mode == k, Rize.Kakugan) { haptic(Haptic.Light); VisualState.choose(k); poke++ } }
                     }
+                    if (VisualState.mode != "verse" && lyrics?.synced == true) Box(Modifier.padding(top = 8.dp)) { MChip(tr("Letra na tela", "Lyrics on screen"), VisualState.words, Rize.Kakugan) { haptic(Haptic.Light); VisualState.showWords(!VisualState.words); poke++ } }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 18.dp)) {
                     Text(t.title, style = Type.display.copy(fontSize = Type.big(24), color = Bone), maxLines = 2, overflow = TextOverflow.Ellipsis)

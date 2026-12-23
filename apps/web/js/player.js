@@ -1,6 +1,6 @@
 // Playback engine: queue, shuffle modes, WebAudio DSP, Waveseek, lyrics, mood, Now Playing, mini player, visualizer.
 import { tr } from './i18n.js';
-import { $, $$, LOCAL, S, api, calm, countdown, coverClass, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
+import { $, $$, LOCAL, S, api, calm, countdown, coverClass, modal, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
 import { Listener } from './rhythm.js';
 import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
@@ -737,6 +737,7 @@ function paintMini(t) {
   m.querySelector('[data-like]')?.classList.toggle('on', S.likes.has(t.id));
 }
 function miniLyric(idx) {
+  npVerse(idx);
   const m = miniEl(); if (!m) return;
   const L = lyrics?.lines || [];
   const has = !!(lyrics?.synced && L.length);
@@ -748,6 +749,23 @@ function miniLyric(idx) {
   box.querySelector('.ml-cur').textContent = idx < 0 ? '• • •' : line(idx);
   box.querySelector('.ml-next').textContent = line(idx + 1);
   box.classList.remove('roll'); void box.offsetWidth; box.classList.add('roll');
+}
+
+/** The verse over the visualizers: the one being sung, nothing in the breaks. */
+function npVerse(idx) {
+  const box = $('[data-np-verse]'); if (!box) return;
+  const L = lyrics?.synced ? lyrics.lines : [], text = (jaOn() && JA.mode === 'roma' && JA.roma[idx]) || L[idx]?.text.trim() || '';
+  box.hidden = !text; box.firstElementChild.textContent = text; box.firstElementChild.style.setProperty('--f', '0%');
+  box.parentElement.classList.toggle('has-verse', !!text);
+}
+/** The lyrics as they are read now (romaji when that is the chosen reading), for the Verso visualizer; null while they are looked up. */
+let shownLyr = null;
+export function lyricsShown() {
+  if (!lyrics) return null;
+  const roma = jaOn() && JA.mode === 'roma' && JA.roma.length;
+  if (!roma) return lyrics;
+  if (shownLyr?.of !== lyrics || shownLyr.roma !== JA.roma) shownLyr = { of: lyrics, roma: JA.roma, l: { ...lyrics, lines: lyrics.lines.map((x, i) => (JA.roma[i] ? { t: x.t, text: JA.roma[i] } : x)) } };
+  return shownLyr.l;
 }
 
 // ---------------------------------------------------------------- Now Playing paint + adaptive mood
@@ -895,7 +913,7 @@ async function loadLyrics(t, gate) {
   const ja = isJapanese(l.lines);
   const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
   const html = !l.lines.length
-    ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>`
+    ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>${LOCAL && l.status !== 'off' ? `<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Procurar letra')}</button></p>` : ''}`
     : l.lines.map((x, i) => {
       const nextT = l.lines[i + 1]?.t ?? x.t + 5000;
       const gap = l.synced && !x.text.trim() && nextT - x.t > 4000;
@@ -905,7 +923,7 @@ async function loadLyrics(t, gate) {
         : `<span class="lt">${gap ? '• • •' : esc(x.text) || '♪'}</span>`;
       // Japanese songs: the original sits in .lo so "Romaji" can swap it for the reading (.lro) added later
       return `<p class="lyric${l.synced ? '' : ' plain'}${gap ? ' gap' : ''}${cjk ? ' cjk' : ''}" data-li="${i}">${ja ? `<span class="lo"${needsRomaji(x.text) ? ' lang="ja"' : ''}>${main}</span>` : main}${x.sub ? `<span class="lsub">${esc(x.sub)}</span>` : ''}</p>`;
-    }).join('');
+    }).join('') + (LOCAL ? `<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Letra errada? Procurar outra')}</button></p>` : '');
   boxes.forEach((b) => { b.innerHTML = html; b.classList.toggle('synced', !!l.synced); });
   startLoop(); // paused on a new song: paint the first line anyway
   miniLyric(-1);
@@ -1011,11 +1029,12 @@ function syncLyrics(ms) {
       }
     }
   }
-  const mc = miniEl()?.querySelector('.ml-cur');
-  if (mc && L[idx]) { // karaoke fill of the mini player's line (word timings when present)
+  const mc = miniEl()?.querySelector('.ml-cur'), vc = $('#np.mode-milkdrop [data-np-verse] span');
+  if ((mc || vc) && L[idx]) { // karaoke fill of the mini player's line (word timings when present)
     const x = L[idx], nT = L[idx + 1]?.t ?? x.t + 5000;
     const end = x.words?.length ? x.words[x.words.length - 1].t + 400 : x.t + Math.min(nT - x.t, Math.max(2500, singMs(x.text)));
-    mc.style.setProperty('--f', `${(Math.min(1, Math.max(0, (ms - x.t) / Math.max(1, end - x.t))) * 100).toFixed(1)}%`);
+    const f = `${(Math.min(1, Math.max(0, (ms - x.t) / Math.max(1, end - x.t))) * 100).toFixed(1)}%`;
+    mc?.style.setProperty('--f', f); vc?.style.setProperty('--f', f);
   }
   const words = $$('[data-lyrics] .lyric.active .w');
   for (const w of words) w.classList.toggle('sung', +w.dataset.wt <= ms + 80);
@@ -1038,12 +1057,38 @@ export function lyricBoxEvents(box) {
   box.addEventListener('wheel', mark, { passive: true });
   box.addEventListener('touchmove', mark, { passive: true });
   box.addEventListener('click', (e) => {
+    if (e.target.closest('[data-lyric-find]')) { findLyric(); return; }
     if (e.target.closest('[data-lyric-retry]')) { const t = current(); if (t) loadLyrics(t); return; }
     const p = e.target.closest('.lyric');
     if (!p || !lyrics?.synced) return;
     userScrollUntil = 0; box.classList.remove('reading');
     seekMs(lyrics.lines[+p.dataset.li].t);
   });
+}
+
+/** Pick the lyrics by hand: the search words are the user's, the choice stays with the song. */
+async function findLyric() {
+  const t = current(); if (!t) return;
+  const { searchWords } = await import('/local/lrc.js');
+  modal(`<h2>${tr('Procurar letra')}</h2>
+    <form class="inline-form lf-form"><input class="input" name="q" value="${esc(searchWords(t.title, t.artist?.name))}" aria-label="${tr('Artista e música')}" autocomplete="off"><button class="btn-primary">${tr('Buscar')}</button></form>
+    <div class="lf-list" aria-live="polite"></div>`, { onMount: (el, close) => {
+    const list = $('.lf-list', el), form = $('form', el); let found = [], turn = 0;
+    const go = async () => {
+      const q = form.q.value.trim(), mine = ++turn; if (!q) return;
+      list.innerHTML = countdown(tr('Buscando letra'));
+      try { found = await api(`/api/tracks/${t.id}/lyrics/search?q=${encodeURIComponent(q)}`); } catch (e) { if (mine === turn) list.innerHTML = `<p class="dim">${esc(e.message)}</p>`; return; }
+      if (mine !== turn) return;
+      list.innerHTML = found.length ? found.map((x, i) => `<button class="lf-hit" data-i="${i}"><b>${esc(x.title)}</b><span>${esc(x.artist)}</span><small class="rt-tech">${fmt(x.secs * 1000)} · ${x.synced ? tr('no tempo da música') : tr('só o texto')}</small></button>`).join('') : `<p class="dim">${tr('Nada encontrado. Tente só o nome da música.')}</p>`;
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); go(); });
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-i]'); if (!b) return;
+      await post(`/api/tracks/${t.id}/lyrics`, { text: found[+b.dataset.i].text }, 'PUT');
+      close(); if (current()?.id === t.id) loadLyrics(t);
+    });
+    go();
+  } });
 }
 
 // ---------------------------------------------------------------- progress loop + seek (transform/clip only)

@@ -131,7 +131,7 @@ class LangTest {
         /** Kept, compared or sent, not shown as they are (see where each one is used): file → how the text starts. */
         val DATA = listOf(
             "Lang.kt" to "Português (Brasil)", "Skins.kt" to "Capa",
-            "Library.kt" to "minha", "Library.kt" to "sem album", "Library.kt" to "\\s*[(\\[][^)\\]]*\\b(official", "YouTubePages.kt" to "[(\\[][^)\\]]*\\b(official", "YouTubePages.kt" to "\\b(podcast", "YouTubePages.kt" to "(^|\\s)#", "YouTubePages.kt" to "\\b(mix|set", "Api.kt" to "\\s*[(\\[][^)\\]]*(official|video",
+            "Library.kt" to "minha", "Library.kt" to "sem album", "Library.kt" to "\\s*[(\\[][^)\\]]*\\b(official", "YouTubePages.kt" to "[(\\[][^)\\]]*\\b(official", "YouTubePages.kt" to "\\b(podcast", "YouTubePages.kt" to "(^|\\s)#", "YouTubePages.kt" to "\\b(mix|set", "LyricMatch.kt" to "\\b(official|oficial", "LyricMatch.kt" to "\\s*(?:[(\\[]\\s*)?(?:\\b(?:feat", "LyricMatch.kt" to ",|&|;|/| x ",
         )
         val WORDS = ("abrir acervo adicionar adicionada agora ajustes aleatorio amigos aparelho aparelhos apagar arquivo artista artistas atual baixada baixadas baixando baixar banda bandas busca buscar " +
             "cancelado cancelar capa celular cidade conta convite copiar criar curtida curtidas curtir da das de depois desligado dispositivo dos embaralhar entrar enviada enviado enviando enviar erro escolha " +
