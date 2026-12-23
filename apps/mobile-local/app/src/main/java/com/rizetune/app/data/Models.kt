@@ -10,9 +10,11 @@ data class AlbumRef(val id: Int, val title: String, val year: Int?, val coverHas
 /** What a song says when its file has no artist or album tag. The Portuguese text is the value that is kept and compared; [label] is the one to show. */
 val NO_ARTIST = both("Artista desconhecido", "Unknown artist")
 val NO_ALBUM = both("Sem álbum", "No album")
-fun artistEn(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.en else name
+/** The artist of an album whose songs are by many artists and whose files name no album artist. */
+val VARIOUS = both("Vários artistas", "Various artists")
+fun artistEn(name: String) = when (name) { NO_ARTIST.pt -> NO_ARTIST.en; VARIOUS.pt -> VARIOUS.en; else -> name }
 fun albumEn(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.en else title
-fun artistLabel(name: String) = if (name == NO_ARTIST.pt) NO_ARTIST.text else name
+fun artistLabel(name: String) = when (name) { NO_ARTIST.pt -> NO_ARTIST.text; VARIOUS.pt -> VARIOUS.text; else -> name }
 fun albumLabel(title: String) = if (title == NO_ALBUM.pt) NO_ALBUM.text else title
 val ArtistRef.label get() = artistLabel(name)
 val AlbumRef.label get() = albumLabel(title)
@@ -37,6 +39,10 @@ data class Track(
 }
 
 data class Album(val id: Int, val title: String, val year: Int?, val coverHash: String?, val artist: ArtistRef, val trackCount: Int, val tracks: List<Track> = emptyList())
+/** Songs of one artist whose files name no real album: shown by the song or the artist, never as an album called "Sem álbum". */
+val Album.loose get() = title == NO_ALBUM.pt
+/** What an album's card and page are called: its title, or for loose songs the song itself / the artist. */
+val Album.heading get() = if (!loose) both(title) else if (trackCount == 1 && tracks.isNotEmpty()) both(tracks[0].title) else both(artist.name, artistEn(artist.name))
 data class Artist(val id: Int, val name: String, val albumCount: Int = 0, val albums: List<Album> = emptyList())
 data class Playlist(
     val id: Int, val name: String, val description: String?, val collaborative: Boolean, val owner: String,

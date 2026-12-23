@@ -178,7 +178,7 @@ fun SettingsScreen() {
                 if (e is com.rizetune.app.data.RestoreMismatch) mismatch = json to e else app.store.toast.tryEmit(tr("Falhou: ${e.message}", "Failed: ${e.message}"))
             }
     }
-    val stats by load { app.api.tracks().let { ts -> Triple(ts.size, ts.map { it.album.id }.distinct().size, ts.sumOf { it.durationMs } / 3_600_000) } }
+    val stats by load { app.api.tracks().let { ts -> Triple(ts.size, ts.filter { it.album.title != com.rizetune.app.data.NO_ALBUM.pt }.map { it.album.id }.distinct().size, ts.sumOf { it.durationMs } / 3_600_000) } }
     val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(app.api.exportBackup().toByteArray()) } } }
@@ -216,6 +216,7 @@ fun SettingsScreen() {
                 GhostButton(tr("Reescanear", "Rescan")) { app.rescan(); app.store.toast.tryEmit(tr("Acervo atualizado", "Library updated")) }
             }
         }
+        item { Card { GoogleAccountCard() } }
         item { CustomizeCard() }
         item {
             Card {
@@ -247,7 +248,7 @@ fun SettingsScreen() {
     }
     if (confirmWipe) AlertDialog(onDismissRequest = { confirmWipe = false }, containerColor = Rize.Elevated,
         title = { Text(tr("Apagar tudo?", "Delete everything?"), style = Type.h2) },
-        text = { Text(tr("Curtidas, notas, playlists e histórico deste app serão apagados. Seus arquivos de música NÃO são apagados. Não dá para desfazer.", "This app's liked songs, ratings, playlists and history will be deleted. Your music files are NOT deleted. This can't be undone."), style = Type.sub) },
+        text = { Text(tr("Curtidas, notas, playlists e histórico deste app serão apagados, e a conta do Google sai do app. Seus arquivos de música NÃO são apagados. Não dá para desfazer.", "This app's liked songs, ratings, playlists and history will be deleted, and your Google account is signed out. Your music files are NOT deleted. This can't be undone."), style = Type.sub) },
         confirmButton = { TextButton({
             confirmWipe = false
             scope.launch {

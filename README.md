@@ -14,7 +14,7 @@ RizeTune is a free, open-source alternative to streaming services, built around 
 
 - a **server** (Docker Compose) that scans your music folder and streams it, with a web app you can install as a PWA;
 - a **desktop app** for Windows and Linux and a native **Android app** that connect to that server;
-- **Local** editions of the desktop and Android apps that play the music already on the device, with no server and no account.
+- **Local** editions of the desktop and Android apps that play the music already on the device, with no server. A Google account is optional on Android and only needed on the PC for songs from the internet.
 
 There are no ads and no third-party account. The look is an ink-and-crimson theme inspired by *Tokyo Ghoul* ("20区 · Ink & Kakugan", see [docs/DESIGN.md](docs/DESIGN.md)). The apps speak English and Brazilian Portuguese: pick one on the first screen, or later in Settings.
 
@@ -46,7 +46,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 | **Desktop** (Windows, Linux) | Tauri 2 app that opens your server, with Mini Player, tray and Discord Rich Presence. | Yes |
 | **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet, for which you sign in with a Google (YouTube) account. | No |
 | **Android** | Native app (Kotlin, Jetpack Compose, Media3) connected to your server, with offline downloads. Android 8.0 or later. | Yes |
-| **Android Local** | Plays the music on the phone, with no login and no server. It can also search, play and download songs from the internet. Android 8.0 or later. | No |
+| **Android Local** | Plays the music on the phone, with no server. It can also search, play and download songs from the internet. Signing in with Google is optional: it brings your YouTube history, likes and playlists to Home. Android 8.0 or later. | No |
 
 Every server also serves a browser version of the Local edition at `/local/`, which plays music from the device you open it on.
 

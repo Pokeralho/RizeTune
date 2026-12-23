@@ -116,6 +116,7 @@ fun Root() {
             }
             FullscreenVisualizer()
             ImportHost(nav)
+            YtLoginHost()
             TutorialOverlay()
             AnimatedVisibility(toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn(RizeMotion.tween(150)) + slideInVertically(RizeMotion.sheet()) { it / 2 }, exit = fadeOut(RizeMotion.tween(110))) {
                 Row(Modifier.padding(horizontal = 16.dp).clip(Corner).background(Rize.Elevated).border(1.dp, Rize.BorderFocus, Corner).padding(horizontal = 16.dp, vertical = 10.dp),

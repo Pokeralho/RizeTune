@@ -63,7 +63,6 @@ data class Resolved(val videoUrl: String, val url: String, val format: MediaForm
 }
 
 private val LIVE = setOf(StreamType.LIVE_STREAM, StreamType.AUDIO_LIVE_STREAM)
-private val CLIP_WORDS = Regex("""\s*[(\[](official|clipe|video|lyric|audio|visualizer)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
 private val VIDEO_ID = Regex("[?&]v=([A-Za-z0-9_-]{11})")
 
 /**
@@ -170,9 +169,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
 
     /** "Artist - Title (Official Video)" → clean artist/title for a YouTube result. */
     fun wantOf(y: YtItem): Want {
-        val parts = y.title.split(" - ", " – ", limit = 2)
-        val (artist, title) = if (parts.size == 2) parts[0].trim() to parts[1].replace(CLIP_WORDS, "").trim()
-            else y.channel.removeSuffix(" - Topic") to y.title
+        val (artist, title) = artistAndTitle(y)
         return Want("yt:${y.url}", title, artist, null, y.durationMs, y.thumb, ytUrl = y.url)
     }
     fun wantOf(d: Discover) = Want("dz:${d.deezerId}", d.title, d.artist, d.album, d.durationMs, d.cover, deezerId = d.deezerId)

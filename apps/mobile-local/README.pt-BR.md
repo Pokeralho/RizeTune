@@ -2,11 +2,16 @@
 
 # RizeTune — Edição Local (Android)
 
-Fork do app Android (`apps/mobile`) **sem servidor e sem login**: o acervo é a música que já está no celular (MediaStore).
+Fork do app Android (`apps/mobile`) **sem servidor**: o acervo é a música que já está no celular (MediaStore).
 No celular aparece como **RizeTune**; instala ao lado do app do servidor (`applicationId = com.rizetune.local`).
 
 - `data/Api.kt` mantém a mesma interface usada pela UI, mas responde tudo localmente: catálogo via MediaStore,
   curtidas/playlists/histórico em JSON no armazenamento privado do app, Smart Radio / Smart Shuffle / Rize Recap calculados no aparelho.
+- **Conta do Google (opcional).** `ui/YtLogin.kt` abre a página de login do próprio Google; o app nunca vê a senha. A sessão fica no
+  armazenamento privado do navegador interno, no celular, e só é enviada a `www.youtube.com`, para ler o histórico, as curtidas e as
+  playlists da conta (`data/YouTubeAccount.kt`) para o Início. Ela não é usada para tocar músicas. Sair da conta em Ajustes apaga a sessão.
+- Músicas cujos arquivos não dizem um álbum de verdade ("Download", "Músicas") aparecem como faixas avulsas, pelo título ou pelo artista,
+  em vez de álbuns falsos.
 - Letras: LRCLIB direto do celular (opcional, desligável em Ajustes) com cache local.
 - **Frequência** busca no acervo e na internet direto do celular: catálogo Deezer (metadados/capas) + áudio do YouTube Music via
   [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). ▶ ouve na hora sem salvar; ⇩ salva em `Música/RizeTune`

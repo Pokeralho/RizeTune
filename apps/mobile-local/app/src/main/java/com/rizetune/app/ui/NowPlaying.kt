@@ -180,7 +180,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(t.title, style = Type.display.copy(fontSize = Type.big(36)), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (streamed) t.artist.label else "${t.artist.label} · ${t.album.label}", style = Type.sub.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(if (streamed || t.album.title == com.rizetune.app.data.NO_ALBUM.pt) t.artist.label else "${t.artist.label} · ${t.album.label}", style = Type.sub.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = if (streamed) Modifier else Modifier.clickable { onClose(); nav.go(Route.Artist(t.artist.id)) })
                 }
                 if (streamed) StreamDownloadButton(t)

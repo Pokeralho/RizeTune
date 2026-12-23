@@ -70,10 +70,12 @@ fun rememberHaptic(): (Haptic) -> Unit {
 fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
 
 @Composable
-fun Cover(hash: String?, size: Int, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = Corner, art: String? = null) {
+fun Cover(hash: String?, size: Int, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = Corner, art: String? = null, initial: String? = null) {
     val api = App.instance.api
     Box(modifier.clip(shape).background(Rize.Elevated), contentAlignment = Alignment.Center) {
-        Mark(Rize.TextMuted.copy(alpha = 0.5f), 10.dp)
+        // no picture: the first letter of what it is, or the plain mark where it would be too small to read
+        val letter = initial?.firstOrNull { it.isLetterOrDigit() }
+        if (letter != null) Text(letter.uppercase(), style = Type.display.copy(fontSize = Type.big(64), color = Rize.TextMuted.copy(alpha = 0.55f))) else Mark(Rize.TextMuted.copy(alpha = 0.5f), 10.dp)
         val model = art ?: hash?.let { api.coverUrl(it, size) }
         if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
     }

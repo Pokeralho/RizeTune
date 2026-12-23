@@ -135,28 +135,60 @@ fun folderState(node: FolderNode, r: FolderRules): Boolean? {
 /** What album grouping needs to know about one file. */
 data class AlbumRow(val id: Int, val album: String, val artist: String, val albumArtist: String?, val dir: String, val trackNo: Int?)
 
-private val GENERIC_DIRS = setOf("download", "downloads", "music", "musica", "música", "audio", "audios", "áudios", "media", "bluetooth",
-    "sounds", "songs", "mp3", "0", "sdcard", "documents", "snaptube", "tubemate", "vidmate", "youtube", "whatsapp audio", "telegram audio")
+/** Folder names (without accents) that say nothing about what is inside. Also what some downloaders write as the album. */
+private val GENERIC_NAMES = setOf("download", "downloads", "baixados", "baixadas", "music", "musics", "my music", "musica", "musicas", "minhas musicas", "minha musica",
+    "audio", "audios", "media", "bluetooth", "sounds", "sons", "songs", "mp3", "0", "sdcard", "documents", "snaptube", "tubemate", "vidmate", "youtube", "youtube music",
+    "whatsapp audio", "telegram audio", "playlist", "playlists", "favoritos", "favoritas", "favorites", "unknown", "unknown album", "album desconhecido", "sem album", "no album")
 
 /**
  * Songs whose album is not a real album: the file has no album tag, so Android filled in the folder's name
- * ("Download", "WhatsApp Audio"). Grouping those by that name puts strangers in one "album" with one cover.
+ * ("Download", "WhatsApp Audio"), or a downloader did ("Músicas"). Grouping those by that name puts strangers in one
+ * "album" with one cover. A name like that on one artist's songs only is kept: it can be a real title ("Music").
  * A folder named like its songs' album still counts as an album when they share an artist (or album artist)
  * or are numbered like one.
  */
 fun looseAlbumSongs(rows: List<AlbumRow>): Set<Int> {
     val out = HashSet<Int>()
     for (r in rows) if (r.album.isBlank() || r.album.equals("<unknown>", true)) out += r.id
+    rows.filter { it.id !in out && norm(it.album) in GENERIC_NAMES }.groupBy { norm(it.album) }.values
+        .filter { rs -> rs.map { norm(it.artist) }.distinct().size > 1 }.forEach { rs -> rs.forEach { out += it.id } }
     val byFolderAlbum = rows.filter { it.id !in out && it.dir.isNotEmpty() && it.album.trim().equals(it.dir.substringAfterLast('/').trim(), true) }
         .groupBy { it.dir.lowercase() }
     for ((dir, rs) in byFolderAlbum) {
-        val generic = dir.substringAfterLast('/') in GENERIC_DIRS
+        val generic = norm(dir.substringAfterLast('/')) in GENERIC_NAMES
         val sharedAa = rs.mapNotNull { it.albumArtist?.takeIf { a -> a.isNotBlank() }?.lowercase() }.let { a -> a.size == rs.size && a.distinct().size == 1 }
         val oneArtist = rs.map { it.artist.lowercase() }.distinct().size == 1
         val numbered = rs.count { (it.trackNo ?: 0) > 0 } * 2 >= rs.size
         if (generic || (!sharedAa && !oneArtist && !numbered)) rs.forEach { out += it.id }
     }
     return out
+}
+
+/** A folder must have this many artists under one album title before it counts as a compilation. */
+private const val MANY_ARTISTS = 4
+
+/**
+ * Compilations whose files name no album artist: one title in one folder, by many artists with about a song each.
+ * They are one album, not one per artist. Returns song id → the key they group by.
+ */
+fun compilations(rows: List<AlbumRow>): Map<Int, String> {
+    val out = HashMap<Int, String>()
+    for ((k, rs) in rows.groupBy { "mix|${norm(it.album)}|${it.dir.lowercase()}" }) {
+        if (rs.any { r -> r.albumArtist != null && norm(r.albumArtist) != norm(r.artist) }) continue
+        val artists = rs.map { norm(it.artist) }.distinct().size
+        if (artists >= MANY_ARTISTS && artists * 2 > rs.size) rs.forEach { out[it.id] = k }
+    }
+    return out
+}
+
+internal val CLIP_TAG = Regex("""\s*[(\[][^)\]]*\b(official|oficial|clipe|video|vídeo|lyrics?|letra|legendado|audio|áudio|visuali[sz]er)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+private val DASH = Regex("""\s[-–—]\s""")
+/** A file with no artist tag named "Artist - Title (Official Video)" → artist and title; null when the name doesn't say. */
+fun splitTitle(name: String): Pair<String, String>? {
+    val parts = name.split(DASH, limit = 2).map { it.trim() }
+    if (parts.size < 2 || parts[0].isEmpty() || parts[0].all { !it.isLetter() }) return null // "01 - Song"
+    val title = parts[1].replace(CLIP_TAG, "").trim().ifEmpty { parts[1] }
+    return if (title.isEmpty()) null else parts[0] to title
 }
 
 /** The key an album groups by: its (album) artist and its title, so files of one album in two folders are one album. */
@@ -186,23 +218,29 @@ fun mosaicCovers(tracks: List<Track>, n: Int = 4): List<String> =
  * files have, unless another album took it first.
  */
 fun groupAlbums(tracks: List<Track>): List<Track> {
-    val local = tracks.filter { !it.remote && it.album.id > 0 }
-    val loose = looseAlbumSongs(local.map {
+    // songs the app downloaded have their own clean tags; Android's album ids can't tell (cut to 32 bits, half are negative)
+    val local = tracks.filter { !it.remote && !it.raw.optBoolean("downloaded") }
+    val rows = local.map {
         AlbumRow(it.id, it.album.title, it.artist.name, it.raw.optString("albumArtist").takeIf { a -> a.isNotBlank() }, dirOf(it.raw.optString("path")), it.trackNo)
-    })
+    }
+    val loose = looseAlbumSongs(rows)
+    val mixed = compilations(rows.filter { it.id !in loose })
     val keyed = tracks.map { t ->
         if (t.id in loose) {
             t.raw.put("albumArtist", t.artist.name)
             t.copy(album = t.album.copy(title = NO_ALBUM.pt, year = null)) to "loose|" + albumKey(t.artist.name, "")
+        } else if (t.id in mixed) {
+            t.raw.put("albumArtist", VARIOUS.pt)
+            t to mixed.getValue(t.id)
         } else t to albumKey(t.raw.optString("albumArtist").ifBlank { t.artist.name }, t.album.title)
     }
     val groups = keyed.groupBy({ it.second }, { it.first }).toSortedMap()
     val used = HashSet<Int>()
     val out = HashMap<Int, Track>(tracks.size * 2)
     for ((key, ts) in groups) {
-        val androidIds = ts.map { it.album.id }.filter { it > 0 }
+        val androidIds = ts.map { it.album.id }
         val preferred = androidIds.groupingBy { it }.eachCount().entries.sortedWith(compareBy({ -it.value }, { it.key })).firstOrNull()?.key
-        var id = preferred?.takeIf { it !in used } ?: ts.firstOrNull { it.album.id < 0 }?.album?.id?.takeIf { it !in used } ?: -((key.hashCode() and 0x3fffffff) + 1)
+        var id = preferred?.takeIf { it !in used } ?: -((key.hashCode() and 0x3fffffff) + 1)
         while (id in used) id = if (id > 0) -((key.hashCode() and 0x3fffffff) + 1) else id - 1
         used += id
         val order = ts.sortedWith(compareBy({ it.trackNo ?: 999 }, { norm(it.title) }))

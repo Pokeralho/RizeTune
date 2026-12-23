@@ -52,14 +52,17 @@ object Links {
 
     private fun json(http: OkHttpClient, url: String): JSONObject = JSONObject(page(http, url).second)
 
-    suspend fun read(ctx: Context, http: OkHttpClient, online: Online, url: String, onProgress: (Int, Int) -> Unit): LinkList = withContext(Dispatchers.IO) {
+    suspend fun read(ctx: Context, http: OkHttpClient, online: Online, url: String, account: YouTubeAccount?, onProgress: (Int, Int) -> Unit): LinkList = withContext(Dispatchers.IO) {
         val u = url.trim()
         when {
             u.contains("spotify", true) -> spotify(ctx, http, u, onProgress)
             u.contains("deezer", true) -> deezer(http, u, onProgress)
             u.contains("music.apple.com", true) -> apple(http, u)
             u.contains("youtu", true) -> {
-                val (name, items) = online.playlist(u, 500)
+                // a private playlist only opens with the user's own account (its first hundred songs)
+                val (name, items) = catching { online.playlist(u, 500) }.let { r ->
+                    if (account == null || r.getOrNull()?.second?.isNotEmpty() == true) r.getOrThrow() else "" to account.playlist(u)
+                }
                 LinkList("YouTube", name.ifBlank { tr("Playlist do YouTube", "YouTube playlist") }, items.firstOrNull()?.thumb, items.map { online.wantOf(it) })
             }
             else -> error(tr("link não suportado: use Spotify, Deezer, Apple Music ou YouTube", "link not supported: use Spotify, Deezer, Apple Music or YouTube"))

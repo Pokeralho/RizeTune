@@ -2,11 +2,15 @@
 
 # RizeTune Local edition (Android)
 
-A fork of the Android app (`apps/mobile`) **with no server and no login**: the library is the music already on the phone (MediaStore).
+A fork of the Android app (`apps/mobile`) **with no server**: the library is the music already on the phone (MediaStore).
 It shows up on the phone as **RizeTune** and installs side by side with the server app (`applicationId = com.rizetune.local`).
 
 - `data/Api.kt` keeps the interface the UI uses, but answers everything locally: catalogue from MediaStore; likes, playlists and
   history as JSON in the app's private storage; Smart Radio, Smart Shuffle and Rize Recap computed on the device.
+- **Google account (optional).** `ui/YtLogin.kt` opens Google's own login page; the app never sees the password. The session stays in
+  the web view's private storage on the phone and is sent only to `www.youtube.com`, to read the account's history, likes and playlists
+  (`data/YouTubeAccount.kt`) for Home. It is not used to play songs. Signing out in Settings deletes it.
+- Songs whose files name no real album ("Download", "Músicas") are listed as single songs, by title or artist, instead of fake albums.
 - Lyrics: LRCLIB straight from the phone (optional, can be turned off in Ajustes) with a local cache.
 - **Frequência** (search) looks in the library and on the internet straight from the phone: Deezer catalogue (metadata and covers) plus
   YouTube Music audio through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). Play listens right away

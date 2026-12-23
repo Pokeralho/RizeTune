@@ -39,8 +39,10 @@ import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
 import com.rizetune.app.data.by
 import com.rizetune.app.data.aboutLabel
-import com.rizetune.app.data.albumEn
-import com.rizetune.app.data.albumLabel
+import com.rizetune.app.data.heading
+import com.rizetune.app.data.loose
+import com.rizetune.app.data.YouTubeAccount
+import com.rizetune.app.data.YtItem
 import com.rizetune.app.data.artistLabel
 import com.rizetune.app.both
 import com.rizetune.app.tr
@@ -112,7 +114,7 @@ fun PermissionScreen() {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EyeBars(Modifier.fillMaxWidth(0.7f).height(64.dp), n = 41)
             Text(wordmark(), style = Type.display.copy(fontSize = Type.big(46)))
-            Kicker(tr("edição local • sem conta • sem servidor", "local edition • no account • no server"))
+            Kicker(tr("edição local • sem servidor • conta opcional", "local edition • no server • account optional"))
             Text(tr("Toca as músicas que já estão no seu celular. Nada é enviado para lugar nenhum — curtidas, playlists e histórico ficam só aqui.", "Plays the songs already on your phone. Nothing is sent anywhere: liked songs, playlists and history stay only here."),
                 style = Type.sub.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
             AccentButton(tr("Permitir acesso às músicas", "Allow access to your music"), Modifier.fillMaxWidth()) { ask.launch(perms) }
@@ -152,6 +154,9 @@ fun HomeScreen() {
         if (feed != null) kotlinx.coroutines.delay(300)
         catching { app.api.home() }.onSuccess { lastFeed = it; feed = it }
     }
+    val yt by app.api.youtube.state.collectAsState()
+    val ytHome by app.api.youtube.home.collectAsState()
+    LaunchedEffect(yt) { catching { app.api.refreshYouTube() } }
     val prof by ProfileStore.profile
     val user = prof?.displayName?.takeIf { it.isNotBlank() }
     val hour = LocalTime.now().hour
@@ -162,7 +167,7 @@ fun HomeScreen() {
     val wall = if (Look.skin == "capa") feed?.shelves?.firstOrNull { it.tracks.size >= 3 } else null
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = BottomSpace)) {
         item {
-            val hello = listOfNotNull(greet, user).joinToString(", ") + " · " + (all?.size?.let { plural(it, tr("faixa", "song"), tr("faixas", "songs")) } ?: tr("— faixas", "— songs"))
+            val hello = listOfNotNull(greet, user).joinToString(", ") + if (all?.isEmpty() == true) "" else " · " + (all?.size?.let { plural(it, tr("faixa", "song"), tr("faixas", "songs")) } ?: tr("— faixas", "— songs"))
             // Kakugan opens with the song, Sintonia with the dial; the page title gives way to the wordmark
             val opening = !all.isNullOrEmpty() && (Look.skin == "kakugan" || Look.skin == "sintonia")
             if (opening) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,12 +187,13 @@ fun HomeScreen() {
             wall?.let { s -> CoverWall(s.tracks) { i -> app.hub.playContext(s.tracks, i, s.name) } }
             // two clear actions: shuffle the whole collection, or a Smart Radio seeded by what is playing
             // (the Smart Shuffle mode is still one tap away on the Now Playing shuffle button)
-            FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!all.isNullOrEmpty()) FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // under Kakugan's poster the main button is the poster's own
                 if (opening && Look.skin == "kakugan") GhostButton(tr("Aleatório", "Shuffle")) { shuffleAll() } else AccentButton(tr("Aleatório", "Shuffle")) { shuffleAll() }
                 GhostButton("Smart Radio") { (ui.track ?: all?.randomOrNull())?.let { app.hub.startRadio(it) } }
                 GhostButton(tr("⇣ Importar playlist", "⇣ Import playlist")) { ImportState.open() }
             }
+            if (all?.isEmpty() == true) StartCard(yt)
             WeatherCard()
         }
         val f = feed
@@ -204,17 +210,97 @@ fun HomeScreen() {
                 }
             }
         }
+        ytHome?.let { h ->
+            if (yt == YouTubeAccount.State.ENDED) item(key = "yt-ended") {
+                Row(Modifier.padding(top = 24.dp).fillMaxWidth().inkPanel().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(tr("O YouTube encerrou a sessão. Entre de novo para atualizar.", "YouTube ended the session. Sign in again to refresh."), style = Type.sub, modifier = Modifier.weight(1f))
+                    GhostButton(tr("Entrar", "Sign in")) { YtLoginState.open = true }
+                }
+            }
+            ytShelf("recent", tr("Você ouviu no YouTube", "You played on YouTube"), both("YouTube • ouvidas", "YouTube • played"), h.recent)
+            ytShelf("discover", tr("Para conhecer", "Something new"), both("YouTube • para conhecer", "YouTube • something new"), h.discover)
+            ytShelf("liked", tr("Curtidas no YouTube", "Liked on YouTube"), both("YouTube • curtidas", "YouTube • liked"), h.liked)
+            if (h.lists.isNotEmpty()) item(key = "yt-lists") {
+                SectionHeader(tr("Playlists do seu YouTube", "Your YouTube playlists"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(h.lists, key = { it.url }) { YtListCard(it) } }
+            }
+        }
         if (pls.isNotEmpty()) {
             item { SectionHeader(tr("Suas playlists", "Your playlists"), tr("Ver tudo", "See all")) { nav.go(Route.Library("playlists")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(pls.take(8)) { p -> PlaylistCard(p, Modifier.width(140.dp)) { nav.go(Route.Playlist(p.id)) } } } }
         }
         val r = data
         if (r == null || r.isFailure) item { Loading(r) }
-        r?.getOrNull()?.let { (albums, _) ->
+        r?.getOrNull()?.takeIf { it.first.isNotEmpty() }?.let { (albums, _) ->
             item { SectionHeader(tr("Adicionados recentemente", "Recently added"), tr("Ver tudo", "See all")) { nav.go(Route.Library("albums")) } }
             item { LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(albums.take(20)) { a -> AlbumCard(a, Modifier.width(140.dp)) { nav.go(Route.Album(a.id)) } } } }
-            if (albums.isEmpty()) item { EmptyState(tr("Nenhuma música encontrada no aparelho.\nCopie MP3/FLAC/M4A para a pasta Music do celular — elas aparecem aqui sozinhas.", "No music found on this device.\nCopy MP3/FLAC/M4A files to your phone's Music folder and they show up here on their own.")) }
         }
+    }
+}
+
+/** A shelf of songs from the user's YouTube: each plays from the internet, and the shelf goes on after it. */
+private fun androidx.compose.foundation.lazy.LazyListScope.ytShelf(key: String, title: String, source: com.rizetune.app.Phrase, songs: List<YtItem>) {
+    if (songs.isEmpty()) return
+    item(key = "yt-$key") {
+        val app = App.instance
+        val ui by app.hub.ui.collectAsState()
+        val grades by app.store.grades.collectAsState()
+        val list = remember(songs) { songs.map { app.api.online.streamTrack(app.api.online.wantOf(it)) }.distinctBy { it.id } }
+        ShelfHead(title, null) { app.hub.playContext(list, 0, source) }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(list, key = { _, t -> t.id }) { i, t -> ShelfTrackCard(t, grades[t.id], ui.track?.id == t.id) { app.hub.playContext(list, i, source) } }
+        }
+    }
+}
+
+/** A playlist of the account: the first tap brings it to the phone, the next ones just open it. */
+@Composable
+private fun YtListCard(l: com.rizetune.app.data.YtList) {
+    val app = App.instance
+    val nav = LocalNav.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.width(140.dp).clip(Corner).clickable(enabled = !busy) {
+        busy = true
+        app.scope.launch {
+            catching { app.api.openYouTubeList(ctx, l) }.onSuccess { app.refresh(); nav.go(Route.Playlist(it)) }
+                .onFailure { app.store.toast.tryEmit(tr("Não abriu a playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the playlist: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
+            busy = false
+        }
+    }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Cover(null, 256, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel(), art = l.thumb, initial = l.title)
+            if (busy) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Countdown(compact = true) }
+        }
+        Column {
+            Text(l.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (l.count > 0) Text(plural(l.count, tr("vídeo", "video"), tr("vídeos", "videos")), style = Type.sub)
+        }
+    }
+}
+
+/** Nothing on the phone: say so and offer every way to get music here. */
+@Composable
+private fun StartCard(yt: YouTubeAccount.State) {
+    val app = App.instance
+    val nav = LocalNav.current
+    var pick by remember { mutableStateOf(false) }
+    if (pick) FolderPicker(first = false) { pick = false }
+    val folders by load { app.api.folders().first.values.sum() }
+    val hidden = folders?.getOrNull() ?: 0   // songs that exist, in folders that are not ticked
+    val signedIn = yt == YouTubeAccount.State.IN
+    Column(Modifier.padding(top = 16.dp).fillMaxWidth().inkPanel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (signedIn) tr("Nenhuma música neste celular", "No music on this phone") else tr("Vamos colocar música aqui", "Let's get some music here"), style = Type.h2)
+        Text(when {
+            hidden > 0 -> tr("Achei ${plural(hidden, "música", "músicas")} no celular, em pastas que não estão marcadas.", "Found ${plural(hidden, "song", "songs")} on this phone, in folders that are not checked.")
+            signedIn -> tr("Seu YouTube aparece abaixo. Você também pode importar uma playlist ou copiar arquivos para o celular.", "Your YouTube is below. You can also import a playlist or copy files to the phone.")
+            else -> tr("Entre com o Google para trazer o que você ouve no YouTube, ou importe uma playlist do Spotify, Deezer, Apple Music ou YouTube.", "Sign in with Google to bring what you listen to on YouTube, or import a playlist from Spotify, Deezer, Apple Music or YouTube.")
+        }, style = Type.sub)
+        if (hidden > 0) AccentButton(tr("Escolher pastas", "Choose folders"), Modifier.fillMaxWidth()) { pick = true }
+        if (!signedIn) { if (hidden > 0) GhostButton(tr("Entrar com o Google", "Sign in with Google"), Modifier.fillMaxWidth()) { YtLoginState.open = true } else AccentButton(tr("Entrar com o Google", "Sign in with Google"), Modifier.fillMaxWidth()) { YtLoginState.open = true } }
+        GhostButton(tr("⇣ Importar playlist", "⇣ Import playlist"), Modifier.fillMaxWidth()) { ImportState.open() }
+        GhostButton(tr("Buscar uma música", "Search for a song"), Modifier.fillMaxWidth()) { nav.tab(Route.Search) }
+        if (hidden == 0) Text(tr("Arquivos MP3, FLAC ou M4A copiados para a pasta Music aparecem sozinhos.", "MP3, FLAC or M4A files copied to the Music folder show up on their own."), style = Type.sub)
     }
 }
 
@@ -281,10 +367,13 @@ private fun MixCard(m: Mix, onPlay: () -> Unit) {
     }
 }
 
+/** "5 faixas avulsas": songs of an artist whose files name no album. */
+private fun looseCount(a: Album) = plural(a.trackCount, tr("faixa avulsa", "single song"), tr("faixas avulsas", "single songs"))
+
 @Composable
 fun AlbumCard(a: Album, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(Corner).clickable { onClick() }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Cover(a.coverHash, 512, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel())
-    Column { Text(albumLabel(a.title), style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text((a.artist.label + (a.year?.let { " · $it" } ?: "")), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Cover(a.coverHash, 512, Modifier.fillMaxWidth().aspectRatio(1f).inkPanel(), initial = a.heading.text)
+    Column { Text(a.heading.text, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(when { !a.loose -> a.artist.label + (a.year?.let { " · $it" } ?: ""); a.trackCount == 1 -> a.artist.label; else -> looseCount(a) }, style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -500,7 +589,12 @@ fun LibraryScreen(initial: String) {
             "albums" -> { val r by load { app.api.albums() }
                 Loading(r)
                 r?.getOrNull()?.let { albums -> LazyVerticalGrid(GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = BottomSpace)) {
-                    items(albums) { a -> AlbumCard(a) { nav.go(Route.Album(a.id)) } } } } }
+                    val (loose, real) = albums.partition { it.loose }
+                    items(real, key = { it.id }) { a -> AlbumCard(a) { nav.go(Route.Album(a.id)) } }
+                    if (loose.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column { SectionHeader(tr("Faixas avulsas", "Single songs")); Text(tr("Os arquivos não dizem de que álbum são.", "These files don't say which album they are from."), style = Type.sub, modifier = Modifier.offset(y = (-6).dp)) }
+                    }
+                    items(loose, key = { it.id }) { a -> AlbumCard(a) { nav.go(Route.Album(a.id)) } } } } }
             "artists" -> { val r by load { app.api.artists() }
                 Loading(r)
                 r?.getOrNull()?.let { list -> LazyColumn(contentPadding = PaddingValues(bottom = BottomSpace)) { items(list) { a ->
@@ -545,15 +639,17 @@ fun AlbumScreen(id: Int) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace)) {
         val a = r?.getOrNull()
         if (a == null) { item { IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
+        val src = both("Álbum • ${a.heading.pt}", "Album • ${a.heading.en}")
         item {
+            val who = if (a.loose && a.trackCount > 1) "" else a.artist.label + (a.year?.let { " · $it" } ?: "") + " · "   // several loose songs are already titled by the artist
             val mins = a.tracks.sumOf { it.durationMs } / 60000
-            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, tr("Álbum", "Album") + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), albumLabel(a.title),
-                tr("${a.artist.label}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min", "${a.artist.label}${a.year?.let { " · $it" } ?: ""} · ${plural(a.tracks.size, "song", "songs")} · ${mins.coerceAtLeast(1)} min")) {
-                AccentButton(tr("Tocar", "Play")) { app.hub.playContext(a.tracks, 0, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}")) }
-                GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(a.tracks, -1, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}"), shuffle = com.rizetune.app.playback.Shuffle.REAL) }
+            DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, (if (a.loose) tr("Faixas avulsas", "Single songs") else tr("Álbum", "Album")) + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.heading.text,
+                tr("$who${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min", "$who${plural(a.tracks.size, "song", "songs")} · ${mins.coerceAtLeast(1)} min")) {
+                AccentButton(tr("Tocar", "Play")) { app.hub.playContext(a.tracks, 0, src) }
+                GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(a.tracks, -1, src, shuffle = com.rizetune.app.playback.Shuffle.REAL) }
             }
         }
-        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, both("Álbum • ${a.title}", "Album • ${albumEn(a.title)}")) }, showNo = true) }
+        itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, src) }, showNo = !a.loose) }
     }
 }
 

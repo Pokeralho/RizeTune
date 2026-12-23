@@ -72,6 +72,20 @@ class Api(private val session: Session, private val ctx: Context) {
         }
     }
 
+    /** The user's own YouTube (optional): history, likes and playlists for Início. */
+    val youtube by lazy { YouTubeAccount(ctx, http) }
+    suspend fun refreshYouTube(force: Boolean = false) = youtube.refresh(force) { y ->
+        val id = y.url.substringAfter("v=")
+        online.playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 40)
+    }
+    /** A playlist of the account → a playlist on the phone (the one made last time, while it exists). */
+    suspend fun openYouTubeList(ctx: Context, l: YtList): Int {
+        val key = "ytlist:" + l.url.substringAfter("list=")
+        val old = store.prefs.getInt(key, 0)
+        if (old != 0 && store.playlists().any { it.id == old && it.description == "Importada do YouTube" }) return old
+        return importLink(ctx, l.url, l.title, onProgress = { _, _ -> }).playlistId.also { store.prefs.edit().putInt(key, it).apply() }
+    }
+
     init { bg.launch { File(ctx.filesDir, "lyrics2").deleteRecursively() } } // old cache, keyed by MediaStore id (ids change on rescans)
 
     /** WhatsApp voice notes and audio messages are hidden from the library (default on). */
@@ -127,11 +141,14 @@ class Api(private val session: Session, private val ctx: Context) {
                 val albumId = c.getLong(5)
                 val ext = name.substringAfterLast('.', "").uppercase()
                 val lossless = ext in setOf("FLAC", "WAV", "ALAC", "AIFF", "AIF", "APE", "WV") || "flac" in mime || "wav" in mime
-                val raw = JSONObject().put("addedAt", c.getLong(12)).put("albumArtist", albumArtist ?: artist).put("year", c.getInt(11)).put("path", path)
+                val tagTitle = c.getString(1)?.takeUnless { it.isBlank() } ?: name.substringBeforeLast('.')
+                val split = if (artist == NO_ARTIST.pt) splitTitle(tagTitle) else null // "Artist - Title.mp3" with no tags
+                val raw = JSONObject().put("addedAt", c.getLong(12)).put("albumArtist", albumArtist ?: split?.first ?: artist).put("year", c.getInt(11)).put("path", path)
+                split?.let { raw.put("tagTitle", tagTitle) }
                 out += Track(
-                    id = id.toInt(), title = c.getString(1)?.takeUnless { it.isBlank() } ?: name.substringBeforeLast('.'),
+                    id = id.toInt(), title = split?.second ?: tagTitle,
                     trackNo = c.getInt(7).takeIf { it > 0 }?.rem(1000), durationMs = c.getLong(6),
-                    artist = ArtistRef(c.getLong(3).toInt(), artist),
+                    artist = split?.let { ArtistRef(neg("ar:${it.first}"), it.first) } ?: ArtistRef(c.getLong(3).toInt(), artist),
                     album = AlbumRef(albumId.toInt(), c.getString(4)?.takeUnless { it.isBlank() } ?: NO_ALBUM.pt, c.getInt(11).takeIf { it > 0 }, albumId.toString()),
                     audio = AudioInfo(ext.ifEmpty { "AUDIO" }, mime, lossless, if (iBitrate >= 0) c.getInt(iBitrate).takeIf { it > 0 } else null, null, null, c.getLong(9)),
                     replayGainDb = null, bpm = null, energy = null, genre = if (iGenre >= 0) c.getString(iGenre)?.takeUnless { it.isBlank() } else null,
@@ -145,8 +162,14 @@ class Api(private val session: Session, private val ctx: Context) {
         folderCounts = dirCounts
         // only the folders the user picked; songs downloaded by the app always show
         val rules = folderRules ?: suggestedFolders(dirCounts.keys)
-        groupAlbums(out.filter { it.raw.optBoolean("downloaded") || folderIncluded(dirOf(it.raw.optString("path")), rules) }).sortedWith(compareBy<Track>({ norm(it.artist.name) }, { norm(it.album.title) }, { it.trackNo ?: 999 }, { norm(it.title) }))
+        // an artist read from a file name is the same one the tagged songs have
+        val known = out.filter { !it.raw.has("tagTitle") && !it.raw.optBoolean("downloaded") }.associate { norm(it.artist.name) to it.artist }
+        val songs = out.map { t -> if (t.raw.has("tagTitle")) known[norm(t.artist.name)]?.let { t.copy(artist = it) } ?: t else t }
+        groupAlbums(songs.filter { it.raw.optBoolean("downloaded") || folderIncluded(dirOf(it.raw.optString("path")), rules) }).sortedWith(compareBy<Track>({ norm(it.artist.name) }, { norm(it.album.title) }, { it.trackNo ?: 999 }, { norm(it.title) }))
     }
+
+    /** An id of our own for a name Android has none for (Android's are positive). */
+    private fun neg(s: String) = -((norm(s).hashCode() and 0x3fffffff) + 1)
 
     private fun pruneDownloads(candidates: Set<Int>) {
         if (candidates.isEmpty()) return
@@ -159,7 +182,6 @@ class Api(private val session: Session, private val ctx: Context) {
 
     /** Songs downloaded by this app: the file has no tags, the clean metadata comes from the local index. */
     private fun applyOverride(t: Track, o: JSONObject): Track {
-        fun neg(s: String) = -((norm(s).hashCode() and 0x3fffffff) + 1)
         val artist = o.optString("artist", t.artist.name)
         val album = o.optString("album").takeIf { !o.isNull("album") && it.isNotBlank() } ?: o.optString("title", t.title)
         val cover = o.optString("cover").takeIf { !o.isNull("cover") && File(it).exists() }
@@ -260,7 +282,7 @@ class Api(private val session: Session, private val ctx: Context) {
      * Songs already on the phone link to the file; the rest stream on demand (⇩ keeps them).
      */
     suspend fun importLink(ctx: Context, url: String, name: String?, onProgress: (Int, Int) -> Unit): ImportResult {
-        val r = Links.read(ctx, http, online, url, onProgress)
+        val r = Links.read(ctx, http, online, url, youtube.takeIf { it.state.value == YouTubeAccount.State.IN }, onProgress)
         if (r.items.isEmpty()) throw IllegalStateException(tr("playlist vazia ou privada", "the playlist is empty or private"))
         val mine = HashMap<String, Int>()
         for (t in all()) mine.putIfAbsent(importKey(t.artist.name, t.title), t.id)
@@ -582,7 +604,12 @@ class Api(private val session: Session, private val ctx: Context) {
         val j = JSONObject(json)
         validateBackup(j)
         val lib = all()
-        val here = LinkedHashMap<Int, String>().apply { for (t in lib) if (t.id > 0) put(t.id, songKey(t.artist.name, t.title)) }
+        // a backup from before artists were read from file names knows those songs by the whole name
+        val names = j.optJSONObject("index")?.let { ix -> ix.keys().asSequence().mapTo(HashSet()) { k -> ix.optString(k) } }.orEmpty()
+        val here = LinkedHashMap<Int, String>().apply { for (t in lib) if (t.id > 0) {
+            val whole = t.raw.optString("tagTitle").takeIf { it.isNotEmpty() }?.let { songKey(NO_ARTIST.pt, it) }
+            put(t.id, whole?.takeIf { it in names } ?: songKey(t.artist.name, t.title))
+        } }
         val (kept, total) = withContext(Dispatchers.Default) { backupCoverage(j, here) }
         if (lib.isEmpty() && total > 0) throw IllegalStateException(tr("libere o acesso às músicas antes de restaurar", "allow access to your music before restoring"))
         if (!force && kept * 2 < total) throw RestoreMismatch(kept, total)
@@ -594,7 +621,7 @@ class Api(private val session: Session, private val ctx: Context) {
         invalidate(); playsVersion.update { it + 1 }
     }
     suspend fun wipe() {
-        withContext(Dispatchers.IO) { store.wipe(); coversDir.deleteRecursively() }
+        withContext(Dispatchers.IO) { store.wipe(); coversDir.deleteRecursively(); youtube.signOut() }
         playsVersion.update { it + 1 }
     }
 

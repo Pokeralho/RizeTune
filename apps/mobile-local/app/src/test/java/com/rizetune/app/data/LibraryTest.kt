@@ -193,4 +193,55 @@ class LibraryTest {
         ))
         assertEquals(2, mosaicCovers(g).size)
     }
+
+    @Test fun aNameThatSaysNothingIsNotAnAlbum() {
+        // what a downloader wrote as the album, in a folder with another name, even with track numbers
+        val g = groupAlbums(listOf(
+            t(1, "Uma", "Ana", "Músicas", 50, "$m/Baixadas", 1), t(2, "Duas", "Beto", "Músicas", 50, "$m/Baixadas", 2),
+            t(3, "Três", "Ana", "Músicas", 50, "$m/Baixadas", 3), t(4, "Music", "Madonna", "Music", 60, "$m/Music/Madonna", 1),
+        ))
+        assertEquals(listOf("Sem álbum", "Sem álbum", "Sem álbum", "Music"), g.map { it.album.title })
+        assertEquals(g[0].album.id, g[2].album.id)
+    }
+
+    @Test fun aNegativeAndroidIdIsStillChecked() {
+        val g = groupAlbums(listOf(t(1, "Uma", "Ana", "Músicas", -99, "$m/Músicas"), t(2, "Duas", "Beto", "Músicas", -99, "$m/Músicas")))
+        assertTrue(g.all { it.album.title == "Sem álbum" })
+        assertEquals(-7, groupAlbums(listOf(t(1, "A", "Banda", "Disco", -7, "$m/Music/D", 1)))[0].album.id)
+    }
+
+    @Test fun aCompilationWithNoAlbumArtistIsOneAlbum() {
+        val g = groupAlbums((1..5).map { t(it, "S$it", "Artista $it", "Verão 26", 70, "$m/Music/Colet", it) })
+        assertEquals(1, g.map { it.album.id }.distinct().size)
+        assertEquals("Vários artistas", g[0].raw.getString("albumArtist"))
+        // three artists with a "Greatest Hits" each stay three albums
+        val hits = groupAlbums((1..9).map { t(it, "S$it", "Artista ${it % 3}", "Greatest Hits", 70 + it % 3, "$m/Music/All", it) })
+        assertEquals(3, hits.map { it.album.id }.distinct().size)
+    }
+
+    @Test fun artistFromTheFileName() {
+        assertEquals("Revel" to "Still", splitTitle("Revel - Still (Official Mood Video)"))
+        assertEquals("Ana" to "Hoje (ao vivo)", splitTitle("Ana – Hoje (ao vivo)"))
+        assertNull(splitTitle("01 - Faixa"))
+        assertNull(splitTitle("Sem traço"))
+        assertNull(splitTitle("Pós-punk"))
+    }
+
+    @Test fun looseSongsAreCalledByTheirOwnName() {
+        fun album(n: Int, artist: String = "Ana") = Album(1, NO_ALBUM.pt, null, null, ArtistRef(1, artist), n, groupAlbums((1..n).map { t(it, "S$it", artist, "", 5, "$m/Download") }))
+        assertEquals("S1", album(1).heading.pt)
+        assertEquals("Ana", album(3).heading.pt)
+        assertEquals("Unknown artist", album(3, NO_ARTIST.pt).heading.en)
+        assertEquals("Disco", album(3).copy(title = "Disco").heading.pt)
+    }
+
+    @Test fun youTubesEmptyPictureIsNotACover() {
+        // the grey box: 204 around, 134 inside the rounded rectangle, three light dots in its middle
+        fun empty(x: Float, y: Float) = when { x !in 0.2f..0.8f || y !in 0.3f..0.7f -> 204; y in 0.46f..0.54f && listOf(0.36f, 0.5f, 0.64f).any { kotlin.math.abs(it - x) < 0.04f } -> 204; else -> 134 }
+        assertTrue(isEmptyThumb(::empty))
+        assertTrue(isEmptyThumb { x, y -> empty(x, y) + 5 })          // compressed again
+        assertFalse(isEmptyThumb { _, _ -> 204 })
+        assertFalse(isEmptyThumb { x, y -> if (x < 0.5f) empty(x, y) else -1 })
+        assertFalse(isEmptyThumb { x, y -> ((x + y) * 120).toInt() })
+    }
 }

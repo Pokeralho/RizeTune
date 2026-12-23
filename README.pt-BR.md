@@ -14,7 +14,7 @@ O RizeTune é uma alternativa livre e de código aberto aos serviços de streami
 
 - um **servidor** (Docker Compose) que lê a sua pasta de música e a transmite, com um app web que pode ser instalado como PWA;
 - um **app desktop** para Windows e Linux e um **app Android** nativo que se conectam a esse servidor;
-- edições **Local** dos apps desktop e Android, que tocam a música que já está no aparelho, sem servidor e sem conta.
+- edições **Local** dos apps desktop e Android, que tocam a música que já está no aparelho, sem servidor. A conta do Google é opcional no Android e só é necessária no PC para músicas da internet.
 
 Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta e carmesim inspirado em *Tokyo Ghoul* ("20区 · Ink & Kakugan", veja [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)). Os apps falam inglês e português do Brasil: escolha na primeira tela ou depois, em Ajustes.
 
@@ -46,7 +46,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 | **Desktop** (Windows, Linux) | App Tauri 2 que abre o seu servidor, com Mini Player, bandeja e Discord Rich Presence. | Sim |
 | **Desktop Local** (Windows, Linux) | Player offline: a interface vem dentro do app e toca as pastas de música do PC. Também busca, toca e baixa músicas da internet, e para isso você entra com uma conta do Google (YouTube). | Não |
 | **Android** | App nativo (Kotlin, Jetpack Compose, Media3) conectado ao seu servidor, com downloads offline. Android 8.0 ou mais recente. | Sim |
-| **Android Local** | Toca as músicas do celular, sem login e sem servidor. Também busca, toca e baixa músicas da internet. Android 8.0 ou mais recente. | Não |
+| **Android Local** | Toca as músicas do celular, sem servidor. Também busca, toca e baixa músicas da internet. Entrar com o Google é opcional: traz para o Início seu histórico, suas curtidas e suas playlists do YouTube. Android 8.0 ou mais recente. | Não |
 
 Todo servidor também oferece uma versão da edição Local para o navegador em `/local/`, que toca a música do aparelho em que ela é aberta.
 
