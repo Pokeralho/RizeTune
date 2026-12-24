@@ -123,8 +123,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     DisposableEffect(Unit) { Rize.masked++; onDispose { Rize.masked-- } }   // Now Playing wears the mask: always the ink side
     var mode by rememberSaveable { mutableStateOf("cinema") }
     val watching by app.hub.watching.collectAsState()
-    val picture by app.hub.picture.collectAsState()
-    val shown = if (watching && t.video) "video" else if (mode == "lyrics" && t.podcast) "cinema" else mode
+    val shown = if (watching && t.watchable) "video" else if (mode == "lyrics" && t.podcast) "cinema" else mode
     fun show(m: String) { if (m == "video") app.hub.watch(true) else { mode = m; if (watching) app.hub.watch(false) } }
     var showDsp by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
@@ -184,7 +183,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Down, tr("Fechar", "Close"), tint = Rize.Text) { onClose() }
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.clip(Corner).background(Rize.Text.copy(alpha = 0.07f)).padding(3.dp)) {
-                    val tabs = listOfNotNull("cinema" to tr("Capa", "Cover"), ("lyrics" to tr("Letra", "Lyrics")).takeUnless { t.podcast }, ("video" to tr("Vídeo", "Video")).takeIf { t.video }, "visual" to "Visual")
+                    val tabs = listOfNotNull("cinema" to tr("Capa", "Cover"), ("lyrics" to tr("Letra", "Lyrics")).takeUnless { t.podcast }, ("video" to tr("Vídeo", "Video")).takeIf { t.watchable }, "visual" to "Visual")
                     tabs.forEach { (k, l) ->
                         Text(l, style = Type.tech.copy(color = if (shown == k) Rize.OnAccent else Rize.TextSecondary), maxLines = 1,
                             modifier = Modifier.clip(Corner).background(if (shown == k) Rize.KakuganBtn else Color.Transparent).clickable { haptic(Haptic.Light); if (k == "visual") VisualState.open = true else show(k) }.padding(horizontal = if (tabs.size > 3) 9.dp else 12.dp, vertical = 6.dp))
@@ -201,11 +200,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 AnimatedContent(shown, mod, transitionSpec = { fadeIn(RizeMotion.tween(180)) togetherWith fadeOut(RizeMotion.tween(100)) }, contentAlignment = Alignment.Center, label = "stage") { on ->
                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (on == "video") {
-                        // the picture leaves this page while it fills the screen: one player, one picture
-                        if (!WatchState.full) Box(Modifier.aspectRatio(picture.ratio).clip(Corner)) {
-                            VideoPicture(t, Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { haptic(Haptic.Light); app.hub.toggle() }, onDoubleTap = { WatchState.full = true }) })
-                            Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(Corner).background(Color.Black.copy(alpha = 0.6f))) { IconBtn(Ico.Full, tr("Tela cheia", "Full screen"), tint = Bone) { WatchState.full = true } }
-                        }
+                        VideoStage(t, land)
                     } else if (on != "lyrics") {
                         Box((if (land) Modifier.fillMaxHeight(0.9f) else Modifier.fillMaxWidth(0.88f)).aspectRatio(1f)
                             .draggable(rememberDraggableState { coverX += it }, Orientation.Horizontal, onDragStopped = { v ->
@@ -264,7 +259,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
             val dspOn by app.hub.dsp.state.collectAsState() // collected: the EQ icon follows changes made in the DSP sheet
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (t.podcast) { if (t.video) IconBtn(Ico.Video, tr("Vídeo", "Video"), tint = if (shown == "video") Rize.Accent else Rize.TextSecondary) { show(if (shown == "video") "cinema" else "video") } }
+                if (t.podcast) { if (t.watchable) IconBtn(Ico.Video, tr("Vídeo", "Video"), tint = if (shown == "video") Rize.Accent else Rize.TextSecondary) { show(if (shown == "video") "cinema" else "video") } }
                 else IconBtn(Ico.Lyrics, tr("Letra", "Lyrics"), tint = if (shown == "lyrics") Rize.Accent else Rize.TextSecondary) { show(if (shown == "lyrics") "cinema" else "lyrics") }
                 IconBtn(Ico.Viz, "Visualizer", tint = Rize.TextSecondary) { haptic(Haptic.Light); VisualState.open = true }
                 IconBtn(Ico.Eq, "DSP / EQ", tint = if (dspOn.enabled && dspOn.bands.any { it.levelDb != 0f }) Rize.Ok else Rize.TextSecondary) { showDsp = true }
@@ -518,6 +513,7 @@ private fun FindLyrics(t: Track, onDone: () -> Unit) {
 private fun DspSheet(onDismiss: () -> Unit) {
     val dsp = App.instance.hub.dsp
     val s by dsp.state.collectAsState()
+    val pace by App.instance.hub.pace.collectAsState()
     val haptic = rememberHaptic()
     ModalBottomSheet(onDismiss, containerColor = Rize.Surface, dragHandle = { SheetGrip() }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 30.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -545,7 +541,7 @@ private fun DspSheet(onDismiss: () -> Unit) {
                 }
             }
             LabeledSlider("Preamp", s.preampDb, -12f..6f, "%+.1f dB") { dsp.update(preampDb = it) }
-            LabeledSlider(tr("Velocidade", "Speed"), s.speed, 0.5f..2f, "%.2f×") { dsp.update(speed = it) }
+            LabeledSlider(tr("Velocidade", "Speed"), pace, 0.5f..2f, "%.2f×") { App.instance.hub.setPace(it) }
             LabeledSlider(tr("TOM", "PITCH"), s.pitch, 0.5f..2f, "%.2f×") { dsp.update(pitch = it) }
             ToggleRow("ReplayGain (EBU R128)", s.replayGain) { dsp.update(replayGain = it) }
             ToggleRow(tr("Pular silêncio (Skip Silence)", "Skip silence"), s.skipSilence) { dsp.update(skipSilence = it) }

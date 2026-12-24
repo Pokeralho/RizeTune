@@ -75,6 +75,11 @@ data class JamState(
 class PlayerHub(private val ctx: Context, private val api: Api, private val offline: Offline, private val scrobbler: Scrobbler) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val dsp = Dsp(ctx)
+    private val settings = ctx.getSharedPreferences("settings", 0)
+    /** How fast it plays. Podcasts and long videos keep their own speed, so a talk at 1.5× does not speed the music up. */
+    val pace = MutableStateFlow(1f)
+    private var talkPace = settings.getFloat("rt_talk_pace", 1f)
+    private var rushing = false
     val ui = MutableStateFlow(PlayerUi(shuffle = runCatching { Shuffle.valueOf(ctx.getSharedPreferences("settings", 0).getString("shuffle", "OFF")!!) }.getOrDefault(Shuffle.OFF)))
 
     // no fixed User-Agent: each googlevideo URL gets the one of the YouTube client that produced it (Online.playbackHeaders)
@@ -83,7 +88,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** rzt:// queue entries become a real stream URL only when the player opens them (cached until the URL expires). */
     private val authed = ResolvingDataSource.Factory(http) { spec ->
         if (spec.uri.scheme == Online.SCHEME) {
-            val r = try { runBlocking { Online.wantOf(spec.uri).let { if (spec.uri.authority == Online.PICTURE) api.online.picture(it) else api.online.resolve(it) } } }
+            val r = try { runBlocking { Online.wantOf(spec.uri).let { if (spec.uri.authority == Online.PICTURE) api.online.picture(it, pictureLines(spec.uri) ?: 480) else api.online.resolve(it) } } }
                 catch (e: InterruptedException) { throw java.io.InterruptedIOException(tr("cancelado", "canceled")) }
                 catch (e: Exception) { throw StreamResolveException(friendlyError(e), e) }
             return@Factory spec.buildUpon().setUri(Uri.parse(r.url)).setHttpRequestHeaders(spec.httpRequestHeaders + Online.playbackHeaders(r.url)).build()
@@ -140,7 +145,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             override fun onRenderedFirstFrame() { picture.update { it.copy(ready = true) } }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (swapping) return   // the same song, with or without its picture
-                picture.value = Picture()
+                picture.value = Picture(); video.value = null
                 if (watching.value) scope.launch { showPicture() }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && abMissedEnd()) return
                 abForTrack()
@@ -163,6 +168,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 publish()
             }
             override fun onPlaybackStateChanged(state: Int) {
+                picture.update { it.copy(waiting = state == Player.STATE_BUFFERING) }
                 if (state == Player.STATE_READY) {
                     failStreak = 0; current()?.let { refreshed.remove(it.id) }
                     if (ui.value.error != null) ui.update { it.copy(error = null) }
@@ -284,8 +290,18 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private fun wantsPlay() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
 
     // ---------------------------------------------------------------- watching: a video's picture over the sound that is already playing
-    /** What is on the screen: its shape, whether the first image arrived, and whether there is none to show. */
-    data class Picture(val ratio: Float = 16f / 9, val ready: Boolean = false, val failed: Boolean = false)
+    /** What is on the screen: its shape, whether the first image arrived, whether there is none to show, and whether it stopped to load. */
+    data class Picture(val ratio: Float = 16f / 9, val ready: Boolean = false, val failed: Boolean = false, val waiting: Boolean = false)
+    /** Chapters and the rest of the video being watched. */
+    val video = MutableStateFlow<com.rizetune.app.data.VideoInfo?>(null)
+    /** The sharpest picture the user wants, in lines; 0 = the app decides by the network. */
+    val lines = MutableStateFlow(settings.getInt("rt_video_lines", 0))
+    fun pickLines(n: Int) {
+        lines.value = n; settings.edit { putInt("rt_video_lines", n) }
+        val t = current() ?: return; val now = pictureLines(exo.currentMediaItem?.localConfiguration?.uri) ?: return
+        if (now != wantedLines()) swapSource(item(t, picture = true))
+    }
+    private fun wantedLines() = lines.value.takeIf { it > 0 } ?: api.online.autoLines()
     val picture = MutableStateFlow(Picture())
     /** The user wants to see the video, now and in the ones that follow. */
     val watching = MutableStateFlow(false)
@@ -308,8 +324,10 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         if (!want) { picture.update { it.copy(ready = false) }; return }
         if (hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return
         scope.launch {
-            val ok = catching { api.online.picture(api.online.wantOf(t!!)!!) }
-            if (current()?.id != t!!.id || !watching.value || hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return@launch
+            val want = api.online.wantOf(t!!) ?: return@launch
+            val ok = catching { api.online.picture(want, wantedLines()) }
+            if (current()?.id == t.id) video.value = api.online.videoInfo(want)
+            if (current()?.id != t.id || !watching.value || hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return@launch
             ok.onSuccess { swapSource(item(t, picture = true)) }
                 .onFailure { noPicture += t.id; picture.update { p -> p.copy(failed = true) }; showPicture(); toasts.tryEmit(tr("Não deu para abrir o vídeo: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the video: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
         }
@@ -383,16 +401,26 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     private fun item(t: Track, picture: Boolean = false): MediaItem = MediaItem.Builder()
         .setMediaId(t.id.toString())
-        .setUri(t.localUri?.let { Uri.parse(if (picture) withPicture(it) else it) } ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
+        .setUri(t.localUri?.let { Uri.parse(if (picture) withPicture(it, wantedLines()) else it) } ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.label).setAlbumTitle(t.album.label)
             .setArtworkUri((t.localArt ?: api.coverUrl(t.album.coverHash, 512))?.let(Uri::parse)).setIsPlayable(true).build())
         .build()
 
+    fun setPace(v: Float) {
+        if (current()?.podcast != true) { dsp.update(speed = v); return }
+        talkPace = if (kotlin.math.abs(v - 1f) < 0.03f) 1f else v.coerceIn(0.5f, 2f)
+        settings.edit { putFloat("rt_talk_pace", talkPace) }; applyDsp()
+    }
+    /** Twice as fast while a finger holds the video. */
+    fun rush(on: Boolean) { if (rushing != on) { rushing = on; applyDsp() } }
+
     private fun applyDsp() {
         val s = dsp.state.value
         exo.skipSilenceEnabled = s.skipSilence
-        exo.playbackParameters = PlaybackParameters(s.speed, s.pitch)
-        Spectrum.speed = s.speed
+        pace.value = if (current()?.podcast == true) talkPace else s.speed
+        val speed = if (rushing) maxOf(2f, pace.value) else pace.value
+        exo.playbackParameters = PlaybackParameters(speed, s.pitch)
+        Spectrum.speed = speed
         // ReplayGain (attenuation only) + negative preamp via player volume
         val rg = if (s.replayGain) current()?.let { api.knownGain(it) }?.takeUnless { it.isNaN() } ?: 0.0 else 0.0
         val pre = if (s.enabled && s.preampDb < 0) s.preampDb.toDouble() else 0.0

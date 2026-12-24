@@ -97,6 +97,10 @@ fun Root() {
     nav.forget = { kept.removeState(it.toString()) }
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { app.store.toast.collect { toast = it; delay(2600); toast = null } }
+    // back on the first page leaves the app: the video goes along, as with the home gesture
+    val act = androidx.compose.ui.platform.LocalView.current.context as? android.app.Activity
+    val floats = seat(nav) == Seat.MINI && VideoPrefs.pip && nav.stack.size == 1
+    BackHandler(enabled = floats) { if (WatchState.canPip) openPip(act) else act?.moveTaskToBack(true) }
     BackHandler(enabled = nav.nowPlaying || nav.stack.size > 1) { nav.back() }
     val imeVisible = WindowInsets.isImeVisible
     UpdateDialog()
@@ -137,6 +141,7 @@ fun Root() {
                     TabBar(nav)
                 }
             }
+            MiniVideo(if (imeVisible) 10.dp else (if (land) 92.dp else 138.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             AnimatedVisibility(nav.nowPlaying, enter = slideInVertically(RizeMotion.sheet()) { it }, exit = slideOutVertically(RizeMotion.sheet()) { it }) {
                 NowPlayingScreen { nav.nowPlaying = false }
             }
@@ -150,6 +155,7 @@ fun Root() {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mark(Rize.Kakugan, 7.dp); Text(toast ?: "", style = Type.tech.copy(color = Rize.Text))
                 }
+            PipVideo()
             }
         }
       }

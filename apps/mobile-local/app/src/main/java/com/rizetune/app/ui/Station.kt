@@ -165,6 +165,24 @@ fun SwitchRow(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit
         InkSwitch(on, change)
     }
 
+/** Videos: on or off, the floating players, how sharp. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VideoCard() {
+    val hub = App.instance.hub
+    val lines by hub.lines.collectAsState()
+    CardTitle(tr("Vídeo", "Video"))
+    SwitchRow(tr("Player de vídeo", "Video player"), tr("Desligado, o app toca só o áudio e esconde os botões de vídeo.", "When off, the app plays only the sound and hides the video buttons."), VideoPrefs.on) { VideoPrefs.on = it }
+    if (!VideoPrefs.on) return
+    SwitchRow(tr("Mini player de vídeo", "Mini video player"), tr("Ao fechar o player, o vídeo continua num canto do app.", "When you close the player, the video goes on in a corner of the app."), VideoPrefs.mini) { VideoPrefs.mini = it }
+    SwitchRow(tr("Janela ao sair do app", "Window when leaving the app"), tr("O vídeo continua flutuando sobre os outros apps.", "The video keeps floating over the other apps."), VideoPrefs.pip) { VideoPrefs.pip = it }
+    Kicker(tr("Qualidade", "Quality"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (n in listOf(0, 360, 480, 720, 1080)) MChip(if (n == 0) tr("Automática", "Automatic") else "${n}p", lines == n) { hub.pickLines(n) }
+    }
+    Text(tr("Automática usa 720p no Wi-Fi e 480p nos dados móveis.", "Automatic uses 720p on Wi-Fi and 480p on mobile data."), style = Type.sub)
+}
+
 /** "Tocar ao conectar o fone". */
 @Composable
 private fun HeadphonesCard() {
@@ -246,6 +264,7 @@ fun SettingsScreen() {
             }
         }
         item { Card { GoogleAccountCard() } }
+        item { Card { VideoCard() } }
         item { Card { HeadphonesCard() } }
         item {
             Card {

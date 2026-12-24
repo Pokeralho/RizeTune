@@ -50,6 +50,14 @@ class MainActivity : ComponentActivity() {
         else com.rizetune.app.App.instance.store.toast.tryEmit(tr("Não reconheci uma playlist ou álbum nesse link", "No playlist or album was recognized in this link"))
     }
 
+    /** Before Android 12 the video window has to be asked for when the user leaves. */
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); leavingApp(this) }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        WatchState.pip = isInPictureInPictureMode
+    }
+
     override fun onStart() {
         super.onStart()
         // Binding a controller keeps the MediaSessionService alive → background playback + media notification

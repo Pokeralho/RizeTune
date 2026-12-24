@@ -257,7 +257,7 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         item(tr("Dar nota…", "Rate…")) { pickGrade = true }
         onRemove?.let { item(tr("Remover desta playlist", "Remove from this playlist")) { it() } }
         if (t.id < 0) {
-            if (t.video) item(tr("Assistir ao vídeo", "Watch the video")) { watchVideo(t, nav) { app.hub.playWithRadio(t) } }
+            if (t.watchable) item(tr("Assistir ao vídeo", "Watch the video")) { watchVideo(t, nav) { app.hub.playWithRadio(t) } }
             if (!t.podcast) {
                 item(tr("Iniciar rádio", "Start radio")) { app.hub.playWithRadio(t) }
                 if (com.rizetune.app.data.knownArtist(t.artist.name)) item(tr("Ir para o artista", "Go to artist")) { nav.go(Route.WebArtist(t.artist.name)) }

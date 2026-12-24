@@ -99,7 +99,9 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     private val matches = Lru<String, List<String>>(300)     // Want.key → plausible video URLs, best first
     private val picked = Lru<String, String>(300)            // Want.key → the video URL that played
     private val streams = Lru<String, Resolved>(150)         // video URL → audio stream, until it expires
-    private val pictures = Lru<String, Resolved>(60)         // video URL → its picture without sound, until it expires
+    private val pictures = Lru<String, List<Pair<Shot, Resolved>>>(60)   // video URL → its picture without sound, in each size, until it expires
+    private val infos = Lru<String, VideoInfo>(60)           // video URL → chapters, small frames, sizes
+    private val subtitles = Lru<String, List<Subtitle>>(20)  // video URL → its lines
     private val captionLinks = Lru<String, String>(150)      // video URL → its captions ("" = none in the language that is sung)
     private val resolving = ConcurrentHashMap<String, Deferred<Resolved>>()
     private val downloading = ConcurrentHashMap.newKeySet<String>()
@@ -222,7 +224,9 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         if (info.streamType in LIVE) throw NoAudioException()
         captionLinks.put(videoUrl, captionsOf(info).orEmpty())
         val now = System.currentTimeMillis()
-        pictureOf(info)?.let { pictures.put(videoUrl, Resolved(videoUrl, it.content, it.format, 0, now, urlContentLength(it.content), muxedVideo = !it.isVideoOnly)) }
+        val shots = picturesOf(info).map { (s, v) -> s to Resolved(videoUrl, v.content, v.format, 0, now, urlContentLength(v.content), muxedVideo = !v.isVideoOnly) }
+        if (shots.isNotEmpty()) pictures.put(videoUrl, shots)
+        infos.put(videoUrl, infoOf(info, shots.map { it.first }))
         val audio = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         val a = audio.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate } ?: audio.maxByOrNull { it.averageBitrate }
         if (a != null) return Resolved(videoUrl, a.content, a.format, a.averageBitrate, now, urlContentLength(a.content))
@@ -254,32 +258,51 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
 
     /** When the words of the video that plays [t] are sung: the video and its captions (none: empty). null = nothing to ask, or no answer. */
     suspend fun captions(t: Track): Pair<String, List<Cue>>? = withContext(Dispatchers.IO) {
+        captionText(t)?.let { (video, text) -> catching { video to if (text.isEmpty()) emptyList() else parseCues(text) }.getOrNull() }
+    }
+    /** The same captions as lines to read. null = no answer; empty = the video has none. */
+    suspend fun subtitles(t: Track): List<Subtitle>? = withContext(Dispatchers.IO) {
+        wantOf(t)?.let { w -> (w.ytUrl ?: picked.get(w.key))?.let(subtitles::get) }?.let { return@withContext it }
+        captionText(t)?.let { (video, text) -> catching { if (text.isEmpty()) emptyList() else parseSubtitles(text) }.getOrNull()?.also { subtitles.put(video, it) } }
+    }
+    /** The video that plays [t] and its captions as they come ("" = none). */
+    private suspend fun captionText(t: Track): Pair<String, String>? = withContext(Dispatchers.IO) {
         val w = wantOf(t) ?: return@withContext null
         val video = catching { resolve(w).videoUrl }.getOrNull() ?: return@withContext null
         val link = captionLinks.get(video) ?: return@withContext null
-        if (link.isEmpty()) return@withContext video to emptyList()
+        if (link.isEmpty()) return@withContext video to ""
         val url = link.toHttpUrlOrNull()?.takeIf { it.isHttps && it.host.endsWith("youtube.com") }?.newBuilder()?.setQueryParameter("fmt", "json3")?.build() ?: return@withContext null
         catching {
             ytHttp.newCall(okhttp3.Request.Builder().url(url).headers(headersFor(link)).build()).execute().use { r ->
-                if (!r.isSuccessful) null else video to parseCues(r.body.string())
+                if (!r.isSuccessful) null else video to r.body.string()
             }
         }.getOrNull()
     }
 
-    /** The picture to show for a video: up to 720p, or 480p on mobile data. */
-    private fun pictureOf(info: StreamInfo) = catching {
-        val all = (info.videoOnlyStreams + info.videoStreams).filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-        val metered = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-        pickPicture(all.map { Shot(minOf(it.height, it.width).takeIf { s -> s > 0 } ?: it.height, it.format == MediaFormat.MPEG_4, it.codec.orEmpty().startsWith("avc"), it.isVideoOnly) }, if (metered) 480 else 720)?.let(all::get)
-    }.getOrNull()
+    private fun picturesOf(info: StreamInfo) = catching {
+        (info.videoOnlyStreams + info.videoStreams).filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }.map {
+            Shot(minOf(it.height, it.width).takeIf { s -> s > 0 } ?: it.height, it.format == MediaFormat.MPEG_4, it.codec.orEmpty().startsWith("avc"), it.isVideoOnly) to it }
+    }.getOrDefault(emptyList())
 
-    /** The picture of the video that plays [w]. Known since its sound was found; asked again only when the address got old. */
-    suspend fun picture(w: Want): Resolved {
+    private fun infoOf(info: StreamInfo, shots: List<Shot>) = VideoInfo(
+        catching { tidyChapters(info.streamSegments.map { Chapter(it.startTimeSeconds * 1000L, it.title.orEmpty().trim()) }) }.getOrDefault(emptyList()),
+        catching { info.previewFrames.filter { it.frameWidth in 1..400 && it.durationPerFrame > 0 && it.urls.all { u -> u.startsWith("https://") } }.maxByOrNull { it.frameWidth }
+            ?.let { Frames(it.urls, it.frameWidth, it.frameHeight, it.totalCount, it.durationPerFrame.toLong(), it.framesPerPageX, it.framesPerPageY) } }.getOrNull(),
+        shots.map { it.lines }.filter { it in 144..MAX_LINES }.distinct().sortedDescending())
+
+    /** How sharp a picture may be when the user left it to the app: 720p, or 480p on mobile data. */
+    fun autoLines() = if (ctx.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true) 480 else 720
+
+    /** The picture of the video that plays [w], with up to [lines]. Known since its sound was found; asked again only when the address got old. */
+    suspend fun picture(w: Want, lines: Int): Resolved {
         val video = resolve(w).videoUrl
-        pictures.get(video)?.takeIf { it.valid() }?.let { return it }
+        fun known() = pictures.get(video)?.let { l -> pickPicture(l.map { it.first }, lines)?.let { l[it].second } }
+        known()?.takeIf { it.valid() }?.let { return it }
         withContext(Dispatchers.IO) { streams.put(video, extract(video, forDownload = false)) }
-        return pictures.get(video) ?: throw NoPictureException()
+        return known() ?: throw NoPictureException()
     }
+    /** What is known about the video that plays [w], once its picture was found. */
+    fun videoInfo(w: Want): VideoInfo? = (w.ytUrl ?: picked.get(w.key))?.let(infos::get)
 
     private fun fresh(w: Want): Resolved? = (w.ytUrl ?: picked.get(w.key))?.let { streams.get(it) }?.takeIf { it.valid() }
 
@@ -472,6 +495,8 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         const val SCHEME = "rzt"
         /** rzt://picture?…: the picture of the same video (see playback/Picture.kt). */
         const val PICTURE = "picture"
+        /** Above this YouTube has no H.264, and a phone screen shows no difference. */
+        const val MAX_LINES = 1080
 
         fun lazyUri(w: Want): String = Uri.Builder().scheme(SCHEME).authority("song")
             .appendQueryParameter("k", w.key).appendQueryParameter("t", w.title).appendQueryParameter("a", w.artist)

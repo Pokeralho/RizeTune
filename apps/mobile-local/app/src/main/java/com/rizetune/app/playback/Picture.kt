@@ -12,9 +12,11 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.rizetune.app.data.Online
 
 private const val FLAG = "v"
-/** The same song from the internet, now with its picture. */
-fun withPicture(uri: String): String = Uri.parse(uri).buildUpon().appendQueryParameter(FLAG, "1").build().toString()
-fun hasPicture(uri: Uri?) = uri?.scheme == Online.SCHEME && uri.getQueryParameter(FLAG) == "1"
+/** The same song from the internet, now with its picture, up to [lines] sharp. */
+fun withPicture(uri: String, lines: Int): String = Uri.parse(uri).buildUpon().appendQueryParameter(FLAG, "$lines").build().toString()
+/** How sharp the picture that comes with this queue entry may be; null = only sound. */
+fun pictureLines(uri: Uri?): Int? = if (uri?.scheme == Online.SCHEME) uri.getQueryParameter(FLAG)?.toIntOrNull() else null
+fun hasPicture(uri: Uri?) = pictureLines(uri) != null
 
 /** The sound as always, plus the picture of the same video when the queue entry asks for it: two addresses, one song. */
 @OptIn(UnstableApi::class)

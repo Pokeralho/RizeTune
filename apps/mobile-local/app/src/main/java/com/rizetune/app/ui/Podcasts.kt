@@ -71,7 +71,7 @@ fun EpisodeRow(t: Track, onPlay: () -> Unit) {
             Text("${left(t, at)} · ${t.artist.label}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row {
-            if (t.video) IconBtn(Ico.Video, tr("Assistir ao vídeo", "Watch the video"), tint = Rize.Accent) { watchVideo(t, nav, onPlay) }
+            if (t.watchable) IconBtn(Ico.Video, tr("Assistir ao vídeo", "Watch the video"), tint = Rize.Accent) { watchVideo(t, nav, onPlay) }
             Box { IconBtn(Ico.More, tr("Mais", "More"), size = 34.dp, iconSize = 18.dp) { menu = true }; TrackMenu(t, menu, { menu = false }) }
         }
     }

@@ -154,7 +154,7 @@ fun FullscreenVisualizer() {
 }
 
 @Composable
-internal fun MiniSeek(onTouch: () -> Unit) {
+private fun MiniSeek(onTouch: () -> Unit) {
     val app = App.instance
     var p by remember { mutableFloatStateOf(0f) }
     var pos by remember { mutableLongStateOf(0L) }
