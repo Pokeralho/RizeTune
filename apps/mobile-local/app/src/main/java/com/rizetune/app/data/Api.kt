@@ -484,9 +484,27 @@ class Api(private val session: Session, private val ctx: Context) {
     }
     suspend fun lyrics(id: Int): Lyrics = lyrics(track(id))
     /** Warm the lyrics of the song that just started, so the Letra tab opens instantly. */
-    fun prefetchLyrics(t: Track) { bg.launch { catching { lyrics(t) } } }
+    fun prefetchLyrics(t: Track) { bg.launch { catching { if (lyrics(t).lines.isNotEmpty()) followCut(t) } } }
 
-    /** Goes up when the user picks lyrics by hand: whoever shows them asks again. */
+    /**
+     * An internet song may be a video with its own intro or scenes: its captions put the lyrics in place (LyricCut.kt).
+     * Asked once per song; without captions, or an answer, the lyrics stay as they are.
+     */
+    private suspend fun followCut(t: Track) {
+        val key = lyricsKey(t.artist.name, t.title, t.durationMs); val file = lyricsFile(key)
+        fun kept() = runCatching { JSONObject(file.readText()) }.getOrNull()?.takeIf { !it.isNull("text") }
+        val k = kept() ?: return
+        if (k.has("cut") || localLyrics(t) != null) return
+        val (_, cues) = online.captions(t) ?: return
+        val steps = parseLrc(k.getString("text")).takeIf { it.synced }?.let { cutOf(it.lines, cues) }.orEmpty()
+        val now = kept()?.takeIf { it.getString("text") == k.getString("text") } ?: return // the user picked others meanwhile
+        file.writeText(now.put("cut", JSONArray(steps.map { JSONArray(listOf(it.from, it.by)) })).toString())
+        if (steps.isEmpty()) return
+        if (com.rizetune.app.ui.LyricTime.times.own(t.id) != 0L) withContext(Dispatchers.Main) { com.rizetune.app.ui.LyricTime.set(t.id, 0) } // corrected by hand before: that was for the old times
+        lyricsMem.remove(key); lyricsPicked.value++
+    }
+
+    /** Goes up when the user picks lyrics by hand, or the video put them in place: whoever shows them asks again. */
     val lyricsPicked = MutableStateFlow(0)
 
     private fun lyricsFile(key: String) = File(ctx.filesDir, "lyrics3/${md5(key)}.json").apply { parentFile?.mkdirs() }
@@ -495,7 +513,10 @@ class Api(private val session: Session, private val ctx: Context) {
 
     private fun loadLyrics(t: Track, key: String): Lyrics {
         val kept = runCatching { JSONObject(lyricsFile(key).readText()) }.getOrNull()
-        val old = kept?.takeIf { !it.isNull("text") }?.let { parseLrc(it.optString("text"), it.optString("source", "LRCLIB")) }
+        val old = kept?.takeIf { !it.isNull("text") }?.let { k ->
+            val cut = k.optJSONArray("cut")?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { CutStep(it.getLong(0), it.getLong(1)) } } }.orEmpty()
+            parseLrc(k.optString("text"), k.optString("source", "LRCLIB")).let { l -> l.copy(lines = applyCut(l.lines, cut)) }
+        }
         if (kept?.optBoolean("picked") == true && old != null) return old
         // the song's own lyrics (.lrc beside it, or embedded tags) always win over anything cached from the internet
         localLyrics(t)?.let { return parseLrc(it, LYRICS_FILE) }
@@ -526,7 +547,7 @@ class Api(private val session: Session, private val ctx: Context) {
     suspend fun pickLyrics(t: Track, text: String) {
         val key = lyricsKey(t.artist.name, t.title, t.durationMs)
         withContext(Dispatchers.IO) { saveLyrics(key, text, picked = true) }
-        lyricsMem.remove(key); lyricsPicked.value++
+        lyricsMem.remove(key); lyricsPicked.value++; prefetchLyrics(t)
     }
 
     /** Lyrics that ship with the song itself: a side-by-side .lrc file, or USLT (MP3) / LYRICS (FLAC) tags. */

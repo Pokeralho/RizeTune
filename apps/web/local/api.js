@@ -3,6 +3,7 @@ import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
 import { parseLrc, findLyrics, choices } from './lrc.js';
+import { applyCut, cutOf } from './cut.js';
 export { parseLrc };
 
 // ---------------------------------------------------------------- Waveseek: peaks computed on this device after a song first plays
@@ -172,7 +173,7 @@ async function lyrics(id, real = 0) {
   const cached = await kv.get(`lyr:${id}`, null);
   const emb = !cached?.picked && await kv.get(`emb:${id}`, null); // lyrics inside the file win, unless the user picked others
   if (emb) return { ...parseLrc(emb), source: tr('arquivo') };
-  const old = () => ({ ...parseLrc(cached.text), source: 'LRCLIB' });
+  const old = () => { const l = parseLrc(cached.text); return { ...l, lines: applyCut(l.lines, cached.cut), source: 'LRCLIB' }; };
   const catalogue = t.durationMs ? Math.round(t.durationMs / 1000) : null, secs = real || cached?.secs || catalogue;
   if (lyricsFresh(cached, real, catalogue)) return old();
   if ((await kv.get('profile', {})).prefs?.lyricsOff) return cached?.text ? old() : { synced: false, lines: [], status: 'off' };
@@ -191,6 +192,26 @@ async function lyrics(id, real = 0) {
   const text = hit?.text ?? cached?.text ?? null; // never lose lyrics that were already here
   await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}) });
   return { ...parseLrc(text), source: 'LRCLIB' };
+}
+/**
+ * The same lyrics on the time of the video that plays, from its captions (local/cut.js). `moved`: they were off.
+ * Asked once per song and video; without captions, or an answer, the lyrics stay as they are.
+ */
+async function lyricsOnCut(id) {
+  const key = `lyr:${id}`, c = await kv.get(key, null), now = () => lyrics(id, c?.secs ?? 0);
+  if (!c?.text || await kv.get(`emb:${id}`, null)) return now();
+  const cap = c.cutOf && c.cutOf === on.wantOf(id)?.ytUrl ? null : await on.captions(id);
+  if (!cap?.cues) return now();
+  let text = c.text, segs = parseLrc(text).synced ? cutOf(parseLrc(text).lines, cap.cues) : null;
+  if (!parseLrc(text).synced && !c.picked && cap.cues.length) { // only words for this length: any timed version will do, the captions place it
+    const t = songOf(id), hit = await findLyrics(lrclib().get, { title: t.title, artist: t.artistName, album: null, secs: null });
+    const got = hit?.synced ? cutOf(parseLrc(hit.text).lines, cap.cues) : null;
+    if (got) { text = hit.text; segs = got; }
+  }
+  const cur = await kv.get(key, null);
+  if (cur?.text !== c.text) return now(); // the user picked others meanwhile
+  await kv.set(key, { ...c, text, cut: segs ?? [], cutOf: cap.url });
+  return { ...(await now()), moved: !!segs?.length };
 }
 /** What LRCLIB has for the words the user typed, for picking by hand. */
 async function searchLyrics(id, q) {
@@ -294,7 +315,7 @@ export async function handle(method, url, body) {
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p)) && on.isOnline(+m[1])) return { url: await on.streamUrl(+m[1], { fresh: q.get('fresh') === '1' }), expiresInSec: 3 * 3600 };
   if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); return dto(t); }
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); const url = await playUrl(t); setTimeout(() => buildWaveform(t), 4000); return { url, expiresInSec: 86400 }; }
-  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
+  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : q.has('cut') ? lyricsOnCut(+m[1]) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
   if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics\/search$/.exec(p))) return searchLyrics(+m[1], q.get('q') || '');
   if ((m = /^\/api\/tracks\/(\d+)\/waveform$/.exec(p))) { const w = await kv.get(`wf:${+m[1]}`, null); if (!w) throw err(404, 'sem waveform'); return w; }
   if (p === '/api/albums') {

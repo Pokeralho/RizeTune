@@ -903,6 +903,8 @@ export default {
   'Atrasar': 'Later',
   'Adiantar': 'Earlier',
   'Em todas': 'All songs',
+  'Marcar verso': 'Mark the line',
+  'Clique no verso que está tocando agora': 'Click the line playing now',
   'Para fones que tocam com atraso': 'For headphones that play late',
   'Igual ao sistema': 'Same as system',
   'Claro ou escuro': 'Light or dark',

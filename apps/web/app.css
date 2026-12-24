@@ -649,12 +649,12 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 /* later / earlier: under the lyrics that follow the song */
 .ly-time { display: none; align-items: center; flex: none; gap: 2px; padding: 6px 16px 10px; font-size: 13px; color: var(--ink-2); }
 .ly-time.on { display: flex; } .ly-time[hidden] { display: none; }
-.ly-time button { min-height: 36px; padding: 0 10px; font: 600 13px/1 var(--font-sans); color: var(--ink-2); border-radius: var(--r); }
+.ly-time button { white-space: nowrap; min-height: 36px; padding: 0 10px; font: 600 13px/1 var(--font-sans); color: var(--ink-2); border-radius: var(--r); }
 .ly-time button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .ly-time output { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink); }
-.ly-time .lt-all { margin-left: auto; } .ly-time .lt-all[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+.ly-time .lt-all { margin-left: auto; } .ly-time button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
 .np-body > .ly-time { position: absolute; z-index: 3; bottom: 4px; left: clamp(20px, 6vw, 96px); padding: 0; }
-.np-body > .ly-time .lt-all { margin-left: 8px; } .np:not(.mode-lyrics) .np-body > .ly-time { display: none; }
+.np-body > .ly-time .lt-all { margin-left: 8px; } .ly-time.tapping [data-lt], .ly-time.tapping .lt-all { display: none; } .ly-time.tapping output { text-align: left; padding: 0 10px; } .np:not(.mode-lyrics) .np-body > .ly-time { display: none; }
 /* Original · Romaji · Os dois: only for Japanese songs, above the lyrics */
 .ja-bar { display: none; align-items: center; flex: none; align-self: flex-start; margin: 12px 16px 0; }
 .ja-bar.on { display: flex; }
@@ -998,7 +998,7 @@ body.dropping::after { content: "Solte para enviar ao servidor"; position: fixed
   .controls-lg .ctl.play { width: 64px; height: 64px; }
   .lyrics-box.big { max-height: none; padding: 20vh 0 20vh 16px; }
   .np-body > .ja-bar { left: 24px; }
-  .np-body > .ly-time { position: static; justify-self: center; } /* its own row, between the lyrics and the controls */
+  .np-body > .ly-time { position: static; justify-self: center; justify-content: center; flex-wrap: wrap; max-width: 100%; } .np-body > .ly-time button { padding: 0 8px; } .np-body > .ly-time .lt-all { margin-left: 0; } /* its own row, between the lyrics and the controls */
   .toast { bottom: 140px; }
   .mini.floating { right: 12px; left: 12px; width: auto; bottom: 140px; }
   .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow-y: auto; }

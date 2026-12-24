@@ -11,10 +11,15 @@ class LyricTimeTest {
         assertEquals(LyricTimes(-250), t)
     }
     @Test fun `what is stored survives a round trip, and broken values read as none`() {
-        val t = LyricTimes().with(null, 500).with(-12, 99_999)
+        val t = LyricTimes().with(null, 500).with(-12, 9_999_999)
         assertEquals(LyricTimes.MAX, t.own(-12))
         assertEquals(t, LyricTimes.read(t.write()))
         for (bad in listOf(null, "", "x", ";;", "a;b:c,3", "0;4:")) assertEquals(LyricTimes(), LyricTimes.read(bad))
+    }
+    @Test fun `marking the line being sung puts it on the clock`() {
+        val before = LyricTimes().with(null, 250).with(7, 1000)
+        val t = before.tap(7, 40_450, 61_000 + before.shift(7))
+        assertEquals(40_450L, 61_000 + t.shift(7)); assertEquals(250L, t.all); assertEquals(before, before.tap(null, 1, 2))
     }
     @Test fun `the list of songs does not grow for ever`() {
         val t = (0 until LyricTimes.CAP + 20).fold(LyricTimes()) { a, i -> a.with(i, 250) }

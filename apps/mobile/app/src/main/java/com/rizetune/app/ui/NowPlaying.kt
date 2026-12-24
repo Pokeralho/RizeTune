@@ -337,7 +337,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onSeek: (
             Box(Modifier.fillMaxWidth().padding(start = 2.dp, end = 28.dp) // room for the 1.04× active-line scale
                 .graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (th.center) 0.5f else 0f, 0.5f) }
                 .then(if (blur > 0.05f) Modifier.blur(blur.dp) else Modifier)
-                .clickable(enabled = lyrics.synced) { haptic(Haptic.Tick); userUntil = 0; onSeek((l.t - LyricTime.times.shift(songId)).coerceAtLeast(0)) }) {
+                .clickable(enabled = lyrics.synced) { haptic(Haptic.Tick); userUntil = 0; if (LyricTime.tapping) { LyricTime.tap(songId, l.t, app.hub.lyricMs()); return@clickable }; onSeek((l.t - LyricTime.times.shift(songId)).coerceAtLeast(0)) }) {
                 if (sweep < 0f) Text(text, style = style.copy(color = restColor), modifier = Modifier.fillMaxWidth())
                 else {
                     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }

@@ -190,7 +190,7 @@ pub fn run() {
         .manage(discord::Presence::new())
         .invoke_handler(tauri::generate_handler![
             set_opacity, apply_update, debug_log, set_lang,
-            online::yt_search, online::yt_list, online::yt_taste, online::yt_audio, online::yt_stream, online::yt_diag, ytlogin::yt_login_open, ytlogin::yt_login_status, ytlogin::yt_logout, online::read_audio,
+            online::yt_search, online::yt_list, online::yt_taste, online::yt_audio, online::yt_stream, online::yt_captions, online::yt_diag, ytlogin::yt_login_open, ytlogin::yt_login_status, ytlogin::yt_logout, online::read_audio,
             online::dl_list, online::dl_delete, online::dl_open, online::fetch_image, online::dz_api,
             imports::web_page, imports::spotify_playlist,
             localfs::pick_folder, localfs::folder_forget, localfs::folder_list, localfs::read_range, localfs::file_url,

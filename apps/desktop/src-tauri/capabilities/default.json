@@ -31,6 +31,7 @@
     "allow-fetch-image",
     "core:event:default",
     "allow-yt-stream",
+    "allow-yt-captions",
     "allow-yt-diag",
     "allow-yt-login-open",
     "allow-yt-login-status",

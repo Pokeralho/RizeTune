@@ -309,6 +309,12 @@
           "markdownDescription": "Enables the yt_audio command without any pre-configured scope."
         },
         {
+          "description": "Enables the yt_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-yt-captions",
+          "markdownDescription": "Enables the yt_captions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the yt_diag command without any pre-configured scope.",
           "type": "string",
           "const": "allow-yt-diag",
@@ -487,6 +493,12 @@
           "type": "string",
           "const": "deny-yt-audio",
           "markdownDescription": "Denies the yt_audio command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the yt_captions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-yt-captions",
+          "markdownDescription": "Denies the yt_captions command without any pre-configured scope."
         },
         {
           "description": "Denies the yt_diag command without any pre-configured scope.",

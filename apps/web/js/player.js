@@ -2,7 +2,7 @@
 import { lang, tr } from './i18n.js';
 import { $, $$, LOCAL, S, api, calm, countdown, coverClass, modal, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
-import { STEP_MS, TIME_KEY, heardMs, ownTime, readTimes, shiftOf, showTime, withTime } from './lyric-time.js';
+import { STEP_MS, TIME_KEY, heardMs, ownTime, readTimes, shiftOf, showTime, tapTime, withTime } from './lyric-time.js';
 import { Listener } from './rhythm.js';
 import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
@@ -915,18 +915,27 @@ const jaOn = () => JA.state === 'ready' || JA.state === 'loading';
 /** Length (s) of the audio on the live deck, once known: an internet song may be another cut than the catalogue's. */
 const cutSecs = (t) => (LOCAL && audio._track?.id === t.id && audio.duration > 0 && isFinite(audio.duration) ? Math.round(audio.duration) : 0);
 let lyricSecs = 0; // the length the lyrics on screen were looked up with
-async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length; what is on screen stays until then
-  const boxes = $$('[data-lyrics]'), clear = () => { lyrics = null; paintLyricTime(); lyricIdx = -2; JA.roma = []; miniLyric(-1); jaPaint(false); };
+let cutAsked = false; // the lyrics on screen were already compared with the video that plays
+/** An internet song may be a video with its own intro or scenes: once its audio is here, its captions put the lyrics in place. */
+function followCut(t) {
+  const secs = cutSecs(t);
+  if (cutAsked || !t.online || !secs || !lyrics?.lines.length || Math.abs(secs - lyricSecs) > 2) return;
+  cutAsked = true; loadLyrics(t, null, 'cut');
+}
+async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length ('cut': placed by its video); what is on screen stays until then
+  const boxes = $$('[data-lyrics]'), clear = () => { lyrics = null; tapping = false; paintLyricTime(); lyricIdx = -2; JA.roma = []; miniLyric(-1); jaPaint(false); };
   if (!again) clear();
+  if (again !== 'cut') cutAsked = false;
   if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = `<p class="lyric-empty rt-tech"><i class="rt-mark"></i> ${tr('Arquivo local')}</p>`)); return; }
   if (!again) boxes.forEach((b) => (b.innerHTML = countdown(tr('Buscando letra'))));
   await gate;
   if (current()?.id !== t.id) return;
   let l;
-  const secs = cutSecs(t); lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
-  try { l = await api(`/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
+  const secs = cutSecs(t); if (again !== 'cut') lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
+  try { l = await api(`/api/tracks/${t.id}/lyrics${again === 'cut' ? '?cut=1' : secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
-  if (again) { if (l.status === 'error' || JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines)) return; clear(); }
+  if (l.moved && ownTime(times, t.id)) keepTimes(withTime(times, t.id, 0)); // corrected by hand before: that was for the old times
+  if (again) { if (l.status === 'error' || JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines)) { followCut(t); return; } clear(); }
   lyrics = l; paintLyricTime();
   const ja = isJapanese(l.lines);
   const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
@@ -946,16 +955,18 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
   startLoop(); // paused on a new song: paint the first line anyway
   miniLyric(-1);
   if (ja) romanize(l);
+  followCut(t);
 }
 
 // the audio arrived and it is another cut of the song: its lyrics have other times
 onAudio('loadedmetadata', () => {
   const t = current(), secs = t && cutSecs(t);
-  if (secs && lyricSecs && Math.abs(secs - lyricSecs) > 2) loadLyrics(t, null, true);
+  if (secs && lyricSecs && Math.abs(secs - lyricSecs) > 2) loadLyrics(t, null, true); else if (secs) followCut(t);
 });
 
 // ---------------------------------------------------------------- lyrics on time (js/lyric-time.js)
-let times = readTimes((() => { try { return localStorage.getItem(TIME_KEY); } catch { return null; } })()), timeAll = false, late = 0;
+let times = readTimes((() => { try { return localStorage.getItem(TIME_KEY); } catch { return null; } })()), timeAll = false, tapping = false, late = 0;
+function keepTimes(v) { times = v; try { localStorage.setItem(TIME_KEY, JSON.stringify(v)); } catch { /* private mode: until the app closes */ } }
 const songShift = () => shiftOf(times, current()?.id);
 /** The song position the lyrics follow: what is heard now (the output, a Bluetooth headphone above all, plays late) plus the user's correction. */
 export function lyricMs() {
@@ -970,16 +981,16 @@ function timeBar(box) {
   bar.className = 'ly-time'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', tr('Tempo da letra'));
   for (const k of ['pane', 'ppane']) if (box.dataset[k]) bar.dataset[k] = box.dataset[k]; // shown and hidden with its box
   bar.hidden = box.hidden;
-  bar.innerHTML = `<button type="button" data-lt="-1">${tr('Atrasar')}</button><output aria-live="polite"></output><button type="button" data-lt="1">${tr('Adiantar')}</button><button type="button" class="lt-all" data-lt-all aria-pressed="false" title="${tr('Para fones que tocam com atraso')}">${tr('Em todas')}</button>`;
+  bar.innerHTML = `<button type="button" data-lt="-1">${tr('Atrasar')}</button><output aria-live="polite"></output><button type="button" data-lt="1">${tr('Adiantar')}</button><button type="button" data-lt-tap aria-pressed="false" title="${tr('Clique no verso que está tocando agora')}">${tr('Marcar verso')}</button><button type="button" class="lt-all" data-lt-all aria-pressed="false" title="${tr('Para fones que tocam com atraso')}">${tr('Em todas')}</button>`;
   bar.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lt]');
     if (b) {
       const id = timeAll ? null : current()?.id;
       if (id === undefined) return;
-      times = withTime(times, id, (id == null ? times.all : ownTime(times, id)) + +b.dataset.lt * STEP_MS);
-      try { localStorage.setItem(TIME_KEY, JSON.stringify(times)); } catch { /* private mode: until the app closes */ }
+      keepTimes(withTime(times, id, (id == null ? times.all : ownTime(times, id)) + +b.dataset.lt * STEP_MS));
       startLoop();
-    } else if (e.target.closest('[data-lt-all]')) timeAll = !timeAll; else return;
+    } else if (e.target.closest('[data-lt-tap]')) tapping = !tapping;
+    else if (e.target.closest('[data-lt-all]')) timeAll = !timeAll; else return;
     paintLyricTime();
   });
   box.after(bar);
@@ -989,6 +1000,8 @@ function paintLyricTime() {
   for (const box of $$('[data-lyrics]')) {
     const bar = timeBar(box); bar.classList.toggle('on', !!lyrics?.synced);
     bar.querySelector('output').textContent = showTime(timeAll ? times.all : ownTime(times, current()?.id), lang);
+    bar.querySelector('[data-lt-tap]').setAttribute('aria-pressed', String(tapping)); bar.classList.toggle('tapping', tapping);
+    if (tapping) bar.querySelector('output').textContent = tr('Clique no verso que está tocando agora');
     bar.querySelector('.lt-all').setAttribute('aria-pressed', String(timeAll));
   }
 }
@@ -1130,6 +1143,11 @@ export function lyricBoxEvents(box) {
     const p = e.target.closest('.lyric');
     if (!p || !lyrics?.synced) return;
     userScrollUntil = 0; box.classList.remove('reading');
+    if (tapping) { // "this is the line playing now": the lyrics move, the song doesn't
+      const t = current(); tapping = false;
+      if (t) keepTimes(tapTime(times, t.id, lyrics.lines[+p.dataset.li].t, lyricMs()));
+      paintLyricTime(); recenter(); return;
+    }
     seekMs(Math.max(0, lyrics.lines[+p.dataset.li].t - songShift()));
   });
 }

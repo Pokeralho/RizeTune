@@ -34,9 +34,11 @@ data class LyricTimes(val all: Long = 0, val by: List<Pair<Int, Long>> = emptyLi
         val v = ms.coerceIn(-MAX, MAX)
         return if (id == null) copy(all = v) else copy(by = (by.filter { it.first != id } + if (v != 0L) listOf(id to v) else emptyList()).takeLast(CAP))
     }
+    /** The line that starts at [line] is the one being sung now, with the lyrics' clock at [now]. */
+    fun tap(id: Int?, line: Long, now: Long) = if (id == null) this else with(id, Math.floorDiv(own(id) + line - now + 25, 50L) * 50)
     fun write() = "$all;" + by.joinToString(",") { "${it.first}:${it.second}" }
     companion object {
-        const val STEP = 250L; const val MAX = 15_000L; const val CAP = 500
+        const val STEP = 250L; const val MAX = 300_000L; const val CAP = 500
         /** Anything broken reads as no correction. */
         fun read(s: String?): LyricTimes {
             val (a, b) = (s ?: "").split(';', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
@@ -49,7 +51,11 @@ data class LyricTimes(val all: Long = 0, val by: List<Pair<Int, Long>> = emptyLi
 object LyricTime {
     private val prefs get() = App.instance.getSharedPreferences("settings", 0)
     var times by mutableStateOf(runCatching { LyricTimes.read(prefs.getString("rt_lyric_time", null)) }.getOrDefault(LyricTimes())); private set
-    fun set(id: Int?, ms: Long) { times = times.with(id, ms); prefs.edit().putString("rt_lyric_time", times.write()).apply() }
+    /** The next line tapped is the one playing now, instead of a place to go to. */
+    var tapping by mutableStateOf(false)
+    private fun keep(t: LyricTimes) { times = t; prefs.edit().putString("rt_lyric_time", t.write()).apply() }
+    fun set(id: Int?, ms: Long) = keep(times.with(id, ms))
+    fun tap(id: Int?, line: Long, now: Long) { tapping = false; keep(times.tap(id, line, now)) }
 }
 
 /** "+0,5 s", "0 s", "−1,25 s". */
@@ -62,6 +68,7 @@ fun LyricTimeChip(id: Int?) {
     val haptic = rememberHaptic()
     var open by remember { mutableStateOf(false) }
     var every by remember { mutableStateOf(false) }
+    DisposableEffect(id) { onDispose { LyricTime.tapping = false } }
     val t = LyricTime.times; val comma = Lang.code != "en"
     fun step(by: Long) { haptic(Haptic.Tick); val k = if (every) null else id ?: return; LyricTime.set(k, (if (every) t.all else t.own(id)) + by) }
     Column(horizontalAlignment = Alignment.End) {
@@ -69,6 +76,8 @@ fun LyricTimeChip(id: Int?) {
         Text(showTime(t.shift(id), comma), style = Type.title.copy(color = if (open) Rize.OnAccent else Rize.Text),
             modifier = Modifier.clip(Corner).background(if (open) Rize.Accent else Rize.Text.copy(alpha = 0.1f)).clickable { haptic(Haptic.Light); open = !open }
                 .semantics { contentDescription = "$says: ${showTime(t.shift(id), comma)}" }.padding(horizontal = 12.dp, vertical = 6.dp))
+        if (LyricTime.tapping) Text(tr("Toque no verso que está tocando agora", "Tap the line playing now"), style = Type.sub.copy(color = Rize.Text), textAlign = TextAlign.End,
+            modifier = Modifier.padding(top = 8.dp).widthIn(max = 220.dp).clip(Corner).background(Rize.Elevated.copy(alpha = 0.95f)).clickable { LyricTime.tapping = false }.padding(horizontal = 12.dp, vertical = 8.dp))
         AnimatedVisibility(open, enter = fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.96f, transformOrigin = TransformOrigin(1f, 0f)),
             exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.96f, transformOrigin = TransformOrigin(1f, 0f))) {
             Column(Modifier.padding(top = 8.dp).clip(Corner).background(Rize.Elevated.copy(alpha = 0.95f)).border(1.dp, Rize.Border, Corner).padding(10.dp).width(IntrinsicSize.Max),
@@ -79,6 +88,7 @@ fun LyricTimeChip(id: Int?) {
                     Text(showTime(if (every) t.all else t.own(id), comma), style = Type.title.copy(color = Rize.Text), textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 84.dp).weight(1f))
                     MChip(tr("Adiantar", "Earlier"), false) { step(LyricTimes.STEP) }
                 }
+                MChip(tr("Marcar o verso que está tocando", "Mark the line playing now"), false) { haptic(Haptic.Tick); open = false; LyricTime.tapping = true }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MChip(tr("Nesta música", "This song"), !every) { every = false }
                     MChip(tr("Em todas", "All songs"), every) { every = true }
