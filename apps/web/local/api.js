@@ -159,34 +159,42 @@ function lrclib() {
 }
 const LYR = 2, DAY = 86400e3; // LYR: how songs are matched to lyrics; older "not found" answers are asked again
 /** Timed lyrics and the ones the user picked stay; plain ones may get their times later, missing ones may appear. */
-const lyricsFresh = (c) => c && (c.picked || (c.v === LYR && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced ? Infinity : 7 * DAY) : DAY)));
+const lyricsFresh = (c, secs, catalogue) => c && (c.picked || (c.v === LYR && !(secs && Math.abs((c.secs || catalogue || secs) - secs) > 2) && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced ? Infinity : 7 * DAY) : DAY)));
 const songOf = (id) => {
   const w = on.wantOf(id);
   const t = lib.byId.get(id) ?? (w && { artistName: w.artist, title: w.title, durationMs: w.durationMs, albumTitle: w.album || 'Sem álbum' });
   if (!t) throw err(404, 'not found');
   return t;
 };
-async function lyrics(id) {
+/** `real`: how long the audio that plays is, when known (an internet song may be another cut than the catalogue's). */
+async function lyrics(id, real = 0) {
   const t = songOf(id);
   const cached = await kv.get(`lyr:${id}`, null);
   const emb = !cached?.picked && await kv.get(`emb:${id}`, null); // lyrics inside the file win, unless the user picked others
   if (emb) return { ...parseLrc(emb), source: tr('arquivo') };
   const old = () => ({ ...parseLrc(cached.text), source: 'LRCLIB' });
-  if (lyricsFresh(cached)) return old();
+  const catalogue = t.durationMs ? Math.round(t.durationMs / 1000) : null, secs = real || cached?.secs || catalogue;
+  if (lyricsFresh(cached, real, catalogue)) return old();
   if ((await kv.get('profile', {})).prefs?.lyricsOff) return cached?.text ? old() : { synced: false, lines: [], status: 'off' };
   const c = lrclib();
-  const hit = await findLyrics(c.get, {
+  const names = {
     title: t.title, artist: t.artistName === 'Artista desconhecido' ? null : t.artistName,
-    album: t.albumTitle === 'Sem álbum' ? null : t.albumTitle, secs: t.durationMs ? Math.round(t.durationMs / 1000) : null,
-  });
+    album: t.albumTitle === 'Sem álbum' ? null : t.albumTitle,
+  };
+  let hit = await findLyrics(c.get, { ...names, secs });
+  // nothing timed for this very cut: the catalogue's times are the closest there is, and the user can shift them
+  if (real && catalogue && !hit?.synced && Math.abs(real - catalogue) > 2) {
+    const timed = parseLrc(cached?.text).synced ? cached : await findLyrics(c.get, { ...names, secs: catalogue });
+    if (timed && parseLrc(timed.text).synced) hit = timed;
+  }
   if (!hit && c.failed) return cached?.text ? old() : { synced: false, lines: [], status: 'error' };
   const text = hit?.text ?? cached?.text ?? null; // never lose lyrics that were already here
-  await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR });
+  await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}) });
   return { ...parseLrc(text), source: 'LRCLIB' };
 }
 /** What LRCLIB has for the words the user typed, for picking by hand. */
 async function searchLyrics(id, q) {
-  const secs = Math.round((songOf(id).durationMs || 0) / 1000), c = lrclib();
+  const secs = (await kv.get(`lyr:${id}`, null))?.secs ?? Math.round((songOf(id).durationMs || 0) / 1000), c = lrclib();
   const list = await c.get('search', { q });
   if (!list && c.failed) throw err(503, tr('Não consegui buscar a letra. Tente de novo em instantes.'));
   return choices(list, secs);
@@ -245,6 +253,16 @@ export async function handle(method, url, body) {
     for (const e of all) if (!out.has(e.t)) { const t = lib.byId.has(e.t) ? dto(lib.byId.get(e.t)) : e.o ? on.dto(e.o) : null; if (t) out.set(e.t, t); }
     return [...out.values()];
   }
+  // the queue as it was left, so that the next start goes on from there: [{ t, o? }] in the order it plays
+  if (p === '/api/local/queue') {
+    if (method === 'PUT') {
+      const q0 = (body.ids ?? []).slice(0, 400).map((t) => ({ t, ...(on.isOnline(t) ? { o: on.stored(t) } : {}) }));
+      await kv.set('lastQueue', { q: q0, pos: body.pos ?? 0, source: String(body.source ?? '').slice(0, 200) }); return { ok: true };
+    }
+    const k = await kv.get('lastQueue', null), at = k?.q[k.pos]?.t;
+    const tracks = (k?.q ?? []).map((e) => (lib.byId.has(e.t) ? dto(lib.byId.get(e.t)) : e.o ? on.dto(e.o) : null)).filter(Boolean);
+    return { tracks, pos: Math.max(0, tracks.findIndex((t) => t.id === at)), source: k?.source ?? '', id: at ?? null };
+  }
   // every song the user already has, saved or heard here: discovery leaves them out
   if (p === '/api/local/known') {
     const out = new Set([...lib.byId.values()].map((t) => on.songKey(t.artistName, t.title)));
@@ -276,7 +294,7 @@ export async function handle(method, url, body) {
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p)) && on.isOnline(+m[1])) return { url: await on.streamUrl(+m[1], { fresh: q.get('fresh') === '1' }), expiresInSec: 3 * 3600 };
   if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); return dto(t); }
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); const url = await playUrl(t); setTimeout(() => buildWaveform(t), 4000); return { url, expiresInSec: 86400 }; }
-  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : lyrics(+m[1]);
+  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
   if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics\/search$/.exec(p))) return searchLyrics(+m[1], q.get('q') || '');
   if ((m = /^\/api\/tracks\/(\d+)\/waveform$/.exec(p))) { const w = await kv.get(`wf:${+m[1]}`, null); if (!w) throw err(404, 'sem waveform'); return w; }
   if (p === '/api/albums') {

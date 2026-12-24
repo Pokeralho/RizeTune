@@ -9,12 +9,13 @@ import { L, connect, disconnect } from './live.js';
 import { loadProfile } from './extras.js';
 import { startKagune, stopKagune } from './kagune.js';
 import { startVerse, stopVerse } from './verse.js';
-import { rhythm, current as curTrack, positionMs, audio as audioEl, repaintMini, seekMs, durSec, sleep, setSleep } from './player.js';
+import { rhythm, current as curTrack, lyricMs, audio as audioEl, repaintMini, seekMs, durSec, sleep, setSleep } from './player.js';
 import { coverUrl } from './core.js';
 import { initChatBadge } from './social.js';
 import { gradePicker, refreshGrades } from './grades.js';
 import { offerSkins } from './skins.js';
-import { langSeg } from './look.js';
+import { flipTone, langSeg } from './look.js';
+import { resumeLast } from './resume.js';
 import './extensions.js'; // sandboxed visualizers and panels (docs/EXTENSIONS.md)
 import './discord.js'; // Discord Rich Presence, PC app only (docs/DISCORD.md)
 import { abMenu } from './abloop.js'; // A-B loop: button menu, typed times, markers on the seek bars
@@ -57,7 +58,7 @@ async function boot() {
   if (!S.token) return;
   try { S.user = await api('/api/me'); } catch { return; }
   $('#userTag').textContent = LOCAL ? tr('Ajustes · suas músicas') : tr`${S.user.username} · ajustes`;
-  await Promise.all([refreshLikes(), refreshPlaylists(), loadProfile(), refreshGrades()]);
+  await Promise.all([refreshLikes(), refreshPlaylists(), loadProfile(), refreshGrades(), resumeLast()]);
   connect();
   if (!LOCAL) initChatBadge();
   if (location.hash === '#/mini') enterMini(); else { route(); offerSkins(); }
@@ -159,7 +160,7 @@ function runViz(mode) {
 function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (VISUAL.includes(npMode)) runViz(npMode); }
 function closeNP() { np.classList.remove('open', 'ui-on'); np.inert = true; runViz(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
 const songInfo = () => { const t = curTrack(); return { title: t?.title, artist: t?.artist?.name, cover: t?.album?.coverHash ? coverUrl(t.album.coverHash, 512) : null,
-  pos: positionMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused, lyrics: lyricsShown() }; };
+  pos: lyricMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused, lyrics: lyricsShown() }; };
 // visual modes are immersive: only the visual; controls fade in on mouse move / tap and hide again
 let uiTimer = 0;
 function pokeUI() { np.classList.add('ui-on'); clearTimeout(uiTimer); uiTimer = setTimeout(() => np.classList.remove('ui-on'), 3200); }
@@ -415,7 +416,7 @@ function shellClick(e) {
     'new-playlist': () => createPlaylistModal(),
     'import-playlist': () => openImport(),
     'add-playlist': () => t && addToPlaylists(b, [t]),
-    side: () => setSide(SIDES[(SIDES.indexOf(side()) + 1) % SIDES.length], b),
+    side: () => (skin() === 'capa' ? flipTone(b) : setSide(SIDES[(SIDES.indexOf(side()) + 1) % SIDES.length], b)),
   })[b.dataset.act]?.();
 }
 document.addEventListener('click', shellClick);

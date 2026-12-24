@@ -1,5 +1,6 @@
 package com.rizetune.app.ui.theme
 
+import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +23,14 @@ object Look {
     /** False until the user has gone through the style chooser once on this phone. */
     var skinChosen by mutableStateOf(runCatching { prefs.getBoolean("rt_skin_ok", false) }.getOrDefault(true)); private set
     fun confirmSkin() { skinChosen = true; prefs.edit().putBoolean("rt_skin_ok", true).apply() }
+
+    /** Capa's page: "" = light, "dark", "auto" = as the phone (the web's rt_look.tone). */
+    val TONES get() = listOf("" to tr("Claro", "Light"), "dark" to tr("Escuro", "Dark"), "auto" to tr("Igual ao sistema", "Same as system"))
+    var tone by mutableStateOf(read("rt_tone", TONES)); private set
+    fun pickTone(v: String) { tone = if (TONES.any { it.first == v }) v else ""; prefs.edit().putString("rt_tone", tone).apply() }
+    /** The phone's own dark mode; RizeTheme keeps it current. */
+    var systemDark by mutableStateOf(runCatching { App.instance.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }.getOrDefault(false))
+    val capaDark get() = skin == "capa" && (tone == "dark" || tone == "auto" && systemDark)
 
     var text by mutableStateOf(read("rt_text", TEXT)); private set
     var density by mutableStateOf(read("rt_density", DENSITY)); private set

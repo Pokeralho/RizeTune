@@ -189,6 +189,7 @@ select { cursor: pointer; }
 .avatar-ini { display: grid; place-items: center; background: var(--ink); color: var(--page); font: 700 12px/1 var(--font-tech); }
 .foot-row { display: flex; gap: 8px; }
 .foot-row > * { flex: 1; }
+.tone-flip { display: none; } /* Capa's light / dark switch (skins.css) */
 .side-flip { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 10px; border: 1px solid var(--rule-2); color: var(--ink); }
 .side-flip:hover { border-color: var(--ink); }
 /* the little eye: ink or paper with a crimson pupil */
@@ -609,12 +610,12 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
   transition: opacity 200ms linear, color 200ms linear; }
 .lyrics-box.side .lyric { font-size: 18px; margin-bottom: 12px; }
 .lyrics-box.synced .lyric { opacity: 0.3; }
-.lyrics-box.synced .lyric.dist-1 { opacity: 0.42; }
-.lyrics-box.synced .lyric.active { opacity: 1; }
+.lyrics-box.synced .lyric.dist-1 { opacity: 0.36; }
+.lyrics-box.synced .lyric.active { opacity: 1; transition: none; } /* the sung line is the strongest from its first instant */
 .lyrics-box.synced .lyric.active::before { content: ""; position: absolute; left: -16px; top: 0.25em; bottom: 0.25em; width: 3px; background: var(--kakugan); }
 .lyrics-box.side.synced .lyric.active::before { left: -10px; }
 .lyrics-box.reading .lyric { opacity: 0.8; }
-.lyric .w { transition: color 120ms; color: color-mix(in srgb, var(--ink) 42%, transparent); }
+.lyric .w { transition: color 120ms; color: color-mix(in srgb, var(--ink) 62%, transparent); }
 .lyric.active .w.sung { color: var(--ink); }
 .lyric.plain { opacity: 0.85; cursor: default; font-size: clamp(18px, 2vw, 26px); }
 .lyric-empty { color: var(--ink-3); text-align: center; }
@@ -625,7 +626,7 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 /* line-level karaoke: a hard-stop wipe (progress, not decoration) sliced across wrapped lines */
 .lyric .lt { --f: 0%; }
 .lyrics-box.synced .lyric.active .lt { color: transparent; -webkit-background-clip: text; background-clip: text; -webkit-box-decoration-break: slice; box-decoration-break: slice;
-  background-image: linear-gradient(90deg, var(--ink) var(--f), color-mix(in srgb, var(--ink) 42%, transparent) var(--f)); }
+  background-image: linear-gradient(90deg, var(--ink) var(--f), color-mix(in srgb, var(--ink) 62%, transparent) var(--f)); }
 .lyric.gap .lt { letter-spacing: 0.24em; }
 /* CJK lines: the system's Japanese gothic (Inter keeps the Latin letters), a step smaller with more air between lines;
    no breaks inside a word or before small kana, and wrapped lines kept even */
@@ -641,10 +642,19 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 .lyric.has-ro { margin-bottom: 24px; }
 .lyrics-box.side .lyric.has-ro { margin-bottom: 16px; }
 .lyrics-box.synced .lyric.active .lro .lr { color: transparent; -webkit-background-clip: text; background-clip: text; -webkit-box-decoration-break: slice; box-decoration-break: slice;
-  background-image: linear-gradient(90deg, var(--ink) var(--f), color-mix(in srgb, var(--ink) 42%, transparent) var(--f)); }
+  background-image: linear-gradient(90deg, var(--ink) var(--f), color-mix(in srgb, var(--ink) 62%, transparent) var(--f)); }
 .lyrics-box[data-ja="orig"] .lro { display: none; }
 .lyrics-box[data-ja="roma"] .lyric.has-ro > .lo { display: none; }
 .lyrics-box[data-ja="roma"] .lyric.has-ro .lro { margin-top: 0; font: 700 1.1em/1.3 var(--font-sans); color: var(--ink); }
+/* later / earlier: under the lyrics that follow the song */
+.ly-time { display: none; align-items: center; flex: none; gap: 2px; padding: 6px 16px 10px; font-size: 13px; color: var(--ink-2); }
+.ly-time.on { display: flex; } .ly-time[hidden] { display: none; }
+.ly-time button { min-height: 36px; padding: 0 10px; font: 600 13px/1 var(--font-sans); color: var(--ink-2); border-radius: var(--r); }
+.ly-time button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ly-time output { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ly-time .lt-all { margin-left: auto; } .ly-time .lt-all[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+.np-body > .ly-time { position: absolute; z-index: 3; bottom: 4px; left: clamp(20px, 6vw, 96px); padding: 0; }
+.np-body > .ly-time .lt-all { margin-left: 8px; } .np:not(.mode-lyrics) .np-body > .ly-time { display: none; }
 /* Original · Romaji · Os dois: only for Japanese songs, above the lyrics */
 .ja-bar { display: none; align-items: center; flex: none; align-self: flex-start; margin: 12px 16px 0; }
 .ja-bar.on { display: flex; }
@@ -988,6 +998,7 @@ body.dropping::after { content: "Solte para enviar ao servidor"; position: fixed
   .controls-lg .ctl.play { width: 64px; height: 64px; }
   .lyrics-box.big { max-height: none; padding: 20vh 0 20vh 16px; }
   .np-body > .ja-bar { left: 24px; }
+  .np-body > .ly-time { position: static; justify-self: center; } /* its own row, between the lyrics and the controls */
   .toast { bottom: 140px; }
   .mini.floating { right: 12px; left: 12px; width: auto; bottom: 140px; }
   .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow-y: auto; }

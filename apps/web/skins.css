@@ -66,8 +66,10 @@
 .is-on { display: none; }
 body.playing .hero-toggle .is-on, .hero-like.on .is-on { display: inline; }
 body.playing .hero-toggle .is-off, .hero-like.on .is-off { display: none; }
-/* Sintonia and Capa have one palette each: Ghoul / Humano / CCG don't apply */
-:is([data-skin="sintonia"], [data-skin="capa"]) :is(.look-side, .side-flip) { display: none; }
+/* Ghoul / Humano / CCG don't apply to Sintonia (one palette) nor to Capa (light or dark) */
+:is([data-skin="sintonia"], [data-skin="capa"]) .look-side, [data-skin="sintonia"] .side-flip { display: none; }
+html:not([data-skin="capa"]) .look-tone { display: none; }
+.skin-pick .look-tone { justify-content: center; margin: 0 auto 18px; }
 
 /* ============================================================ KAKUGAN: the song title as a poster, the logo's bars as the song */
 [data-skin="kakugan"] { --font-display: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif; --font-tech: var(--font-sans); --r: 0px; --r-lg: 0px; --label-size: 13px; --label-track: 0; --title-track: -0.012em; }
@@ -203,6 +205,10 @@ body.playing .eye-b i { transform: none; }
 [data-skin="capa"] .ink-scope { --page: var(--cap, #0428b8); --ink: var(--on-cap, #ffffff); --sheet: color-mix(in srgb, var(--ink) 8%, var(--page)); --sheet-2: color-mix(in srgb, var(--ink) 14%, var(--page)); --ink-2: var(--ink); --ink-3: var(--ink);
   --rule: color-mix(in srgb, var(--ink) 20%, transparent); --rule-2: color-mix(in srgb, var(--ink) 32%, transparent); transition: background-color 400ms var(--ease-out); }
 [data-skin="capa"] .ink-scope, [data-skin="capa"][data-accent] .ink-scope { --kakugan: var(--ink); --kakugan-ink: var(--ink); --kakugan-btn: var(--ink); --on-kakugan: var(--page); --kakugan-deep: var(--sheet-2); }
+/* the dark page: the player keeps the cover's colour, turned down */
+[data-skin="capa"][data-side="ghoul"] { --page: #0d0d0f; --sheet: #17171a; --sheet-2: #222226; --ink: #f4f4f6; --ink-2: #c9c9cf; --ink-3: #a2a2aa; --rule: rgba(244, 244, 246, 0.14); --rule-2: rgba(244, 244, 246, 0.28); --pop-shadow: 0 16px 48px -8px rgba(0, 0, 0, 0.8); }
+[data-skin="capa"][data-side="ghoul"]:not([data-accent]) { --kakugan: var(--cap-lit, #8fa3ff); --kakugan-ink: var(--cap-lit, #8fa3ff); --kakugan-btn: var(--cap-lit, #8fa3ff); --kakugan-deep: color-mix(in srgb, var(--cap-lit, #8fa3ff) 24%, #0d0d0f); --on-kakugan: #0d0d0f; }
+[data-skin="capa"][data-side="ghoul"] .ink-scope { --page: var(--cap-dim, #031c80); --ink: #ffffff; }
 [data-skin="capa"] :is(.ch-title, .section-h h2, .album-hero h1, .panel-card h3, .modal h2, .skin-pick h2, .np-info h2, .skin-cap b, .rt-wordmark, .hero-greet, .stat b) { font-stretch: 112%; }
 [data-skin="capa"] .rt-wordmark { font-weight: 800; letter-spacing: -0.01em; text-transform: none; }
 [data-skin="capa"] .ch-title { font-weight: 800; font-size: clamp(34px, 4.4vw, 60px); line-height: 1; }
@@ -235,6 +241,8 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] :is(.shell, .shell.no-panel) { grid-template-columns: clamp(300px, 34vw, 500px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dock spine" "dock view"; }
   [data-skin="capa"] .brand { display: none; }
   [data-skin="capa"] .nav { justify-content: flex-start; }
+  [data-skin="capa"] .tone-flip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; margin-right: -10px; color: var(--ink-2); font: 600 14px/1 var(--font-sans); }
+  [data-skin="capa"] .tone-flip:hover { color: var(--ink); } [data-skin="capa"] .tone-flip .ni { width: 20px; height: 20px; }
   [data-skin="capa"] .nav a span:not(.nav-badge) { font-weight: 600; } [data-skin="capa"] .nav a:not(.active) { color: var(--ink-3); }
   [data-skin="capa"] .dock { display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 24px clamp(20px, 2.4vw, 34px) 22px; border: 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
   [data-skin="capa"] .dock::before { content: "RizeTune"; font: 800 19px/1 var(--font-display); font-stretch: 125%; }

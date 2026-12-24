@@ -34,7 +34,7 @@ const ALLOWED = {
     'Eletrônica'], // a key of STYLES (local/online.js)
   'js/look.js': ['Idioma / Language'], // both languages on purpose
   'js/i18n.js': ['Português (Brasil)'],
-  'js/core.js': ['Capa'], 'js/skins.js': ['<b>Capa</b>'], 'js/app.js': ['capa'], // the name (and id) of a style
+  'js/core.js': ['Capa', 'capa'], 'js/skins.js': ['<b>Capa</b>'], 'js/app.js': ['capa'], // the name (and id) of a style
   'js/share-code.js': ['com'], // a word songs are matched by
   'local/library.js': ['Artista desconhecido', 'Sem álbum', 'Baixadas', 'Músicas importadas'], // names saved in the library; shownName() / sourceName() translate them
   'local/api.js': ['Artista desconhecido', 'Sem álbum'],

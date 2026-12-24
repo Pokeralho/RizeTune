@@ -95,7 +95,7 @@ fun VerseCanvas(lyrics: Lyrics?, title: String, artist: String, mood: Color, mod
         val now = frame; val r = if (still) quiet else Spectrum.rhythm
         val dt = if (st.last == 0L) 0.016f else ((now - st.last) / 1e9f).coerceIn(0f, 0.05f); st.last = now
         st.push = max(r.kick, st.push * exp(-dt * 9))
-        val w = size.width; val h = size.height; val pos = app.hub.positionMs()
+        val w = size.width; val h = size.height; val pos = app.hub.lyricMs()
         drawRect(Color(0xFF050404))
         val from = Offset(w * 0.2f, h * 1.02f)
         drawRect(Brush.radialGradient(listOf(glow.copy(alpha = (0.2f + 0.2f * st.push + 0.12f * r.drop).coerceAtMost(1f)), Color.Transparent), from, max(w, h) * (0.72f + 0.1f * st.push)))
@@ -197,8 +197,8 @@ private fun DrawScope.ink(r: Rhythm, accent: Color, x: Float, y: Float, w: Float
 fun VerseLine(lyrics: Lyrics?, modifier: Modifier = Modifier) {
     if (lyrics?.synced != true) return
     val app = App.instance
-    var pos by remember { mutableLongStateOf(app.hub.positionMs()) }
-    LaunchedEffect(lyrics) { while (true) withFrameMillis { pos = app.hub.positionMs() } }
+    var pos by remember { mutableLongStateOf(app.hub.lyricMs()) }
+    LaunchedEffect(lyrics) { while (true) withFrameMillis { pos = app.hub.lyricMs() } }
     val on by remember(lyrics) { derivedStateOf { (stageAt(lyrics.lines, pos) as? Stage.Verse)?.i } }
     val i = on ?: return
     val ps = remember(lyrics, i) { pieces(lyrics.lines[i], lyrics.lines.getOrNull(i + 1)?.t) }

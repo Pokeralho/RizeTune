@@ -308,12 +308,13 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
     val th = LYRIC_THEMES.firstOrNull { it.key == themeKey } ?: LYRIC_THEMES[0]
     // the audio clock: read only where it is needed (the active line's index and its fill), so a frame tick redraws one
     // line instead of recomposing every visible one; ticks per frame only while a synced song plays
-    val pos = remember { mutableLongStateOf(app.hub.positionMs()) }
+    val songId = app.hub.current()?.id
+    val pos = remember { mutableLongStateOf(app.hub.lyricMs()) }
     val synced = lyrics?.synced == true
     LaunchedEffect(playing, synced) {
         if (!synced) return@LaunchedEffect
-        if (playing) while (true) withFrameMillis { pos.longValue = app.hub.positionMs() }
-        else while (true) { pos.longValue = app.hub.positionMs(); delay(500) }   // paused: a seek still moves the highlight
+        if (playing) while (true) withFrameMillis { pos.longValue = app.hub.lyricMs() }
+        else while (true) { pos.longValue = app.hub.lyricMs(); delay(200) }   // paused: a seek or a new correction still moves the highlight
     }
     // manual scrolling pauses auto-follow for 4 s
     var reading by remember { mutableStateOf(false) }
@@ -383,7 +384,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
             Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 28.dp) // room for the 1.04× active-line scale
                 .graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (th.center) 0.5f else 0f, 0.5f) }
                 .then(if (blur > 0.05f) Modifier.blur(blur.dp) else Modifier)
-                .clickable(enabled = lyrics.synced) { haptic(Haptic.Tick); reading = false; pos.longValue = l.t; onSeek(l.t) }) {
+                .clickable(enabled = lyrics.synced) { haptic(Haptic.Tick); reading = false; pos.longValue = l.t; onSeek((l.t - LyricTime.times.shift(songId)).coerceAtLeast(0)) }) {
                 Box(Modifier.fillMaxWidth()) {
                     if (!fill) Text(text, style = style.copy(color = restColor), modifier = Modifier.fillMaxWidth())
                     else {
@@ -430,7 +431,9 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
         }
     }
     // theme picker: grows out of its button
-    Column(Modifier.align(Alignment.TopEnd).padding(top = 6.dp), horizontalAlignment = Alignment.End) {
+    Row(Modifier.align(Alignment.TopEnd).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (lyrics.synced) LyricTimeChip(songId)
+    Column(horizontalAlignment = Alignment.End) {
         val bg by androidx.compose.animation.animateColorAsState(if (picking) Rize.Accent else Rize.Text.copy(alpha = 0.1f), androidx.compose.animation.core.tween(160), label = "aa")
         Text("Aa", style = Type.title.copy(color = if (picking) Rize.OnAccent else Rize.Text),
             modifier = Modifier.clip(Corner).background(bg).clickable { haptic(Haptic.Light); picking = !picking }.padding(horizontal = 12.dp, vertical = 6.dp))
@@ -442,6 +445,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
                 LYRIC_THEMES.forEach { t -> MChip(t.label.text, t.key == themeKey) { haptic(Haptic.Tick); themeKey = t.key; prefs.edit().putString("lyricTheme", t.key).apply() } }
             }
         }
+    }
     }
     }
 }

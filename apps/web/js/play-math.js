@@ -123,7 +123,8 @@ export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) 
 export const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const toHex = (rgb) => `#${rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 /** h, s, l (0..1) of a cover's main colour -> bg = the surface, on = readable text over it, ink = the same hue, dark
- *  enough for text and buttons on white. Every pair keeps 4.5:1. */
+ *  enough for text and buttons on white. For the dark page: dim = the surface under white text, lit = the hue, light
+ *  enough for text on black and under dark text. Every pair keeps 4.5:1. */
 export function coverPaint(h, s, l) {
   const sat = s < 0.12 ? s : Math.min(0.9, s * 1.15), at = (v) => toHex(hslRgb(h, sat, v));
   const WHITE = '#ffffff', DARK = '#0d0d0f', ok = (a, b, min = 4.5) => contrast(hexRgb(a), hexRgb(b)) >= min;
@@ -132,5 +133,15 @@ export function coverPaint(h, s, l) {
   while (!ok(bg, on)) bg = at((v += 0.01)); // the narrow band where neither works: a touch lighter
   let d = Math.min(v, 0.5), ink = at(d);
   while (d > 0.05 && !ok(ink, WHITE, 5.6)) ink = at((d -= 0.01));
-  return { bg, on, ink };
+  let n = Math.min(0.26, v), dim = at(n);
+  while (n > 0.05 && !ok(dim, WHITE, 7)) dim = at((n -= 0.01));
+  let u = Math.max(0.6, v), lit = at(u);
+  while (u < 0.95 && !ok(lit, '#222226', 5.6)) lit = at((u += 0.01));
+  return { bg, on, ink, dim, lit };
+}
+
+/** The stretch of the queue kept for the next start, in play order: a few songs back, the rest ahead. */
+export function stretch(order, pos, max = 400) {
+  const from = order.length <= max ? 0 : Math.max(0, Math.min(order.length - max, pos - Math.floor(max / 5)));
+  return { ids: order.slice(from, from + max), pos: pos - from };
 }

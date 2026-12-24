@@ -52,7 +52,7 @@ val SKINS = listOf(
     Skin("", "Original", both("Tinta e carmesim, com tudo à mão", "Ink and crimson, everything at hand"), Rajdhani, FontWeight.Bold, 1f, 0.95f, -0.015f, Rajdhani, FontWeight.SemiBold, 1f, Inter, 6.dp, 12.dp),
     Skin("kakugan", "Kakugan", both("O título da música em tamanho de cartaz", "The song title, poster-sized"), SofiaCondensed, FontWeight.Black, 1.5f, 0.84f, -0.012f, Inter, FontWeight.Medium, 0.94f, Inter, 0.dp, 0.dp),
     Skin("sintonia", "Sintonia", both("Um rádio com mostrador de estilos", "A radio with a dial of styles"), BarlowCondensed, FontWeight.Bold, 1.1f, 0.95f, -0.005f, BarlowCondensed, FontWeight.SemiBold, 1.14f, Inter, 8.dp, 14.dp),
-    Skin("capa", "Capa", both("Claro, na cor da capa que toca", "Light, in the color of the cover playing"), ArchivoWide, FontWeight.Black, 0.76f, 1f, -0.025f, Archivo, FontWeight.Medium, 0.95f, Archivo, 0.dp, 0.dp),
+    Skin("capa", "Capa", both("Claro ou escuro, na cor da capa que toca", "Light or dark, in the color of the cover playing"), ArchivoWide, FontWeight.Black, 0.76f, 1f, -0.025f, Archivo, FontWeight.Medium, 0.95f, Archivo, 0.dp, 0.dp),
 )
 fun skinOf(key: String) = SKINS.firstOrNull { it.key == key } ?: SKINS[0]
 
@@ -70,16 +70,23 @@ private val PRINT = Color(0xFF0D0D0F)
 val CAPA_NIGHT = Side(PRINT, Color(0xFF1B1B1E), Color(0xFF27272B), PAPER, Color(0xFFC9C9CF), Color(0xFFA2A2AA), Color(0x2EFFFFFF), PAPER, Color(0xFF27272B), PAPER, PAPER, PAPER, PRINT)
 
 /** A cover's colour ready to use: [bg] is the surface of the player, [on] the text over it, [ink] the same hue dark
- *  enough for text and buttons on white. Every pair keeps 4.5:1. */
-class CoverPaint(val bg: Color, val on: Color, val ink: Color) {
+ *  enough for text and buttons on white. For the dark page: [dim] is the player's surface under white text, [lit] the hue,
+ *  light enough for text on black and under dark text. Every pair keeps 4.5:1. */
+class CoverPaint(val bg: Color, val on: Color, val ink: Color, val dim: Color, val lit: Color) {
     val page = Side(PAPER, Color(0xFFF3F3F5), Color(0xFFE9E9EC), PRINT, Color(0xFF44444A), Color(0xFF5F5F67), Color(0x1F0D0D0F),
         ink, ink.copy(alpha = 0.14f).compositeOver(PAPER), Color(0xFF1D6B33), Color(0xFF8A5A00), ink, PAPER)
     /** The dock and Now Playing: one colour, no second hue. */
-    val mask = on.copy(alpha = 0.14f).compositeOver(bg).let { raised ->
-        Side(bg, on.copy(alpha = 0.08f).compositeOver(bg), raised, on, on, on, on.copy(alpha = 0.2f), on, raised, on, on, on, bg)
-    }
+    val mask = oneColour(bg, on)
+    /** The dark page, and the player on it: the cover's colour turned down. */
+    val night = Side(PRINT, Color(0xFF17171A), Color(0xFF222226), Color(0xFFF4F4F6), Color(0xFFC9C9CF), Color(0xFFA2A2AA), Color(0x24F4F4F6),
+        lit, lit.copy(alpha = 0.24f).compositeOver(PRINT), Color(0xFF7FD18B), Color(0xFFE0A43A), lit, PRINT)
+    val nightMask = oneColour(dim, PAPER)
 }
-val NO_COVER = CoverPaint(Color(0xFF0428B8), PAPER, Color(0xFF0428B8))
+private fun oneColour(bg: Color, on: Color): Side {
+    val raised = on.copy(alpha = 0.14f).compositeOver(bg)
+    return Side(bg, on.copy(alpha = 0.08f).compositeOver(bg), raised, on, on, on, on.copy(alpha = 0.2f), on, raised, on, on, on, bg)
+}
+val NO_COVER = CoverPaint(Color(0xFF0428B8), PAPER, Color(0xFF0428B8), Color(0xFF031C80), Color(0xFF8FA3FF))
 
 private fun channel(c: Float) = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
 private fun luminance(c: Color) = 0.2126f * channel(c.red) + 0.7152f * channel(c.green) + 0.0722f * channel(c.blue)
@@ -103,7 +110,13 @@ fun coverPaint(h: Float, s: Float, l: Float): CoverPaint {
     var d = minOf(v, 0.5f)
     var ink = at(d)
     while (d > 0.05f && contrast(ink, PAPER) < 5.6f) { d -= 0.01f; ink = at(d) }
-    return CoverPaint(bg, on, ink)
+    var n = minOf(v, 0.26f)
+    var dim = at(n)
+    while (n > 0.05f && contrast(dim, PAPER) < 7f) { n -= 0.01f; dim = at(n) }
+    var u = maxOf(v, 0.6f)
+    var lit = at(u)
+    while (u < 0.95f && contrast(lit, Color(0xFF222226)) < 5.6f) { u += 0.01f; lit = at(u) }
+    return CoverPaint(bg, on, ink, dim, lit)
 }
 
 /** The logo's bars: 0..1 heights of [n] bars, an eye with a slit in the middle. */

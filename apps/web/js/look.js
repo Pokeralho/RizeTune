@@ -1,7 +1,7 @@
 // Ajustes > Aparência: style, theme side, accent, text size, list density, lyrics size and motion.
 // Stored in localStorage `rt_look` and applied as attributes on <html> (index.html applies them before first paint).
 import { LANGS, lang, setLang, tr } from './i18n.js';
-import { $, $$, SIDE_NAME, applySide, emit, paintSide, reveal, setSide, side, skin, toast } from './core.js';
+import { $, $$, SIDE_NAME, applySide, emit, isDark, on, paintSide, reveal, setSide, side, skin, toast, tone } from './core.js';
 import { skinCards } from './skins.js';
 
 const KEY = 'rt_look';
@@ -33,6 +33,19 @@ export function setSkin(next, from) {
   reveal(() => { setLook({ skin: next }); applySide(); emit('skin', next); }, from);
 }
 
+/** Capa, light or dark ('' | 'dark' | 'auto'). */
+export function setTone(next, from) {
+  if (next === tone()) return;
+  reveal(() => { setLook({ tone: next }); applySide(); }, from);
+}
+/** The quick switch: to the other of the two, whatever the system says. */
+export const flipTone = (from) => setTone(isDark() ? '' : 'dark', from);
+/** Light | Dark | As the system: shown while Capa is the style (skins.css). */
+export const toneSeg = () => `<div class="look-seg look-tone" role="radiogroup" aria-label="${tr('Claro ou escuro')}">${[['', tr('Claro')], ['dark', tr('Escuro')], ['auto', tr('Igual ao sistema')]].map(([v, l]) =>
+  `<button type="button" role="radio" class="chip" data-tone-set="${v}" aria-checked="${tone() === v}">${l}</button>`).join('')}</div>`;
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-tone-set]'); if (b) setTone(b.dataset.toneSet, b); });
+on('side', () => $$('[data-tone-set]').forEach((b) => b.setAttribute('aria-checked', b.dataset.toneSet === tone())));
+
 const seg = (name, opts, cur, label) => `<div class="look-seg" role="radiogroup" aria-label="${label}">${opts.map(([v, l]) =>
   `<button type="button" role="radio" class="chip" data-look="${name}" data-v="${v}" aria-checked="${(cur || '') === v}">${l}</button>`).join('')}</div>`;
 
@@ -55,6 +68,8 @@ export function appearanceCard() {
     ${langSeg()}
     <p class="field-h rt-tech">${tr('Estilo')}</p>
     ${skinCards()}
+    <p class="field-h rt-tech look-tone">${tr('Tema')}</p>
+    ${toneSeg()}
     <p class="field-h rt-tech look-side">${tr('Tema')}</p>
     <div class="side-switch three look-side" role="radiogroup" aria-label="${tr('Tema')}">
       ${Object.keys(SIDE_NAME).map((k) => `<button type="button" role="radio" class="side-opt side-${k}" data-side-set="${k}" aria-pressed="${s === k}" aria-checked="${s === k}"><i class="side-eye" aria-hidden="true"></i><span><b>${SIDE_NAME[k]}</b><small>${SIDE_INFO[k]}</small></span></button>`).join('')}

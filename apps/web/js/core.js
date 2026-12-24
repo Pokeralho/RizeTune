@@ -94,19 +94,25 @@ const SIDE_META = { ghoul: '#0b0a0a', human: '#ebe3d6', ccg: '#eef1f4' };
 /** Styles (Ajustes > Aparência > Estilo, /skins.css). '' = Original. Sintonia and Capa bring their own colours: the side
  *  below only says whether they are dark or light, and the user's own side waits in rt_side. */
 export const SKIN_NAME = { '': 'Original', kakugan: 'Kakugan', sintonia: 'Sintonia', capa: 'Capa' };
-const SKIN_BASE = { sintonia: ['ghoul', '#0a2624'], capa: ['ccg', '#ffffff'] }; // index.html has the same pairs, for the first paint
+const SKIN_BASE = { sintonia: ['ghoul', '#0a2624'], capa: ['ccg', '#ffffff'], capaDark: ['ghoul', '#0d0d0f'] }; // index.html has the same pairs, for the first paint
+/** Capa's light or dark page: rt_look.tone = '' (light) | 'dark' | 'auto' (as the system). */
+const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+export const tone = () => { try { return JSON.parse(localStorage.getItem('rt_look') || '{}')?.tone || ''; } catch { return ''; } };
+export const isDark = () => (skin() === 'capa' ? tone() === 'dark' || (tone() === 'auto' && systemDark?.matches) : skin() === 'sintonia' || storedSide() === 'ghoul');
+const skinBase = () => SKIN_BASE[skin() === 'capa' && isDark() ? 'capaDark' : skin()];
+systemDark?.addEventListener?.('change', () => { if (skin() === 'capa' && tone() === 'auto') applySide(); });
 export const skin = () => (SKIN_NAME[document.documentElement.dataset.skin] ? document.documentElement.dataset.skin : '');
 const storedSide = () => { try { const s = localStorage.getItem('rt_side'); return SIDE_NAME[s] ? s : 'ghoul'; } catch { return side(); } };
 /** Put the side the current style calls for on the page. */
-export function applySide(s = storedSide()) { document.documentElement.dataset.side = SKIN_BASE[skin()]?.[0] ?? s; paintSide(); emit('side', side()); }
+export function applySide(s = storedSide()) { document.documentElement.dataset.side = skinBase()?.[0] ?? s; paintSide(); emit('side', side()); }
 export const side = () => (SIDE_NAME[document.documentElement.dataset.side] ? document.documentElement.dataset.side : 'ghoul');
 /** Motion is off when the OS asks for it or when Ajustes > Aparência says so. */
 export const calm = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function paintSide() {
   const s = side();
-  document.querySelectorAll('[data-side-label]').forEach((el) => (el.textContent = SIDE_NAME[s]));
+  document.querySelectorAll('[data-side-label]').forEach((el) => (el.textContent = skin() === 'capa' ? (isDark() ? tr('Escuro') : tr('Claro')) : SIDE_NAME[s]));
   document.querySelectorAll('[data-side-set]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.sideSet === s));
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = SKIN_BASE[skin()]?.[1] ?? SIDE_META[s];
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = skinBase()?.[1] ?? SIDE_META[s];
 }
 /** Switch sides: a crimson iris opens from the toggle and the page inverts behind it (instant with reduced motion). */
 export function setSide(next, from) {

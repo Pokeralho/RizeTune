@@ -496,8 +496,12 @@ pub async fn yt_taste(app: AppHandle) -> Result<Value, String> {
             let j: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
             Ok(j["entries"].as_array().map(|l| l.iter().filter(|e| e["id"].as_str().is_some_and(|i| i.len() == 11) && e["title"].is_string()).map(item).collect()).unwrap_or(json!([])))
         };
-        let history = read("https://www.youtube.com/feed/history");
-        let liked = read("https://music.youtube.com/playlist?list=LM");
+        // both at once: each takes seconds
+        let (history, liked) = std::thread::scope(|sc| {
+            let h = sc.spawn(|| read("https://www.youtube.com/feed/history"));
+            let l = read("https://music.youtube.com/playlist?list=LM");
+            (h.join().unwrap_or_else(|_| Err("a leitura do histórico falhou".into())), l)
+        });
         if let (Err(e), Err(_)) = (&history, &liked) { return Err(e.clone()); }
         Ok(json!({ "history": history.unwrap_or(json!([])), "liked": liked.unwrap_or(json!([])) }))
     }).await.map_err(|e| e.to_string())?

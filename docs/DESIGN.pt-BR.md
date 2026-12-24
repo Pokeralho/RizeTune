@@ -155,9 +155,11 @@ e seu Início; a navegação continua a mesma.
 | :--- | :--- | :--- | :--- |
 | **Kakugan** | O título da música como cartaz; as barras do logo, da largura da página, abrem enquanto ela toca e mostram o andamento | A do lado (Ghoul, Humano, CCG) | Sofia Sans Extra Condensed 900 |
 | **Sintonia** | Um rádio: os estilos musicais são estações num mostrador aceso e a agulha mostra o que está tocando | Petróleo `#0a2624`, menta `#d3ecd6`, laranja `#ff6a2b` | Barlow Condensed |
-| **Capa** | Página branca; o player ocupa o lado esquerdo na cor da capa que está tocando | Branco, preto e `--cap` | Archivo, larga |
+| **Capa** | Página branca, ou quase preta no modo escuro; o player ocupa o lado esquerdo na cor da capa que está tocando | Branco, preto e `--cap` | Archivo, larga |
 
 - `--cap`, `--on-cap` e `--cap-ink` vêm de `coverPaint()` (`js/play-math.js`), que mantém 4,5:1 em qualquer capa.
+- O Capa é claro, escuro ou segue o sistema (`rt_look.tone` na web, `rt_tone` no Android). No escuro, o player usa
+  `--cap-dim` e o destaque é `--cap-lit`.
 - Os lados valem no Original e no Kakugan. Uma cor de destaque escolhida vale em todos os estilos; o player do Capa
   continua na cor da capa.
 - `infra/tests/skins.test.mjs` confere o contraste das paletas e das cores de capa.

@@ -260,6 +260,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     fun current(): Track? = exo.currentMediaItem?.mediaId?.toIntOrNull()?.let { id -> tracks.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.id == id } ?: tracks.firstOrNull { it.id == id } }
     fun positionMs() = exo.currentPosition
+    /** The place in the song the lyrics follow: with the user's correction (ui/LyricTime.kt). */
+    fun lyricMs() = positionMs() + com.rizetune.app.ui.LyricTime.times.shift(current()?.id)
     /** A song still being fetched streams from a growing file: the player's length is only "what arrived so far".
      *  Trust the catalog length unless the file says something close to it (else the bar fills up mid-song). */
     fun durationMs(): Long {

@@ -4,13 +4,13 @@ import { tr } from './i18n.js';
 import { $, $$, S, SKIN_NAME, coverAttrs, coverClass, esc, on, skin } from './core.js';
 import { P, current, durSec, seekMs } from './player.js';
 import { firstPick } from './discover.js';
-import { langSeg, setSkin } from './look.js';
+import { langSeg, setSkin, toneSeg } from './look.js';
 
 const ABOUT = {
   '': tr('Tinta e carmesim, com tudo à mão'),
   kakugan: tr('O título da música em tamanho de cartaz'),
   sintonia: tr('Um rádio com mostrador de estilos'),
-  capa: tr('Claro, na cor da capa que toca'),
+  capa: tr('Claro ou escuro, na cor da capa que toca'),
 };
 // a small still of each style, in its own colours and typeface
 const BARS = Array.from({ length: 25 }, (_, i) => { const x = (i - 12) / 12; return Math.max(0.08, (1 - x * x) * (Math.abs(x) < 0.09 ? 0.35 : 1)); });
@@ -46,6 +46,7 @@ export function offerSkins() {
     <h2 id="skinPickT">${tr('Escolha a cara do seu RizeTune')}</h2>
     <p>${tr('Toque para experimentar. Dá para trocar quando quiser em Ajustes.')}</p>
     ${skinCards()}
+    ${toneSeg()}
     <button type="button" class="btn-primary" data-skin-done></button></div>`;
   const app = $('#app'), done = $('[data-skin-done]', el);
   const label = () => (done.textContent = tr`Usar ${SKIN_NAME[skin()]}`);

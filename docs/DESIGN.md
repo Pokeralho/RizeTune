@@ -149,9 +149,11 @@ navigation stays the same.
 | :--- | :--- | :--- | :--- |
 | **Kakugan** | The song title as a poster; the logo's bars, as wide as the page, open while it plays and show how far it is | The side's (Ghoul, Humano, CCG) | Sofia Sans Extra Condensed 900 |
 | **Sintonia** | A radio: music styles are stations on a lit dial and the needle shows the one playing | Petrol `#0a2624`, mint `#d3ecd6`, orange `#ff6a2b` | Barlow Condensed |
-| **Capa** | White page; the player fills the left side in the colour of the cover that is playing | White, black and `--cap` | Archivo, wide |
+| **Capa** | White page, or near-black in its dark mode; the player fills the left side in the colour of the cover that is playing | White, black and `--cap` | Archivo, wide |
 
 - `--cap`, `--on-cap` and `--cap-ink` come from `coverPaint()` (`js/play-math.js`), which keeps 4.5:1 for any cover.
+- Capa is light, dark or follows the system (`rt_look.tone` on the web, `rt_tone` on Android). In the dark, the player uses
+  `--cap-dim` and the accent is `--cap-lit`.
 - The sides apply to Original and Kakugan. A chosen accent colour applies to every style; Capa's player keeps the cover's
   colour.
 - `infra/tests/skins.test.mjs` checks the contrast of the palettes and of the cover colours.

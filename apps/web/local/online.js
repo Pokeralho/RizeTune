@@ -294,7 +294,7 @@ export async function relatedTop(name, { artists = 5, per = 2 } = {}) {
 // ---------------------------------------------------------------- discovery: songs the user doesn't have, from their own taste
 export const useYtTaste = () => localStorage.getItem('rt_yt_taste') !== '0';
 /** Forget what was read from the account (signed out, or switched off). */
-export const forgetYtTaste = () => kv.set('ytTaste', null);
+export const forgetYtTaste = () => Promise.all([kv.set('ytTaste', null), kv.set('homePicks', null)]); // the suggestions came from it
 const TASTE_TTL = 12 * 3600e3;
 let tasteRun = null, tasteFail = 0;
 /**
@@ -304,8 +304,7 @@ let tasteRun = null, tasteFail = 0;
 export async function ytTaste() {
   if (!ONLINE || !useYtTaste()) return null;
   const kept = await kv.get('ytTaste', null);
-  if (kept && Date.now() - kept.at < TASTE_TTL) return kept;
-  if (Date.now() < botUntil || Date.now() - tasteFail < 30 * 60e3) return kept;
+  if ((kept && Date.now() - kept.at < TASTE_TTL) || Date.now() < botUntil || Date.now() - tasteFail < 30 * 60e3) return kept;
   tasteRun ??= (async () => {
     try {
       if (!(await inv('yt_login_status')).loggedIn) return null;
@@ -318,7 +317,7 @@ export async function ytTaste() {
     } catch (e) { tasteFail = Date.now(); console.warn('gosto do servidor de áudio', e); dispatchEvent(new Event('rm-yt-session')); return kept; }
     finally { tasteRun = null; }
   })();
-  return tasteRun;
+  return kept ?? tasteRun; // yesterday's answer does for now: Início never waits for the new one
 }
 /** Styles to start from without any history. Deezer answers every genre with the same artist list, so each style is a
  *  few artists that define it: discovery plays them and the ones the catalog relates to them. */
@@ -358,11 +357,12 @@ export async function discover({ seeds = [], style = '', known = new Set(), avoi
   const from = style ? STYLES[style].map((name) => ({ name, w: 1 })) : seeds;
   if (from.length) {
     const own = new Set(style ? [] : seeds.map((s) => artistKey(s.name)));
-    for (const s of pickWeighted(from, 3)) {
+    pool.push(...(await Promise.all(pickWeighted(from, 3).map(async (s) => {
       const id = await dzArtist(s.name).catch(() => 0);
-      if (id && style) pool.push({ id, name: s.name });
-      if (id) pool.push(...mix((await dzList(`artist/${id}/related?limit=20`).catch(() => [])).filter((a) => !own.has(artistKey(a.name)))).slice(0, n).map((a) => ({ ...a, via: s.name })));
-    }
+      if (!id) return [];
+      const near = mix((await dzList(`artist/${id}/related?limit=20`).catch(() => [])).filter((a) => !own.has(artistKey(a.name)))).slice(0, n).map((a) => ({ ...a, via: s.name }));
+      return style ? [{ id, name: s.name }, ...near] : near;
+    }))).flat());
   }
   if (far === 1 && !style && pool.length) { // one step further: who is close to the artists close to yours
     const near = new Set([...seeds.map((s) => artistKey(s.name)), ...pool.map((a) => artistKey(a.name))]), next = [];
@@ -380,6 +380,13 @@ export async function discover({ seeds = [], style = '', known = new Set(), avoi
   return freshFrom(tops, known, { per: 2, n }).map((w) => ({ ...dto(w), via: w.via }));
 }
 export { artistKey, songKey };
+/** Início opens with the suggestions found last time (each opening looks for the next ones), without what was heard since. */
+export async function keptPicks(far, known) {
+  const k = await kv.get('homePicks', null);
+  if (!k || k.far !== far || Date.now() - k.at > 14 * 86400e3) return [];
+  return k.items.filter((w) => !known.has(songKey(w.artist, w.title))).map((w) => ({ ...dto(w), via: w.via }));
+}
+export const keepPicks = (far, items) => kv.set('homePicks', { at: Date.now(), far, items: items.map((t) => ({ ...plainWant(reg.get(t.id)), via: t.via ?? null })) });
 
 /** Albums / singles the given artists released in the last `days` days, newest first. */
 export async function newReleases(names, days = 120) {

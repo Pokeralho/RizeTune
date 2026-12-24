@@ -134,9 +134,10 @@ object Rize : Palette() {
     /** Ghoul / Humano / CCG belong to Original and Kakugan; Sintonia and Capa have one palette each. */
     val hasSides get() = Look.skin != "sintonia" && Look.skin != "capa"
     /** A light page and nothing masked on top. */
-    val isHuman get() = masked == 0 && (if (hasSides) side != "ghoul" else Look.skin == "capa")
+    val isHuman get() = masked == 0 && (if (hasSides) side != "ghoul" else Look.skin == "capa" && !Look.capaDark)
     override val s: Side get() = when {
         Look.skin == "sintonia" -> SINTONIA.tinted(accent, false)
+        masked == 0 && Look.capaDark -> cover.night.tinted(accent, false)
         !isHuman -> mask
         Look.skin == "capa" -> cover.page.tinted(accent, true)
         side == "ccg" -> CCG.tinted(accent, true)
@@ -145,7 +146,7 @@ object Rize : Palette() {
     /** The mask of the current theme: ink, or CCG's steel case. */
     val mask: Side get() = when (Look.skin) {
         "sintonia" -> SINTONIA_DOCK.tinted(accent, false)
-        "capa" -> if (blackout) CAPA_NIGHT else cover.mask
+        "capa" -> if (blackout) CAPA_NIGHT else if (Look.capaDark) cover.nightMask else cover.mask
         else -> (if (side == "ccg") CCG_CASE else GHOUL).tinted(accent, false)
     }
     /** Old builds let the user pick an accent colour; there is a single accent now. */
@@ -208,6 +209,8 @@ object RizeMotion {
 
 @Composable
 fun RizeTheme(content: @Composable () -> Unit) {
+    val sys = androidx.compose.foundation.isSystemInDarkTheme()
+    SideEffect { Look.systemDark = sys }
     val human = Rize.light
     val base = if (human) lightColorScheme() else darkColorScheme()
     val scheme = base.copy(

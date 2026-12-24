@@ -87,13 +87,13 @@ const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z
 const NET = LOCAL && !!window.__TAURI__?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
 
 export async function homeData() {
-  const s = await signals(true);
-  const net = NET ? await api('/api/local/net-history').catch(() => null) : null;
-  const saved = NET ? await api('/api/local/saved').catch(() => []) : [];
-  const [albums, recent] = await Promise.all([
+  const [s, net, saved, albums] = await Promise.all([
+    signals(true),
+    NET ? api('/api/local/net-history').catch(() => null) : null,
+    NET ? api('/api/local/saved').catch(() => []) : [],
     api('/api/albums?limit=18').catch(() => []),
-    s.hasHistory ? [] : api('/api/me/recent?limit=12').catch(() => []),
   ]);
+  const recent = s.hasHistory ? [] : await api('/api/me/recent?limit=12').catch(() => []);
   // songs played from the internet count as listening too (they only join the taste, not the library)
   const home = buildHome({ tracks: net ? [...s.tracks, ...net.tracks] : s.tracks, events: net ? [...s.events, ...net.events] : s.events, likes: S.likes, grades: S.grades, saved });
   if (!s.hasHistory && recent.length) home.shelves.unshift({ key: 'continue', title: tr('Continue de onde parou'), kind: 'tracks', items: recent });
@@ -197,7 +197,9 @@ function paintDial(root = document) {
   $('[data-dial-sub]', root).textContent = at >= 0 && t ? tr`Tocando ${t.title}, de ${t.artist.name}` : tr('Escolha um estilo e a rádio começa');
 }
 on('queue', () => paintDial());
-let disc = null; // { items, ctx: { seeds, genre, known, avoid } }
+let disc = null; // { items, ctx: { seeds, genre, known, avoid } }; ctx is missing until the taste is worked out (ctxP)
+let ctxP = null, waiting = null; // waiting: { far, items } found in the background, for the next opening or "Trocar sugestões"
+const ctxOf = async (d = disc) => (d.ctx ??= await ctxP);
 const skeleton = (n) => Array.from({ length: n }, () => '<div class="shelf-item dsc-wait" aria-hidden="true"><span class="card"><span class="cover cover-md"></span><span class="cap"><span class="t1">&nbsp;</span><span class="t2">&nbsp;</span></span></span></div>').join('');
 function discoverPanel() {
   return `<section class="shelf dsc" data-shelf="discover" aria-labelledby="sh-discover">
@@ -222,25 +224,46 @@ async function discoverContext(home, net) {
     avoid: new Set([...T.artists.values()].filter((a) => a.plays >= 2 && a.skips / a.plays > 0.6).map((a) => net.artistKey(a.name))), // skipped every time: not again
   };
 }
+/** Put suggestions on the shelf, ready to play. */
+function showPicks(box, net, items) {
+  const row = $('[data-dsc-row]', box);
+  shelves.set('discover', { kind: 'tracks', items, source: newSource() });
+  row.innerHTML = items.map((t, i) => trackCard('discover', t, i)).join('');
+  row.scrollLeft = 0;
+  const via = [...new Set(items.map((t) => t.via).filter(Boolean))].slice(0, 3);
+  emit('picks');
+  $('[data-dsc-why]', box).textContent = far() === 2 ? tr('De estilos variados, fora do que você costuma ouvir') : via.length ? tr`Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : tr('O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara');
+  $('[data-dsc-play]', box).disabled = $('[data-dsc-more]', box).disabled = false;
+  bindDiscoverRow(box);
+  net.warm(net.wantOf(items[0].id));
+}
+/** Looks for the next suggestions while these are on screen: the next opening starts with them. */
+async function findNext(net, ctx) {
+  const f = far();
+  try {
+    const shown = (disc?.items ?? []).map((t) => net.songKey(t.artist.name, t.title));
+    const items = await net.discover({ ...ctx, far: f, n: 12, known: new Set([...ctx.known, ...shown]) });
+    if (items.length < 6) return;
+    waiting = { far: f, items }; await net.keepPicks(f, items);
+  } catch (e) { console.warn('próximas novidades', e); }
+}
 async function fillDiscover(root, net, ctx) {
   const box = $('[data-shelf="discover"]', root), row = box && $('[data-dsc-row]', box);
   if (!box) return;
-  const [play, more, why] = ['[data-dsc-play]', '[data-dsc-more]', '[data-dsc-why]'].map((q) => $(q, box));
+  const [more, why] = ['[data-dsc-more]', '[data-dsc-why]'].map((q) => $(q, box));
+  if (waiting?.far === far()) { // already found
+    const { items } = waiting; waiting = null;
+    disc = { items, ctx }; showPicks(box, net, items); findNext(net, ctx);
+    return;
+  }
   more.disabled = true;
   try {
     const items = await net.discover({ ...ctx, far: far(), n: 12 });
     if (!box.isConnected) return;
     if (!items.length) throw new Error('nada novo por aqui agora');
     disc = { items, ctx };
-    shelves.set('discover', { kind: 'tracks', items, source: newSource() });
-    row.innerHTML = items.map((t, i) => trackCard('discover', t, i)).join('');
-    row.scrollLeft = 0;
-    const via = [...new Set(items.map((t) => t.via).filter(Boolean))].slice(0, 3);
-    emit('picks');
-    why.textContent = far() === 2 ? tr('De estilos variados, fora do que você costuma ouvir') : via.length ? tr`Artistas próximos de ${listNames(via)}, sem repetir o que você já tem` : tr('O que está em alta agora. Ouça e curta algumas para as sugestões ficarem com a sua cara');
-    play.disabled = more.disabled = false;
-    bindDiscoverRow(box);
-    net.warm(net.wantOf(items[0].id));
+    showPicks(box, net, items);
+    findNext(net, ctx);
   } catch (e) {
     if (!box.isConnected) return;
     if (!disc || !row.querySelector('[data-dcard]')) row.innerHTML = '';
@@ -257,18 +280,18 @@ function playDiscover(i = 0, d = disc) {
   if (!d?.items.length) return;
   const heardNow = new Set();
   return playEndless(d.items.slice(i), newSource(d.genre), async (sofar) => {
-    const net = await onlineMod();
+    const net = await onlineMod(), ctx = await ctxOf(d);
     sofar.forEach((t) => heardNow.add(net.songKey(t.artist.name, t.title)));
-    return net.discover({ ...d.ctx, far: d.genre ? 0 : far(), known: new Set([...d.ctx.known, ...heardNow]), n: 8 });
+    return net.discover({ ...ctx, far: d.genre ? 0 : far(), known: new Set([...ctx.known, ...heardNow]), n: 8 });
   });
 }
 async function playGenre(btn) {
-  if (btn.getAttribute('aria-busy') === 'true' || !disc?.ctx) return;
+  if (btn.getAttribute('aria-busy') === 'true' || !disc) return;
   if (!btn.dataset.dscGenre) return playDiscover(0); // Seu gosto
   btn.setAttribute('aria-busy', 'true');
   try {
-    const net = await onlineMod(), ctx = { ...disc.ctx, seeds: [], style: btn.dataset.dscGenre,
-      avoid: new Set([...disc.ctx.avoid, ...disc.ctx.seeds.map((s) => net.artistKey(s.name))]) }; // a style's big names are often the user's own
+    const net = await onlineMod(), base = await ctxOf(), ctx = { ...base, seeds: [], style: btn.dataset.dscGenre,
+      avoid: new Set([...base.avoid, ...base.seeds.map((s) => net.artistKey(s.name))]) }; // a style's big names are often the user's own
     const items = await net.discover({ ...ctx, n: 12 });
     if (!items.length) throw new Error('nada novo nesse estilo agora');
     await playDiscover(0, { items, ctx, genre: btn.dataset.dscGenre });
@@ -308,7 +331,7 @@ document.addEventListener('click', (e) => {
   if (t.closest('[data-dsc-play]')) return void playDiscover(0);
   const genre = t.closest('[data-dsc-genre]');
   if (genre) return void playGenre(genre);
-  if (t.closest('[data-dsc-more]')) return void onlineMod().then((net) => (disc?.ctx ? fillDiscover($('#view'), net, disc.ctx) : mountOnline($('#view'), lastHome.home)));
+  if (t.closest('[data-dsc-more]')) return void onlineMod().then(async (net) => (disc ? fillDiscover($('#view'), net, await ctxOf()) : mountOnline($('#view'), lastHome.home)));
   const play = t.closest('[data-dplay]');
   if (play) return void playShelf(play.dataset.dplay, -1);
   const more = t.closest('[data-dmore]');
@@ -319,13 +342,21 @@ document.addEventListener('click', (e) => {
     row?.scrollBy({ left: +nav.dataset.dscroll * row.clientWidth * 0.85, behavior: calm() ? 'auto' : 'smooth' });
   }
 });
+// a card under the mouse for a moment, or being pressed: its song gets ready, so the click plays at once
+let hoverT;
+const warmCard = (card) => { const s = shelves.get(card.dataset.dcard), t = s?.kind === 'tracks' && s.items[+card.dataset.i]; if (t?.online) onlineMod().then((net) => { const w = net.wantOf(t.id); if (w) net.warm(w, true); }); };
+for (const [ev, wait] of [['pointerover', 140], ['pointerdown', 0]]) document.addEventListener(ev, (e) => {
+  clearTimeout(hoverT);
+  const card = NET && e.target instanceof Element && e.target.closest('#view [data-dcard]');
+  if (card) hoverT = setTimeout(warmCard, wait, card);
+}, { passive: true });
 let farT;
 document.addEventListener('input', (e) => {
   if (!e.target.matches?.('[data-dsc-far]')) return;
   const v = +e.target.value;
   try { localStorage.setItem('rt_far', v); } catch { /* private mode */ }
   e.target.setAttribute('aria-valuetext', FAR[v]); $('[data-dsc-far-out]').textContent = FAR[v];
-  clearTimeout(farT); farT = setTimeout(() => { if (disc?.ctx) onlineMod().then((net) => fillDiscover($('#view'), net, disc.ctx)); }, 400);
+  clearTimeout(farT); farT = setTimeout(() => { if (disc) onlineMod().then(async (net) => fillDiscover($('#view'), net, await ctxOf())); }, 400);
 });
 // right-click / long-press on a card = its menu
 document.addEventListener('contextmenu', (e) => {
@@ -372,10 +403,17 @@ async function mountOnline(root, home) {
   const genres = $('[data-dsc-genres]', root);
   if (genres) genres.innerHTML = ['', ...Object.keys(net.STYLES)].map((name) => `<button type="button" class="chip" data-dsc-genre="${esc(name)}">${esc(styleName(name) || tr('Seu gosto'))}</button>`).join('') + '<i class="dial-needle" aria-hidden="true"></i>';
   paintDial(root);
-  const ctx = await discoverContext(home, net);
+  ctxP = discoverContext(home, net);
+  ctxP.catch(() => {});
+  // the ones found last time are on screen at once; the account and the catalogue are asked behind them
+  const box = $('[data-shelf="discover"]', root);
+  const kept = waiting?.far === far() ? waiting.items : await api('/api/local/known').then((k) => net.keptPicks(far(), new Set(k.keys))).catch(() => []);
   if (!alive()) return;
-  disc = { items: [], ctx };
-  await fillDiscover(root, net, ctx);
+  const quick = kept.length >= 6;
+  if (quick) { waiting = null; disc = { items: kept, ctx: null }; showPicks(box, net, kept); }
+  const ctx = await ctxP;
+  if (!alive()) return;
+  if (quick) { disc.ctx ??= ctx; findNext(net, ctx); } else disc = { items: [], ctx };
   const slotYt = $('[data-online-slot="yt"]', root);
   if (slotYt && ctx.yt?.songs.length >= 4) {
     const items = ctx.yt.songs.slice(0, 24).map((w) => net.dto(w));
@@ -383,6 +421,7 @@ async function mountOnline(root, home) {
     slotYt.outerHTML = shelfHtml('yt', tr('Da sua conta'), tr('As músicas que você mais ouve e curte por lá'), items.map((t, i) => trackCard('yt', t, i)).join(''), true);
     bindRow($('[data-shelf="yt"]', root));
   }
+  if (!quick) await fillDiscover(root, net, ctx);
   const seed = home.similarSeed;
   if (seed) {
     const items = await once(`rel:${seed.name}`, () => net.relatedTop(seed.name));

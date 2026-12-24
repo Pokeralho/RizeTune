@@ -1,7 +1,8 @@
 // Playback engine: queue, shuffle modes, WebAudio DSP, Waveseek, lyrics, mood, Now Playing, mini player, visualizer.
-import { tr } from './i18n.js';
+import { lang, tr } from './i18n.js';
 import { $, $$, LOCAL, S, api, calm, countdown, coverClass, modal, coverUrl, emit, esc, fmt, on, post, techBadge, toast } from './core.js';
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
+import { STEP_MS, TIME_KEY, heardMs, ownTime, readTimes, shiftOf, showTime, withTime } from './lyric-time.js';
 import { Listener } from './rhythm.js';
 import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
@@ -44,13 +45,15 @@ export const isPlaying = () => !audio.paused && !audio._pausing;
  *  deck is empty, the clock shows this, and a seek or ▶/❚❚ changes how the song will start. */
 let holdMs = null;
 const fetching = () => holdMs != null;
-const posSec = () => (fetching() ? holdMs / 1000 : audio.currentTime || 0);
+/** A queue brought back from the last time: its song isn't loaded until ▶, which starts here (ms). */
+let parkedMs = null;
+const posSec = () => (fetching() ? holdMs / 1000 : parkedMs != null ? parkedMs / 1000 : audio.currentTime || 0);
 /** Song length in seconds. A song still being fetched by the server streams from a growing file, so the browser's
  *  duration is only "what arrived so far": trust the catalog length unless the file says something close to it. */
 export function durSec(d = audio) {
   const meta = (d._track ?? current())?.durationMs / 1000 || 0, real = d.duration;
   if (!isFinite(real) || !(real > 0)) return meta;
-  if (meta && real < meta - 2) return meta;
+  if (!LOCAL && meta && real < meta - 2) return meta; // here nothing grows: another cut of the song is as long as it is
   return real;
 }
 /** The play/pause button follows what the audio is really doing (a skip, a failed play() or a stall can't leave it stuck). */
@@ -357,7 +360,7 @@ function warmAhead() {
 }
 /** Queue edited, shuffle changed, a song started: warm the links and (when it's time) buffer the new next song. */
 function ahead() {
-  if (loading || P.jam || !current() || looping()) return;
+  if (loading || P.jam || !current() || looping() || parkedMs != null) return; // brought back and not playing yet: its own link is enough
   warmAhead();
   const nxt = P.list[P.order[P.pos + 1]];
   if (nxt && !audio.paused && !audio._xfade && shouldPrepare({ t: audio.currentTime, rem: durSec() - audio.currentTime, saveData: saveData() })) prepare(nxt);
@@ -393,6 +396,7 @@ let failStreak = 0;
 export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh = false, via = 'load' } = {}) {
   const t = current();
   if (!t) return;
+  parkedMs = null;
   const seq = ++loadSeq, t0 = performance.now();
   loading = seq;
   ensureGraph();
@@ -470,6 +474,16 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
   topUpRadio();
 }
 
+/** Puts the last session's queue back, silent: ▶ goes on from `ms`. Its link is fetched now, so that ▶ is instant. */
+export function restoreQueue(list, { pos = 0, ms = 0, source = '' } = {}) {
+  if (current() || P.jam || !list[pos]) return;
+  ctxSeq++; queueVer++;
+  P.list = [...list]; P.order = P.list.map((_, i) => i); P.pos = pos; P.source = source;
+  parkedMs = Math.max(0, ms);
+  paintNowPlaying(current()); syncPlayingClass(); startLoop();
+  warmTrack(current(), true);
+}
+
 /** Load a single track outside of the local queue (used by Jam / Connect). */
 export async function loadExternal(track, { positionMs = 0, play = true, list, index = 0, source } = {}) {
   flushEvent(false);
@@ -485,7 +499,7 @@ export function toggle() {
   ensureGraph();
   const d = audio;
   if (fetching()) { loadPending = loadPending ? 0 : loading; syncPlayingClass(); startLoop(); emit('state'); return; } // starts (or not) when it arrives
-  if (!d.src) { load(); return; } // the last try failed: ▶ tries again
+  if (!d.src) { load({ startMs: parkedMs ?? 0 }); return; } // brought back from the last time, or the last try failed
   if (d.paused || d._pausing) {
     document.body.classList.add('playing');
     if (d._pausing) { clearTimeout(d._pausing); d._pausing = 0; fade(d, 1, 0.12); emit('state'); return; }
@@ -515,7 +529,7 @@ export function prev() {
 }
 export function seekMs(ms) {
   if (P.jam) return P.jam.send('jam.seek', { positionMs: ms });
-  if (fetching()) { holdMs = Math.max(0, ms); startLoop(); } else audio.currentTime = Math.max(0, ms / 1000);
+  if (fetching()) { holdMs = Math.max(0, ms); startLoop(); } else if (parkedMs != null) { parkedMs = Math.max(0, ms); startLoop(); } else audio.currentTime = Math.max(0, ms / 1000);
   emit('seek');
 }
 export function jumpTo(orderPos) { flushEvent(false); P.pos = orderPos; load({ via: 'jump' }); }
@@ -808,7 +822,7 @@ export const repaintMini = () => { paintMini(current()); miniLyric(lyricIdx); };
 const moodCache = new Map();
 function applyMood(hash) {
   const root = document.documentElement.style;
-  const names = ['--dyn-1', '--dyn-2', '--cap', '--on-cap', '--cap-ink']; // the last three: the Capa style (skins.css)
+  const names = ['--dyn-1', '--dyn-2', '--cap', '--on-cap', '--cap-ink', '--cap-dim', '--cap-lit']; // from the third on: the Capa style (skins.css)
   const set = (vals) => names.forEach((n, i) => root.setProperty(n, vals[i]));
   if (!hash) { names.forEach((n) => root.removeProperty(n)); return; } // the theme's own mood (tokens.css / look.css)
   if (moodCache.has(hash)) return set(moodCache.get(hash));
@@ -828,7 +842,7 @@ function applyMood(hash) {
       const main = [...buckets.values()].sort((x, y) => y.n - x.n).slice(0, 2);
       const cap = coverPaint(...(main[0] ? [main[0].h / main[0].n, main[0].s / main[0].n, main[0].l / main[0].n] : [0, 0, 0.16]));
       const top = main.map((b) => hsl(b.h / b.n, Math.min(0.7, Math.max(0.4, b.s / b.n)), Math.min(0.45, Math.max(0.3, b.l / b.n))));
-      const pair = [top[0] || '#5c0915', top[1] || top[0] || '#1c1919', cap.bg, cap.on, cap.ink];
+      const pair = [top[0] || '#5c0915', top[1] || top[0] || '#1c1919', cap.bg, cap.on, cap.ink, cap.dim, cap.lit];
       moodCache.set(hash, pair); set(pair);
     } catch { /* ignore */ }
   };
@@ -898,18 +912,22 @@ let lyrics = null, lyricIdx = -2, userScrollUntil = 0;
 // Japanese songs (see romanize below): chosen mode, romaji per line, loading state, tokenizer worker, text → romaji cache
 const JA = { mode: jaMode((() => { try { return localStorage.getItem('rt_ja_mode'); } catch { return null; } })()), roma: [], state: 'none', worker: null, seq: 0, wait: new Map(), cache: new Map() };
 const jaOn = () => JA.state === 'ready' || JA.state === 'loading';
-async function loadLyrics(t, gate) {
-  lyrics = null; lyricIdx = -2; JA.roma = []; miniLyric(-1);
-  const boxes = $$('[data-lyrics]');
-  jaPaint(false);
+/** Length (s) of the audio on the live deck, once known: an internet song may be another cut than the catalogue's. */
+const cutSecs = (t) => (LOCAL && audio._track?.id === t.id && audio.duration > 0 && isFinite(audio.duration) ? Math.round(audio.duration) : 0);
+let lyricSecs = 0; // the length the lyrics on screen were looked up with
+async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length; what is on screen stays until then
+  const boxes = $$('[data-lyrics]'), clear = () => { lyrics = null; paintLyricTime(); lyricIdx = -2; JA.roma = []; miniLyric(-1); jaPaint(false); };
+  if (!again) clear();
   if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = `<p class="lyric-empty rt-tech"><i class="rt-mark"></i> ${tr('Arquivo local')}</p>`)); return; }
-  boxes.forEach((b) => (b.innerHTML = countdown(tr('Buscando letra'))));
+  if (!again) boxes.forEach((b) => (b.innerHTML = countdown(tr('Buscando letra'))));
   await gate;
   if (current()?.id !== t.id) return;
   let l;
-  try { l = await api(`/api/tracks/${t.id}/lyrics`); } catch { l = { lines: [] }; }
+  const secs = cutSecs(t); lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
+  try { l = await api(`/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
-  lyrics = l;
+  if (again) { if (l.status === 'error' || JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines)) return; clear(); }
+  lyrics = l; paintLyricTime();
   const ja = isJapanese(l.lines);
   const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
   const html = !l.lines.length
@@ -928,6 +946,51 @@ async function loadLyrics(t, gate) {
   startLoop(); // paused on a new song: paint the first line anyway
   miniLyric(-1);
   if (ja) romanize(l);
+}
+
+// the audio arrived and it is another cut of the song: its lyrics have other times
+onAudio('loadedmetadata', () => {
+  const t = current(), secs = t && cutSecs(t);
+  if (secs && lyricSecs && Math.abs(secs - lyricSecs) > 2) loadLyrics(t, null, true);
+});
+
+// ---------------------------------------------------------------- lyrics on time (js/lyric-time.js)
+let times = readTimes((() => { try { return localStorage.getItem(TIME_KEY); } catch { return null; } })()), timeAll = false, late = 0;
+const songShift = () => shiftOf(times, current()?.id);
+/** The song position the lyrics follow: what is heard now (the output, a Bluetooth headphone above all, plays late) plus the user's correction. */
+export function lyricMs() {
+  const now = live() && isPlaying() ? ctx.outputLatency || ctx.baseLatency || 0 : late;
+  late = Math.abs(now - late) > 0.12 ? now : late + (now - late) * 0.08; // the reading trembles by a few ms: follow it slowly
+  return heardMs(posSec() * 1000, isPlaying() ? late : 0, dsp.rate) + songShift();
+}
+/** Under each lyrics box: later / earlier, for this song or for all of them. */
+function timeBar(box) {
+  if (box.nextElementSibling?.classList.contains('ly-time')) return box.nextElementSibling;
+  const bar = document.createElement('div');
+  bar.className = 'ly-time'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', tr('Tempo da letra'));
+  for (const k of ['pane', 'ppane']) if (box.dataset[k]) bar.dataset[k] = box.dataset[k]; // shown and hidden with its box
+  bar.hidden = box.hidden;
+  bar.innerHTML = `<button type="button" data-lt="-1">${tr('Atrasar')}</button><output aria-live="polite"></output><button type="button" data-lt="1">${tr('Adiantar')}</button><button type="button" class="lt-all" data-lt-all aria-pressed="false" title="${tr('Para fones que tocam com atraso')}">${tr('Em todas')}</button>`;
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lt]');
+    if (b) {
+      const id = timeAll ? null : current()?.id;
+      if (id === undefined) return;
+      times = withTime(times, id, (id == null ? times.all : ownTime(times, id)) + +b.dataset.lt * STEP_MS);
+      try { localStorage.setItem(TIME_KEY, JSON.stringify(times)); } catch { /* private mode: until the app closes */ }
+      startLoop();
+    } else if (e.target.closest('[data-lt-all]')) timeAll = !timeAll; else return;
+    paintLyricTime();
+  });
+  box.after(bar);
+  return bar;
+}
+function paintLyricTime() {
+  for (const box of $$('[data-lyrics]')) {
+    const bar = timeBar(box); bar.classList.toggle('on', !!lyrics?.synced);
+    bar.querySelector('output').textContent = showTime(timeAll ? times.all : ownTime(times, current()?.id), lang);
+    bar.querySelector('.lt-all').setAttribute('aria-pressed', String(timeAll));
+  }
 }
 
 // ---------------------------------------------------------------- Japanese: romaji under the original
@@ -1006,6 +1069,14 @@ function jaPaint(on, state = 'none') {
     bar.querySelector('.ja-st').textContent = state === 'loading' ? tr('Preparando romaji') : '';
   }
 }
+/** Brings the line being sung to its place in a lyrics box, unless the user is reading around. */
+function centerLine(box, smooth) {
+  const act = box.children[Math.max(0, lyricIdx)];
+  if (act && Date.now() > userScrollUntil && box.offsetParent) box.scrollTo({ top: act.offsetTop - box.clientHeight * 0.38, behavior: smooth && !calm() ? 'smooth' : 'auto' });
+}
+// a lyrics box that has just been opened (or resized) starts at the line being sung, not at the top
+const boxSizes = new ResizeObserver((es) => { for (const { target } of es) if (lyrics?.synced && lyricIdx >= 0) centerLine(target, false); });
+$$('[data-lyrics]').forEach((b) => boxSizes.observe(b));
 function syncLyrics(ms) {
   if (!lyrics?.synced || !lyrics.lines.length) return;
   const L = lyrics.lines;
@@ -1023,10 +1094,7 @@ function syncLyrics(ms) {
         p.classList.toggle('dist-2', d >= 2);
         p.classList.toggle('past', +p.dataset.li < idx);
       }
-      const act = box.children[Math.max(0, idx)];
-      if (act && Date.now() > userScrollUntil && box.offsetParent) {
-        box.scrollTo({ top: act.offsetTop - box.clientHeight * 0.38, behavior: calm() ? 'auto' : 'smooth' });
-      }
+      centerLine(box, true);
     }
   }
   const mc = miniEl()?.querySelector('.ml-cur'), vc = $('#np.mode-milkdrop [data-np-verse] span');
@@ -1062,7 +1130,7 @@ export function lyricBoxEvents(box) {
     const p = e.target.closest('.lyric');
     if (!p || !lyrics?.synced) return;
     userScrollUntil = 0; box.classList.remove('reading');
-    seekMs(lyrics.lines[+p.dataset.li].t);
+    seekMs(Math.max(0, lyrics.lines[+p.dataset.li].t - songShift()));
   });
 }
 
@@ -1106,7 +1174,7 @@ function tick() {
   if (mm && !mm.hidden) { mm.querySelector('[data-mp-seek]')?.style.setProperty('--p', p); const mc = mm.querySelector('[data-mp-cur]'); if (mc && mc.textContent !== cur) mc.textContent = cur; }
   if (!$('.seek.dragging')) $$('[data-cur]').forEach((el) => { if (el.textContent !== cur) el.textContent = cur; });
   if (ab.on) loopCheck();
-  syncLyrics(ms);
+  syncLyrics(lyricMs());
   drawLiveWave();
   if (audio.paused && !loadPending && performance.now() - wokeAt > 600) { raf = 0; return; } // paused: a last paint, then sleep
   raf = requestAnimationFrame(tick);

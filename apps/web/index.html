@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0a0a">
-<script>try{var d=document.documentElement,L=JSON.parse(localStorage.getItem('rt_look')||'{}')||{},S={sintonia:['ghoul','#0a2624'],capa:['ccg','#ffffff']}[L.skin],M={ghoul:'#0b0a0a',human:'#ebe3d6',ccg:'#eef1f4'},rtS=S?S[0]:localStorage.getItem('rt_side');if(!M[rtS])rtS='ghoul';d.dataset.side=rtS;document.querySelector('meta[name=theme-color]').content=S?S[1]:M[rtS];['skin','accent','text','density','motion'].forEach(function(k){if(L[k])d.dataset[k]=L[k]});if(L.lyrics)d.style.setProperty('--lyric-scale',L.lyrics)}catch(e){}</script>
+<script>try{var d=document.documentElement,L=JSON.parse(localStorage.getItem('rt_look')||'{}')||{},S={sintonia:['ghoul','#0a2624'],capa:L.tone=='dark'||(L.tone=='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)?['ghoul','#0d0d0f']:['ccg','#ffffff']}[L.skin],M={ghoul:'#0b0a0a',human:'#ebe3d6',ccg:'#eef1f4'},rtS=S?S[0]:localStorage.getItem('rt_side');if(!M[rtS])rtS='ghoul';d.dataset.side=rtS;document.querySelector('meta[name=theme-color]').content=S?S[1]:M[rtS];['skin','accent','text','density','motion'].forEach(function(k){if(L[k])d.dataset[k]=L[k]});if(L.lyrics)d.style.setProperty('--lyric-scale',L.lyrics)}catch(e){}</script>
 <title>RizeTune</title>
 <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
 <link rel="icon" type="image/png" href="/assets/favicon-64.png">
@@ -56,6 +56,7 @@
       <a href="#/station" data-tab="station"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-station-ico><path d="M5 9h11v4.5A5.5 5.5 0 0 1 10.5 19h0A5.5 5.5 0 0 1 5 13.5zM16 10.5h1.25a2.75 2.75 0 0 1 0 5.5H15.5M8.5 3.5v2.5M12 3.5v2.5"/></svg><span data-station-label>Anteiku</span></a>
       <a href="#/settings" data-tab="settings" class="nav-set"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Ajustes</span></a>
     </nav>
+    <button type="button" class="tone-flip" data-act="side" aria-label="Trocar de tema"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span data-side-label>Claro</span></button>
   </aside>
 
   <aside class="index" aria-label="Índice">
@@ -70,7 +71,7 @@
     <div class="sidebar-foot">
       <a href="#/settings" class="user-tag rt-tech" id="userTag"></a>
       <div class="foot-row">
-        <button class="side-flip rt-tech" data-act="side" aria-label="Trocar de tema (Ghoul, Humano, CCG)"><i class="side-eye" aria-hidden="true"></i><span data-side-label>Ghoul</span></button>
+        <button class="side-flip rt-tech" data-act="side" aria-label="Trocar de tema"><i class="side-eye" aria-hidden="true"></i><span data-side-label>Ghoul</span></button>
         <button id="logout" class="btn-ghost rt-tech">Sair</button>
       </div>
     </div>

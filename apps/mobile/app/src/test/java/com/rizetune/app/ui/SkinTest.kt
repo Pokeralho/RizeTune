@@ -14,7 +14,7 @@ class SkinTest {
     }
 
     @Test fun `every palette of Sintonia and Capa is readable`() {
-        check("sintonia", SINTONIA); check("dock", SINTONIA_DOCK); check("capa", NO_COVER.page); check("night", CAPA_NIGHT)
+        check("sintonia", SINTONIA); check("dock", SINTONIA_DOCK); check("capa", NO_COVER.page); check("night", CAPA_NIGHT); check("capa dark", NO_COVER.night); check("dark player", NO_COVER.nightMask)
     }
 
     @Test fun `any cover gives readable colours`() {
@@ -24,6 +24,9 @@ class SkinTest {
             assertTrue(at, contrast(p.bg, p.on) >= 4.5f)
             assertTrue(at, contrast(p.ink, p.page.page) >= 4.5f)
             assertTrue(at, contrast(p.mask.btn, p.mask.onKakugan) >= 4.5f)
+            assertTrue(at, contrast(p.nightMask.page, p.nightMask.ink) >= 4.5f)
+            for (bg in listOf(p.night.page, p.night.sheet, p.night.sheet2)) assertTrue(at, contrast(p.night.kakugan, bg) >= 4.5f)
+            assertTrue(at, contrast(p.night.btn, p.night.onKakugan) >= 4.5f)
         }
     }
 

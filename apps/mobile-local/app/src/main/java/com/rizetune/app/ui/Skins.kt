@@ -69,8 +69,15 @@ fun SkinChooser() = Column(Modifier.fillMaxSize().background(Rize.Void).statusBa
         Text(tr("Escolha a cara do seu RizeTune", "Choose the look of your RizeTune"), style = Type.display.copy(fontSize = Type.big(38)), modifier = Modifier.semantics { heading() })
         Text(tr("Toque para experimentar. Dá para trocar quando quiser em Ajustes.", "Tap to try it on. You can change it anytime in Settings."), style = Type.body.copy(color = Rize.TextSecondary))
         SkinCards(Modifier.padding(top = 10.dp))
+        if (Look.skin == "capa") ToneChoice()
     }
     AccentButton(tr("Usar ${Look.spec.name}", "Use ${Look.spec.name}"), Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth()) { Look.confirmSkin() }
+}
+
+/** Capa: light, dark or as the phone. */
+@Composable
+fun ToneChoice() = FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    for ((k, n) in Look.TONES) MChip(n, Look.tone == k) { Look.pickTone(k) }
 }
 
 /** The app's language, each one written in itself: on the first screens and in Ajustes → Aparência. */

@@ -139,6 +139,7 @@ fun CustomizeCard() {
         LangChoice()
         Kicker(tr("Estilo", "Style"))
         SkinCards()
+        if (Look.skin == "capa") { Kicker(tr("Tema", "Theme")); ToneChoice() }
         if (Rize.hasSides) {
         Kicker(tr("Tema", "Theme"))
         Text(tr("O player e o visualizer ficam sempre escuros.", "The player and the visualizer are always dark."), style = Type.sub)
