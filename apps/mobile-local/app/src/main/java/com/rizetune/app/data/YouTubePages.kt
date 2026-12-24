@@ -153,6 +153,8 @@ fun isEpisode(y: YtItem): Boolean = when {
     podcastName(y.title) || podcastName(y.channel) -> true
     else -> y.durationMs >= 25 * 60_000 && EPISODE.containsMatchIn(y.title) && !LONG_MUSIC.containsMatchIn(y.title)
 }
+/** Longer than any single song: shows, full albums, interviews. They go to a place of their own, never in between songs. */
+fun longVideo(y: YtItem) = y.durationMs > 660_000
 private val CLEARLY_OTHER = Regex("""\b(gameplay|trailer|unboxing|tutorial|reagindo|vlog|como fazer)\b""", RegexOption.IGNORE_CASE)
 /** Certainly not a song: named as something else, or about podcasts. Doubtful ones stay: a song must never be lost from a playlist. */
 fun notSong(y: YtItem) = songness(y) == 0.0 && (CLEARLY_OTHER.containsMatchIn(y.title) || podcastName(y.title) || podcastName(y.channel) || isEpisode(y))

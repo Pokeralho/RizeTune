@@ -68,7 +68,8 @@ fun rememberHaptic(): (Haptic) -> Unit {
     }
 }
 
-fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
+/** "3:45", "1:57:02". */
+fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
 
 @Composable
 fun Cover(hash: String?, size: Int, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = Corner, art: String? = null, initial: String? = null) {
@@ -256,7 +257,11 @@ fun TrackMenu(t: Track, open: Boolean, onDismiss: () -> Unit, onRemove: (() -> U
         item(tr("Dar nota…", "Rate…")) { pickGrade = true }
         onRemove?.let { item(tr("Remover desta playlist", "Remove from this playlist")) { it() } }
         if (t.id < 0) {
-            // a song from the internet: no album / artist page until it is on the phone
+            if (t.video) item(tr("Assistir ao vídeo", "Watch the video")) { watchVideo(t, nav) { app.hub.playWithRadio(t) } }
+            if (!t.podcast) {
+                item(tr("Iniciar rádio", "Start radio")) { app.hub.playWithRadio(t) }
+                if (com.rizetune.app.data.knownArtist(t.artist.name)) item(tr("Ir para o artista", "Go to artist")) { nav.go(Route.WebArtist(t.artist.name)) }
+            }
             item(tr("Baixar no celular", "Download to phone")) { downloadStreamed(t) }
         } else {
             item(tr("Iniciar Smart Radio", "Start Smart Radio")) { app.hub.startRadio(t) }

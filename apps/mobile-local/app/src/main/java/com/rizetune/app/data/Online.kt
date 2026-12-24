@@ -99,6 +99,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     private val matches = Lru<String, List<String>>(300)     // Want.key → plausible video URLs, best first
     private val picked = Lru<String, String>(300)            // Want.key → the video URL that played
     private val streams = Lru<String, Resolved>(150)         // video URL → audio stream, until it expires
+    private val pictures = Lru<String, Resolved>(60)         // video URL → its picture without sound, until it expires
     private val captionLinks = Lru<String, String>(150)      // video URL → its captions ("" = none in the language that is sung)
     private val resolving = ConcurrentHashMap<String, Deferred<Resolved>>()
     private val downloading = ConcurrentHashMap.newKeySet<String>()
@@ -112,6 +113,12 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     }
 
     // ---------------------------------------------------------------- search
+    /** Artists, their songs and their records. */
+    val artists = WebArtists { url ->
+        withContext(Dispatchers.IO) {
+            http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}"); JSONObject(it.body.string()) }
+        }
+    }
     suspend fun deezer(q: String): List<Discover> = withContext(Dispatchers.IO) {
         val url = "https://api.deezer.com/search?limit=25&q=" + URLEncoder.encode(q, "UTF-8")
         val j = http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use {
@@ -168,7 +175,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         val w = wantOf(t) ?: Want("seed:" + dedupeKey(t.artist.name, t.title), t.title, t.artist.name, null, t.durationMs, null)
         val video = picked.get(w.key) ?: candidates(w).first()
         val id = VIDEO_ID.find(video)?.groupValues?.get(1) ?: error(tr("sem vídeo de referência", "no reference video"))
-        playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 60).filter { !it.url.contains(id) && it.durationMs in 1..900_000 }
+        playlistItems("https://www.youtube.com/watch?v=$id&list=RD$id", 60).filter { !it.url.contains(id) && !longVideo(it) && !notSong(it) }
     }
 
     /** "Artist - Title (Official Video)" → clean artist/title for a YouTube result. */
@@ -215,6 +222,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         if (info.streamType in LIVE) throw NoAudioException()
         captionLinks.put(videoUrl, captionsOf(info).orEmpty())
         val now = System.currentTimeMillis()
+        pictureOf(info)?.let { pictures.put(videoUrl, Resolved(videoUrl, it.content, it.format, 0, now, urlContentLength(it.content), muxedVideo = !it.isVideoOnly)) }
         val audio = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         val a = audio.filter { it.format == MediaFormat.M4A }.maxByOrNull { it.averageBitrate } ?: audio.maxByOrNull { it.averageBitrate }
         if (a != null) return Resolved(videoUrl, a.content, a.format, a.averageBitrate, now, urlContentLength(a.content))
@@ -258,6 +266,21 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         }.getOrNull()
     }
 
+    /** The picture to show for a video: up to 720p, or 480p on mobile data. */
+    private fun pictureOf(info: StreamInfo) = catching {
+        val all = (info.videoOnlyStreams + info.videoStreams).filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val metered = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+        pickPicture(all.map { Shot(minOf(it.height, it.width).takeIf { s -> s > 0 } ?: it.height, it.format == MediaFormat.MPEG_4, it.codec.orEmpty().startsWith("avc"), it.isVideoOnly) }, if (metered) 480 else 720)?.let(all::get)
+    }.getOrNull()
+
+    /** The picture of the video that plays [w]. Known since its sound was found; asked again only when the address got old. */
+    suspend fun picture(w: Want): Resolved {
+        val video = resolve(w).videoUrl
+        pictures.get(video)?.takeIf { it.valid() }?.let { return it }
+        withContext(Dispatchers.IO) { streams.put(video, extract(video, forDownload = false)) }
+        return pictures.get(video) ?: throw NoPictureException()
+    }
+
     private fun fresh(w: Want): Resolved? = (w.ytUrl ?: picked.get(w.key))?.let { streams.get(it) }?.takeIf { it.valid() }
 
     /** The playable audio for a song. Concurrent callers (prefetch + player) share one lookup. */
@@ -277,7 +300,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     fun invalidate(uri: Uri) {
         if (uri.scheme != SCHEME) return
         val w = wantOf(uri)
-        (w.ytUrl ?: picked.get(w.key))?.let { streams.remove(it) }
+        (w.ytUrl ?: picked.get(w.key))?.let { if (uri.authority == PICTURE) pictures.remove(it) else streams.remove(it) }
     }
 
     /** A queue entry for a song from the internet: nothing is resolved until the player needs it. */
@@ -447,6 +470,8 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
         /** Lazy queue entries: rzt://song?k=…&t=…&a=… → resolved by the player's data source. */
         const val SCHEME = "rzt"
+        /** rzt://picture?…: the picture of the same video (see playback/Picture.kt). */
+        const val PICTURE = "picture"
 
         fun lazyUri(w: Want): String = Uri.Builder().scheme(SCHEME).authority("song")
             .appendQueryParameter("k", w.key).appendQueryParameter("t", w.title).appendQueryParameter("a", w.artist)

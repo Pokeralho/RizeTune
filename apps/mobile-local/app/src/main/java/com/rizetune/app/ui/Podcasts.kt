@@ -52,7 +52,7 @@ private fun EpisodeCard(t: Track, current: Boolean, onPlay: () -> Unit) {
         EpisodePicture(t, at, Modifier.fillMaxWidth().aspectRatio(16f / 9))
         Column {
             Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${t.artist.label} · ${left(t, at)}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${left(t, at)} · ${t.artist.label}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -62,11 +62,17 @@ fun EpisodeRow(t: Track, onPlay: () -> Unit) {
     val ui by App.instance.hub.ui.collectAsState()
     val current = ui.track?.id == t.id
     val at = placeOf(t, current)
-    Row(Modifier.fillMaxWidth().tapCard(onTap = onPlay).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val nav = LocalNav.current
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().tapCard(onLong = { menu = true }, onTap = onPlay).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         EpisodePicture(t, at, Modifier.width(104.dp).aspectRatio(16f / 9))
         Column(Modifier.weight(1f)) {
             Text(t.title, style = Type.title.copy(color = if (current) Rize.Kakugan else Rize.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${t.artist.label} · ${left(t, at)}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${left(t, at)} · ${t.artist.label}", style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row {
+            if (t.video) IconBtn(Ico.Video, tr("Assistir ao vídeo", "Watch the video"), tint = Rize.Accent) { watchVideo(t, nav, onPlay) }
+            Box { IconBtn(Ico.More, tr("Mais", "More"), size = 34.dp, iconSize = 18.dp) { menu = true }; TrackMenu(t, menu, { menu = false }) }
         }
     }
 }

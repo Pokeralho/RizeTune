@@ -45,6 +45,7 @@ import com.rizetune.app.data.YouTubeAccount
 import com.rizetune.app.data.YtItem
 import com.rizetune.app.data.artistLabel
 import com.rizetune.app.data.isEpisode
+import com.rizetune.app.data.longVideo
 import com.rizetune.app.both
 import com.rizetune.app.tr
 import com.rizetune.app.data.label
@@ -409,11 +410,14 @@ fun SearchScreen() {
     var disc by remember { mutableStateOf<List<com.rizetune.app.data.Discover>>(emptyList()) }
     var yt by remember { mutableStateOf<List<com.rizetune.app.data.YtItem>>(emptyList()) }
     var eps by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var long by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var webArtists by remember { mutableStateOf<List<com.rizetune.app.data.WebArtist>>(emptyList()) }
+    var webAlbums by remember { mutableStateOf<List<com.rizetune.app.data.WebAlbum>>(emptyList()) }
     var ytPl by remember { mutableStateOf<List<com.rizetune.app.data.YtList>>(emptyList()) }
     var onlineErr by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
-        if (q.isBlank() || com.rizetune.app.data.Links.find(q) != null) { local = null; disc = emptyList(); yt = emptyList(); eps = emptyList(); ytPl = emptyList(); onlineErr = null; searching = false; return@LaunchedEffect }
+        if (q.isBlank() || com.rizetune.app.data.Links.find(q) != null) { local = null; disc = emptyList(); yt = emptyList(); eps = emptyList(); long = emptyList(); webArtists = emptyList(); webAlbums = emptyList(); ytPl = emptyList(); onlineErr = null; searching = false; return@LaunchedEffect }
         delay(150)
         // a new keystroke cancels this block: that is not an error (catching lets cancellation through)
         local = catching { app.api.search(q) }.getOrNull()
@@ -422,10 +426,15 @@ fun SearchScreen() {
         val online = app.api.online
         var dzErr: Throwable? = null; var ytErr: Throwable? = null
         try {
-            // the three sources in parallel, each section shows up as soon as it arrives
+            // the sources in parallel, each section shows up as soon as it arrives
             coroutineScope {
                 launch { catching { online.deezer(q) }.onSuccess { disc = it }.onFailure { disc = emptyList(); dzErr = it } }
-                launch { catching { online.youtube(q) }.onSuccess { l -> val (e, s) = l.partition(::isEpisode); yt = s; eps = e.map(online::episodeTrack) }.onFailure { yt = emptyList(); eps = emptyList(); ytErr = it } }
+                launch { catching { online.youtube(q) }.onSuccess { l ->
+                    val (e, s) = l.partition(::isEpisode); val (full, songs) = s.partition(::longVideo)
+                    yt = songs; eps = e.map(online::episodeTrack); long = full.map(online::episodeTrack)   // long ones go on from where they stopped, with no radio after them
+                }.onFailure { yt = emptyList(); eps = emptyList(); long = emptyList(); ytErr = it } }
+                launch { webArtists = catching { online.artists.search(q, 6) }.getOrDefault(emptyList()) }
+                launch { webAlbums = catching { online.artists.searchAlbums(q, 10) }.getOrDefault(emptyList()).distinctBy { it.id } }
                 launch { catching { online.youtubePlaylists(q) }.onSuccess { l -> ytPl = l.filter { com.rizetune.app.data.listKind(it.title, emptyList()) == com.rizetune.app.data.ListKind.MUSIC } }.onFailure { ytPl = emptyList() } }
             }
         } finally { searching = false }
@@ -471,23 +480,30 @@ fun SearchScreen() {
             }
         }
         if (q.isNotBlank() && pasted == null) {
-            item { SectionHeader(tr("Baixar da internet", "Download from the internet")) }
+            item { SectionHeader(tr("Da internet", "From the internet")) }
             if (searching && disc.isEmpty()) item { Loading(null) }
             onlineErr?.let { item { Text(it, style = Type.sub.copy(color = Rize.Error)) } }
-            items(disc, key = { "dz" + it.deezerId }) { d ->
-                OnlineRow(d.cover, d.title, "${d.artist} · ${d.album}", d.durationMs, false, remember(d) { app.api.online.wantOf(d) })
-            }
+            if (webArtists.isNotEmpty()) item(key = "web-artists") { LazyRow(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(webArtists, key = { it.id }) { ArtistBubble(it) } } }
+            items(disc, key = { "dz" + it.deezerId }) { d -> OnlineRow(remember(d) { app.api.online.streamTrack(app.api.online.wantOf(d)) }, d.title, "${d.artist} · ${d.album}") }
+            if (webAlbums.isNotEmpty()) item(key = "web-albums") { Column {
+                SectionHeader(tr("Álbuns da internet", "Albums from the internet"))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(webAlbums, key = { it.id }) { WebAlbumCard(it, true) } }
+            } }
             if (ytPl.isNotEmpty()) {
                 item { SectionHeader(tr("Playlists da internet", "Playlists from the internet")) }
                 items(ytPl, key = { "pl" + it.url }) { p -> YtPlaylistRow(p) }
             }
             if (yt.isNotEmpty()) item { SectionHeader(tr("Vídeos e versões", "Videos and versions")) }
             items(yt, key = { "yt" + it.url }) { y ->
-                OnlineRow(y.thumb, y.title, y.channel, y.durationMs, true, remember(y) { app.api.online.wantOf(y) })
+                OnlineRow(remember(y) { app.api.online.streamTrack(app.api.online.wantOf(y)) }, y.title, y.channel, wide = true)
             }
             if (eps.isNotEmpty()) {
                 item { SectionHeader("Podcasts") }
                 items(eps, key = { "ep" + it.id }) { e -> EpisodeRow(e) { app.hub.playEpisodes(listOf(e), 0, both("Podcasts")) } }
+            }
+            if (long.isNotEmpty()) {
+                item { SectionHeader(tr("Vídeos longos", "Long videos")) }
+                items(long, key = { "lg" + it.id }) { e -> EpisodeRow(e) { app.hub.playEpisodes(listOf(e), 0, both("Vídeos", "Videos")) } }
             }
         }
     }
@@ -525,45 +541,6 @@ private fun YtPlaylistRow(p: com.rizetune.app.data.YtList) {
         Box(Modifier.size(40.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(enabled = !loading) { play() }, contentAlignment = Alignment.Center) {
             if (loading) Countdown(compact = true)
             else Icon(Ico.Play, tr("Tocar playlist", "Play playlist"), tint = Rize.Text, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** A song from the internet: ▶ listen now (nothing saved) · ⇩ save into Music/RizeTune. */
-@Composable
-private fun OnlineRow(cover: String?, title: String, sub: String, durationMs: Long, wide: Boolean, want: com.rizetune.app.data.Want) {
-    val app = App.instance
-    val haptic = rememberHaptic()
-    val prog by app.api.online.progress.collectAsState()
-    val done by app.api.online.done.collectAsState()
-    val ui by app.hub.ui.collectAsState()
-    val queued = remember(want.key) { app.api.online.streamTrack(want) }
-    val loadingThis = ui.track?.id == queued.id && ui.buffering
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(if (wide) 72.dp else 46.dp).height(46.dp).clip(Corner).background(Rize.Elevated)) { AsyncImage(cover, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.title, maxLines = if (wide) 2 else 1, overflow = TextOverflow.Ellipsis)
-            Text(sub + (if (durationMs > 0) " · " + fmt(durationMs) else ""), style = Type.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        // plays at once: the stream is resolved by the player itself (errors come back as a toast from PlayerHub)
-        Box(Modifier.size(40.dp).clip(Corner).border(1.dp, Rize.Border, Corner).clickable(enabled = !loadingThis) {
-            haptic(Haptic.Light); app.hub.playWithRadio(queued)
-        }, contentAlignment = Alignment.Center) {
-            if (loadingThis) Countdown(compact = true)
-            else Icon(Ico.Play, tr("Ouvir agora", "Play now"), tint = Rize.Text, modifier = Modifier.size(18.dp))
-        }
-        val savedId = done[want.key]
-        Box(Modifier.size(40.dp).clip(Corner).clickable {
-            when {
-                savedId != null -> app.scope.launch { catching { app.api.track(savedId) }.onSuccess { app.hub.playContext(listOf(it), 0, both("No celular", "On phone")) }.onFailure { app.store.toast.tryEmit(tr("Essa música não está mais no celular", "This song is no longer on your phone")) } }
-                want.key !in prog -> { haptic(Haptic.Success); app.api.online.download(want); app.store.toast.tryEmit(tr("Baixando “${want.title}”…", "Downloading “${want.title}”…")) }
-            }
-        }, contentAlignment = Alignment.Center) {
-            when {
-                savedId != null -> Mark(Rize.Ok, 10.dp)
-                want.key in prog -> ProgressRing(prog[want.key] ?: 0f, 22.dp)
-                else -> Icon(Ico.Download, tr("Baixar no celular", "Download to phone"), tint = Rize.Accent, modifier = Modifier.size(22.dp))
-            }
         }
     }
 }
@@ -634,13 +611,16 @@ fun LibraryScreen(initial: String) {
 // ---------------------------------------------------------------- detail screens
 /** Album / playlist page: the cover, what it is, its title and the actions. */
 @Composable
-private fun DetailHeader(cover: @Composable () -> Unit, kicker: String, title: String, sub: String, actions: @Composable RowScope.() -> Unit) {
+internal fun DetailHeader(cover: @Composable () -> Unit, kicker: String, title: String, sub: String, artist: Pair<String, Route>? = null, actions: @Composable RowScope.() -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
         Box(Modifier.padding(start = 4.dp).fillMaxWidth(0.6f).aspectRatio(1f)
             .clip(Corner).background(Rize.Elevated)) { cover() }
-        Column { Kicker(kicker); ScreenTitle(title, sub, size = if (title.length > 16) 32 else 42) }
+        Column {
+            Kicker(kicker); ScreenTitle(title, sub, size = if (title.length > 16) 32 else 42)
+            artist?.let { (name, page) -> Text("$name ›", style = Type.title.copy(color = Rize.Accent), modifier = Modifier.clip(Corner).clickable { nav.go(page) }.padding(vertical = 8.dp)) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
@@ -656,33 +636,15 @@ fun AlbumScreen(id: Int) {
         if (a == null) { item { IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }; Loading(r) }; return@LazyColumn }
         val src = both("Álbum • ${a.heading.pt}", "Album • ${a.heading.en}")
         item {
-            val who = if (a.loose && a.trackCount > 1) "" else a.artist.label + (a.year?.let { " · $it" } ?: "") + " · "   // several loose songs are already titled by the artist
+            val who = a.year?.let { "$it · " } ?: ""
             val mins = a.tracks.sumOf { it.durationMs } / 60000
             DetailHeader({ Cover(a.coverHash, 512, Modifier.fillMaxSize()) }, (if (a.loose) tr("Faixas avulsas", "Single songs") else tr("Álbum", "Album")) + (if (a.tracks.any { it.audio.lossless }) " • lossless" else ""), a.heading.text,
-                tr("$who${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min", "$who${plural(a.tracks.size, "song", "songs")} · ${mins.coerceAtLeast(1)} min")) {
+                tr("$who${plural(a.tracks.size, "faixa", "faixas")} · ${mins.coerceAtLeast(1)} min", "$who${plural(a.tracks.size, "song", "songs")} · ${mins.coerceAtLeast(1)} min"), a.artist.label to Route.Artist(a.artist.id)) {
                 AccentButton(tr("Tocar", "Play")) { app.hub.playContext(a.tracks, 0, src) }
                 GhostButton(tr("Aleatório", "Shuffle")) { app.hub.playContext(a.tracks, -1, src, shuffle = com.rizetune.app.playback.Shuffle.REAL) }
             }
         }
         itemsIndexed(a.tracks) { i, t -> TrackRow(t, i, ui.track?.id == t.id, { app.hub.playContext(a.tracks, i, src) }, showNo = !a.loose) }
-    }
-}
-
-@Composable
-fun ArtistScreen(id: Int) {
-    val app = App.instance
-    val nav = LocalNav.current
-    val r by load(id) { app.api.artist(id) }
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BottomSpace),
-        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconBtn(Ico.Back, tr("Voltar", "Back"), tint = Rize.Text) { nav.back() }
-                Kicker(tr("Artista", "Artist")); Text(r?.getOrNull()?.name?.let(::artistLabel) ?: "", style = Type.display); Loading(r)
-                SectionHeader(tr("Discografia", "Discography"))
-            }
-        }
-        items(r?.getOrNull()?.albums ?: emptyList()) { a -> AlbumCard(a) { nav.go(Route.Album(a.id)) } }
     }
 }
 

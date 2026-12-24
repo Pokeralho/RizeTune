@@ -22,6 +22,10 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
 - Gestures (`ui/GestureLogic.kt`, `ui/Gestures.kt`): draw with two fingers on any screen. The L likes or unlikes the song that is
   playing (in the server app it sends to the chat); Settings > Gestures creates new drawings, picks what each one does, and changes
   the taps and swipes of the cover and the mini player. Strokes are compared by shape and direction, whatever their size.
+- Artist and album pages (`ui/Web.kt`, `data/WebArtists.kt`): what is on the phone first, then popular songs, albums and similar artists
+  from Deezer's public catalogue, played from the internet.
+- Video (`ui/Watch.kt`, `playback/Picture.kt`): podcasts and songs that come from a video can be watched, also in full screen. The picture
+  is fetched only while it is on the screen (up to 720p, 480p on mobile data); with the app in the background only the sound goes on.
 - Podcasts (`ui/Podcasts.kt`): files Android marks as podcasts and long talk episodes of the account have their own shelf and Library
   tab, stay out of the music, and go on from where they stopped. Account playlists that do not look like music are left out of Home
   (`listKind` in `data/YouTubePages.kt`); Settings can show them.

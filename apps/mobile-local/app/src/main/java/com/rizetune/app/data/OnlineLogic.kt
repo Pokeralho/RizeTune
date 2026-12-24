@@ -138,8 +138,18 @@ class Lru<K, V>(private val max: Int) {
     @Synchronized fun size() = m.size
 }
 
+// ---------------------------------------------------------------- which picture of a video to show
+/** One size of a video's picture. [lines]: the shorter side. */
+class Shot(val lines: Int, val mp4: Boolean, val avc: Boolean, val only: Boolean)
+/** The sharpest one up to [max] lines (else the smallest there is); H.264 first, which every phone decodes in hardware, and without sound, which comes apart. */
+fun pickPicture(l: List<Shot>, max: Int): Int? {
+    val fit = l.indices.filter { l[it].lines in 1..max }.ifEmpty { l.indices.filter { l[it].lines > 0 }.sortedBy { l[it].lines }.take(1) }
+    return fit.maxWithOrNull(compareBy<Int> { l[it].lines }.thenBy { l[it].avc }.thenBy { l[it].mp4 }.thenBy { l[it].only })
+}
+
 // ---------------------------------------------------------------- errors
 class NoMatchException : Exception(tr("não achei uma versão confiável dessa música", "couldn't find a reliable version of this song"))
+class NoPictureException : Exception(tr("sem imagem disponível nesse vídeo", "no picture available in this video"))
 class NoAudioException : Exception(tr("sem áudio disponível nesse vídeo", "no audio available in this video"))
 /** A song that could not be turned into a playable URL (thrown inside the player's data source). */
 class StreamResolveException(message: String, cause: Throwable?) : IOException(message, cause)

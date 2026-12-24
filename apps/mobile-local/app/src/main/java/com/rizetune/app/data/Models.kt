@@ -31,6 +31,8 @@ data class Track(
 ) {
     /** A podcast episode: has its own section and stays out of mixes, shuffle, radio and the Recap. */
     val podcast: Boolean get() = raw.optBoolean("podcast")
+    /** It comes from a video, which can be watched. */
+    val video: Boolean get() = id < 0 && raw.optString("ytUrl").isNotEmpty()
     val techBadge: String
         get() {
             val codec = (audio.codec ?: audio.container ?: "AUDIO").split(' ', '(').first().uppercase().replace("MPEG", "MP3")

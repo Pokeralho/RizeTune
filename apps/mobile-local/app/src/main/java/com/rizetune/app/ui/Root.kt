@@ -53,6 +53,9 @@ sealed interface Route {
     data object Settings : Route
     data class Album(val id: Int) : Route
     data class Artist(val id: Int) : Route
+    /** By name: somebody whose songs may not be on the phone. */
+    data class WebArtist(val name: String) : Route
+    data class WebAlbum(val id: Long, val title: String) : Route
     data class Playlist(val id: Int) : Route
     data object Gestures : Route
     data class Podcast(val url: String, val title: String) : Route
@@ -114,7 +117,9 @@ fun Root() {
                         Route.Station -> StationScreen()
                         Route.Settings -> SettingsScreen()
                         is Route.Album -> AlbumScreen(r.id)
-                        is Route.Artist -> ArtistScreen(r.id)
+                        is Route.Artist -> ArtistScreen(r.id, null)
+                        is Route.WebArtist -> ArtistScreen(null, r.name)
+                        is Route.WebAlbum -> WebAlbumScreen(r.id, r.title)
                         is Route.Playlist -> PlaylistScreen(r.id)
                         Route.Gestures -> GesturesScreen()
                         is Route.Podcast -> PodcastScreen(r.url, r.title)
@@ -136,6 +141,7 @@ fun Root() {
                 NowPlayingScreen { nav.nowPlaying = false }
             }
             FullscreenVisualizer()
+            FullscreenVideo()
             ImportHost(nav)
             YtLoginHost()
             TutorialOverlay()

@@ -226,6 +226,8 @@ class Api(private val session: Session, private val ctx: Context) {
         val ts = all().filter { it.artist.id == id }
         return Artist(id, ts.first().artist.name, ts.map { it.album.id }.distinct().size, toAlbums(ts).sortedBy { it.year ?: 0 })
     }
+    /** Somebody with songs on the phone, by name. */
+    suspend fun artistNamed(credit: String): Artist? { val names = artistNames(credit); return all().firstOrNull { t -> names.any { sameName(it, t.artist.name) } }?.let { artist(it.artist.id) } }
     suspend fun search(s: String): SearchResult {
         val lib = all(); val every = everything()
         return withContext(Dispatchers.Default) {

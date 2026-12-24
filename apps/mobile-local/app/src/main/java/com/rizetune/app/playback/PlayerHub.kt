@@ -83,7 +83,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** rzt:// queue entries become a real stream URL only when the player opens them (cached until the URL expires). */
     private val authed = ResolvingDataSource.Factory(http) { spec ->
         if (spec.uri.scheme == Online.SCHEME) {
-            val r = try { runBlocking { api.online.resolve(Online.wantOf(spec.uri)) } }
+            val r = try { runBlocking { Online.wantOf(spec.uri).let { if (spec.uri.authority == Online.PICTURE) api.online.picture(it) else api.online.resolve(it) } } }
                 catch (e: InterruptedException) { throw java.io.InterruptedIOException(tr("cancelado", "canceled")) }
                 catch (e: Exception) { throw StreamResolveException(friendlyError(e), e) }
             return@Factory spec.buildUpon().setUri(Uri.parse(r.url)).setHttpRequestHeaders(spec.httpRequestHeaders + Online.playbackHeaders(r.url)).build()
@@ -112,7 +112,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(androidx.media3.exoplayer.audio.TeeAudioProcessor(Spectrum)))
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).build())
         })
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, authed)).setLoadErrorHandlingPolicy(loadErrors))
+        .setMediaSourceFactory(PictureSources(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, authed)).setLoadErrorHandlingPolicy(loadErrors)))
         // start as soon as ~0.5 s is buffered (default waits 2.5 s): files on the phone, and YouTube streams arrive far faster than real time
         .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 500, 1_500).build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -133,10 +133,15 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     init {
         dsp.attach(exo.audioSessionId)
         applyDsp()
-        // an audio app: when the only stream left is a muxed video file, play its sound and skip decoding the picture
+        // pictures are decoded only while somebody watches (see "watching"): a muxed file otherwise gives just its sound
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         exo.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) { if (size.width > 0 && size.height > 0) picture.update { it.copy(ratio = size.width * size.pixelWidthHeightRatio / size.height) } }
+            override fun onRenderedFirstFrame() { picture.update { it.copy(ready = true) } }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (swapping) return   // the same song, with or without its picture
+                picture.value = Picture()
+                if (watching.value) scope.launch { showPicture() }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && abMissedEnd()) return
                 abForTrack()
                 finishScrobble(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
@@ -234,6 +239,12 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val i = failedIndex(error)
         val t = tracks.getOrNull(i)
         val cur = exo.currentMediaItemIndex
+        if (t != null && i == cur && hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) {   // maybe only the picture failed: the sound goes on alone
+            noPicture += t.id; picture.update { it.copy(failed = true) }
+            swapSource(item(t)); exo.prepare(); showPicture()
+            toasts.tryEmit(tr("Não deu para abrir o vídeo, o áudio continua", "Couldn't open the video, the sound goes on"))
+            return
+        }
         if (jamSend == null && t != null && httpRefused(error) && refreshed.add(t.id)) {
             t.localUri?.let { api.online.invalidate(Uri.parse(it)) }
             // an upcoming song failed while preloading: prepare again where the current one is, never cut it
@@ -271,6 +282,46 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
     /** "Playing" for the UI = the user wants it to play (also while it buffers), minus a fade-out in progress. */
     private fun wantsPlay() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
+
+    // ---------------------------------------------------------------- watching: a video's picture over the sound that is already playing
+    /** What is on the screen: its shape, whether the first image arrived, and whether there is none to show. */
+    data class Picture(val ratio: Float = 16f / 9, val ready: Boolean = false, val failed: Boolean = false)
+    val picture = MutableStateFlow(Picture())
+    /** The user wants to see the video, now and in the ones that follow. */
+    val watching = MutableStateFlow(false)
+    private var screens = 0         // places that show the picture right now; with none (app in the background) only the sound is fetched
+    private var swapping = false
+    private val noPicture = mutableSetOf<Int>()
+    fun watch(on: Boolean) { if (on) current()?.let { noPicture -= it.id; picture.update { p -> p.copy(failed = false) } }; watching.value = on; showPicture() }
+    fun screen(on: Boolean) {
+        screens = (screens + if (on) 1 else -1).coerceAtLeast(0)
+        // going in or out of full screen leaves one place for the other: not a reason to stop the picture and fetch it again
+        if (screens > 0) showPicture() else scope.launch { delay(800); if (screens == 0) showPicture() }
+    }
+
+    /** Turns the picture on or off. The first time in a song its source changes, once the picture is known to be there: the sound barely stops. */
+    private fun showPicture() {
+        val t = current()
+        val want = watching.value && screens > 0 && t != null && t.video && t.id !in noPicture
+        if (exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == want)
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !want).build()
+        if (!want) { picture.update { it.copy(ready = false) }; return }
+        if (hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return
+        scope.launch {
+            val ok = catching { api.online.picture(api.online.wantOf(t!!)!!) }
+            if (current()?.id != t!!.id || !watching.value || hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return@launch
+            ok.onSuccess { swapSource(item(t, picture = true)) }
+                .onFailure { noPicture += t.id; picture.update { p -> p.copy(failed = true) }; showPicture(); toasts.tryEmit(tr("Não deu para abrir o vídeo: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the video: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
+        }
+    }
+    /** The song playing now, from another source, at the same second. */
+    private fun swapSource(to: MediaItem) {
+        val i = exo.currentMediaItemIndex; val pos = exo.currentPosition
+        swapping = true
+        exo.replaceMediaItem(i, to); exo.seekTo(i, pos)
+        swapping = false
+        abSync(); publish()
+    }
 
     // ---------------------------------------------------------------- the last queue, kept between starts
     private val queueFile = java.io.File(ctx.filesDir, "last-queue.json")
@@ -311,7 +362,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         restoring = true
         tracks = list; original = list
         ui.update { it.copy(source = q.source) }
-        exo.setMediaItems(list.map(::item), start, if (cur != null && cur.id == place.getInt("id", 0)) place.getLong("pos", 0) else 0)
+        exo.setMediaItems(list.map { item(it) }, start, if (cur != null && cur.id == place.getInt("id", 0)) place.getLong("pos", 0) else 0)
         restoring = false
         publish()
         true
@@ -330,9 +381,9 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         onStateChanged?.invoke()
     }
 
-    private fun item(t: Track): MediaItem = MediaItem.Builder()
+    private fun item(t: Track, picture: Boolean = false): MediaItem = MediaItem.Builder()
         .setMediaId(t.id.toString())
-        .setUri(t.localUri?.let(Uri::parse) ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
+        .setUri(t.localUri?.let { Uri.parse(if (picture) withPicture(it) else it) } ?: offline.uriFor(t.id) ?: Uri.parse(api.streamUrl(t.id)))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist.label).setAlbumTitle(t.album.label)
             .setArtworkUri((t.localArt ?: api.coverUrl(t.album.coverHash, 512))?.let(Uri::parse)).setIsPlayable(true).build())
         .build()
@@ -587,7 +638,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             val start = if (mode == Shuffle.OFF) ordered.indexOf(first) else 0
             tracks = ordered; original = list
             ui.update { it.copy(source = source, error = null) }
-            exo.setMediaItems(ordered.map(::item), start, episodePlace(first))
+            exo.setMediaItems(ordered.map { item(it) }, start, episodePlace(first))
             exo.prepare(); exo.play()
             publish()
         }
@@ -642,7 +693,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val have = tracks.map { it.id }.toSet()
         val fresh = list.filter { it.id !in have }
         if (fresh.isEmpty()) return false
-        exo.addMediaItems(fresh.map(::item))
+        exo.addMediaItems(fresh.map { item(it) })
         tracks = tracks + fresh; original = original + fresh; queueGen++
         publish(); return true
     }
@@ -660,7 +711,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         jamSend?.let { send -> list.forEach { send("jam.enqueue", JSONObject().put("trackId", it.id)) }; return }
         if (exo.mediaItemCount == 0) return playContext(list, 0, both("Fila", "Queue"))
         val at = if (next) exo.currentMediaItemIndex + 1 else exo.mediaItemCount
-        exo.addMediaItems(at, list.map(::item))
+        exo.addMediaItems(at, list.map { item(it) })
         // the context order gets them too (right after the current song for "next"), so turning shuffle off keeps them
         val curT = tracks.getOrNull(exo.currentMediaItemIndex)
         val o = curT?.let { c -> original.indexOfFirst { it === c }.takeIf { it >= 0 } ?: original.indexOf(c) } ?: -1
@@ -700,7 +751,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             // the queue changed (new list, song added/removed, skipped ahead) while this was computed: keep what is there
             if (gen != queueGen || exo.currentMediaItemIndex != cur || exo.mediaItemCount != tracks.size) return@launch
             exo.removeMediaItems(cur + 1, exo.mediaItemCount)
-            exo.addMediaItems(reordered.map(::item))
+            exo.addMediaItems(reordered.map { item(it) })
             tracks = tracks.take(cur + 1) + reordered
             publish()
         }
@@ -744,7 +795,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         radioGen++; radioOn = false; queueGen++; reorderJob?.cancel()
         tracks = list; original = list
         ui.update { it.copy(source = source) }
-        exo.setMediaItems(list.map(::item), index, positionMs)
+        exo.setMediaItems(list.map { item(it) }, index, positionMs)
         exo.prepare(); exo.playWhenReady = play
         publish()
     }
@@ -815,7 +866,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     /** Notification swiped away (or a "stop" from Bluetooth/lock screen): stop and clear the queue so the mini player goes away. */
     fun dismiss() {
-        radioGen++; radioOn = false; setSleep(0); queueGen++; reorderJob?.cancel()
+        radioGen++; radioOn = false; setSleep(0); queueGen++; reorderJob?.cancel(); watching.value = false
         exo.stop(); exo.clearMediaItems() // the item transition to null closes the scrobble
         tracks = emptyList(); original = emptyList()
         publish()

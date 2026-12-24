@@ -23,6 +23,10 @@ No celular aparece como **RizeTune**; instala ao lado do app do servidor (`appli
 - Gestos (`ui/GestureLogic.kt`, `ui/Gestures.kt`): desenhe com dois dedos em qualquer tela. O L curte/descurte a música que está
   tocando (no app normal ele envia para a conversa); Ajustes > Gestos cria novos desenhos, escolhe a função de cada um e troca os toques
   e arrastos da capa e do mini player. Os traços são comparados pela forma e pelo sentido, de qualquer tamanho.
+- Páginas de artista e de álbum (`ui/Web.kt`, `data/WebArtists.kt`): primeiro o que está no celular, depois as músicas populares, os álbuns e
+  os artistas parecidos do catálogo público do Deezer, tocados pela internet.
+- Vídeo (`ui/Watch.kt`, `playback/Picture.kt`): podcasts e músicas que vêm de um vídeo podem ser assistidos, também em tela cheia. A imagem
+  só é baixada enquanto está na tela (até 720p, ou 480p nos dados móveis); com o app em segundo plano, só o áudio continua.
 - Podcasts (`ui/Podcasts.kt`): os arquivos que o Android marca como podcast e os episódios longos da conta têm prateleira e aba próprias,
   ficam fora das músicas e continuam de onde pararam. As playlists da conta que não parecem de música ficam fora do Início (`listKind`
   em `data/YouTubePages.kt`); Ajustes pode mostrá-las.
