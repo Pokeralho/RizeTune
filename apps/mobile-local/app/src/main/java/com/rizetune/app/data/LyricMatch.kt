@@ -2,6 +2,7 @@ package com.rizetune.app.data
 
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /*
  * Which lyrics belong to a song. Titles come from uploads as often as from catalogues: "VMZ - Redento (Ichigo) [Prod. X] |
@@ -11,7 +12,7 @@ import kotlin.math.min
 /** One answer of LRCLIB. */
 data class LyricHit(val title: String, val artist: String, val secs: Double, val synced: String?, val plain: String?, val album: String = "", val instrumental: Boolean = false)
 data class LyricName(val title: String, val artist: String?)
-data class LyricFound(val text: String, val synced: Boolean, val cost: Double)
+data class LyricFound(val text: String, val synced: Boolean, val cost: Double, val secs: Double = 0.0)
 /** One line of the list to pick from by hand. */
 data class LyricChoice(val title: String, val artist: String, val secs: Double, val synced: Boolean, val text: String)
 
@@ -94,7 +95,7 @@ fun pickLyrics(hits: List<LyricHit>, name: LyricName, secs: Double?): LyricFound
     if (h.synced == null && h.plain == null && !fits) return@mapNotNull null
     val timed = fits && h.synced != null
     val text = if (timed) h.synced!! else h.plain ?: if (h.synced != null) untimed(h.synced) else any
-    LyricFound(text, timed, (if (timed) 0.0 else 20.0) + (if (off == null) 4.0 else min(off, 60.0) / (if (fits) 1 else 6)) + (if (hw == want) 0 else if (same) 1 else 6))
+    LyricFound(text, timed, (if (timed) 0.0 else 20.0) + (if (off == null) 4.0 else min(off, 60.0) / (if (fits) 1 else 6)) + (if (hw == want) 0 else if (same) 1 else 6), h.secs)
 }.minByOrNull { it.cost }
 
 /**
@@ -113,6 +114,14 @@ fun findLyrics(title: String, artist: String?, secs: Double?, exact: (LyricName)
         if (best != null) return best
     }
     return best
+}
+
+/** Every timed version of a song in the answers, whatever its length, the likeliest first. */
+fun timedVersions(hits: List<LyricHit>, title: String, artist: String?, secs: Double?, most: Int = 6): List<LyricFound> {
+    val names = lyricNames(title, artist).take(4)
+    fun off(v: LyricFound) = if (secs != null && v.secs > 0) abs(v.secs - secs) else 30.0
+    return hits.filter { it.synced != null }.mapNotNull { h -> names.firstNotNullOfOrNull { n -> pickLyrics(listOf(h.copy(plain = null)), n, h.secs.takeIf { it > 0 })?.takeIf { it.synced } } }
+        .sortedBy(::off).distinctBy { v -> parseLrc(v.text).lines.take(12).map { (it.t / 200.0).roundToLong() } }.take(most) // the same times are filed many times over
 }
 
 /** Search answers as a list to pick from: timed ones of the right length first. Times that don't fit this cut are dropped. */

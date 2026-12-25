@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -419,14 +420,14 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
      * Ranged chunks (YouTube throttles single big requests), progress on every buffer, each chunk retried up to 3 times
      * resuming where it stopped; a refused URL (403/410) is re-resolved once.
      */
-    private fun fetch(first: String, total: Long, key: String, out: OutputStream, refresh: () -> String) {
+    private fun fetch(first: String, total: Long, key: String?, out: OutputStream, alive: () -> Unit = {}, refresh: () -> String) {
         val buf = ByteArray(64 * 1024)
         val chunk = 4L * 1024 * 1024
         var url = first
         var pos = 0L
         var shown = -1f
         fun report() {
-            if (total <= 0) return
+            if (total <= 0 || key == null) return
             val p = (pos.toFloat() / total).coerceIn(0f, 0.99f)
             if (p - shown >= 0.01f) { shown = p; progress.update { it + (key to p) } }
         }
@@ -446,7 +447,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         var attempts = 0
         var refreshed = false
         while (total <= 0 || pos < total) {
-            val before = pos
+            alive(); val before = pos
             val range = if (total > 0) "bytes=$pos-${minOf(total - 1, pos + chunk - 1)}" else if (pos > 0) "bytes=$pos-" else null
             try {
                 get(range, pos)
@@ -461,6 +462,15 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
                 Thread.sleep(700L * attempts)
             }
         }
+    }
+
+    fun metered() = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+    /** The sound of [t] in a file of its own for a moment (Ear.kt), or null: no answer, too big, or it would cost mobile data. */
+    suspend fun <R> withSound(t: Track, use: (File) -> R): R? = withContext(Dispatchers.IO) {
+        if (metered()) return@withContext null
+        val w = wantOf(t) ?: return@withContext null; val r = catching { resolve(w) }.getOrNull()?.takeIf { !it.muxedVideo && (it.contentLength ?: 0) in 1..30_000_000 } ?: return@withContext null
+        val job = coroutineContext; val tmp = File.createTempFile("ear", null, ctx.cacheDir)
+        try { tmp.outputStream().use { fetch(r.url, r.contentLength!!, null, it, { job.ensureActive() }) { throw IOException("HTTP 403") } }; use(tmp) } finally { tmp.delete() }
     }
 
     /** Metadata for files this app downloaded or linked (MediaStore id → JSON; "linked" entries carry no tags to apply). */

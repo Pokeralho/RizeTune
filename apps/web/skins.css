@@ -266,6 +266,18 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] .dock-right .tech-badge, [data-skin="capa"] .dock-badge { display: none !important; }
   [data-skin="capa"] .view-inner { max-width: 1840px; }
 }
+/* a standing window: the song is a band across the top, not a column that ends up empty */
+@media (min-width: 861px) and (orientation: portrait) {
+  [data-skin="capa"] :is(.shell, .shell.no-panel) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "dock" "spine" "view"; }
+  [data-skin="capa"] .dock { --art: min(32vw, 26vh, 420px); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto auto; gap: 14px 24px; padding: 28px 30px 26px calc(var(--art) + 60px); min-height: calc(var(--art) + 56px); overflow: visible; }
+  [data-skin="capa"] .dock::before { display: none; }
+  [data-skin="capa"] .dock-now-wrap { grid-column: 1 / -1; margin: 0; align-self: stretch; align-items: start; }
+  [data-skin="capa"] .dock-now { grid-column: 1; min-width: 0; }
+  [data-skin="capa"] .dock-now .cover-sm { position: absolute; left: 30px; top: 28px; width: var(--art); }
+  [data-skin="capa"] .dock-meta .t1 { font-size: clamp(28px, 4.6vw, 60px); -webkit-line-clamp: 2; }
+  [data-skin="capa"] .dock-now-wrap > .ctl { grid-row: 1; }
+  [data-skin="capa"] .dock-center, [data-skin="capa"] .dock-right { grid-column: 1 / -1; }
+}
 /* nine songs, the first one worth four: 3 x 4, 4 x 3 or 6 x 2 places, always a full rectangle */
 @container view (min-width: 1040px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container view (min-width: 1360px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(6, minmax(0, 1fr)); } }

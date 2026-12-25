@@ -156,7 +156,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 publish()
                 if (restoring) return   // nobody pressed play yet: nothing goes to the internet
                 warmNext()
-                current()?.let { api.prefetchLyrics(it) }
+                current()?.let { api.prefetchLyrics(it, tracks.getOrNull(exo.currentMediaItemIndex + 1)) }
                 if (exo.playbackState == Player.STATE_READY) topUpRadio()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -245,6 +245,9 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val i = failedIndex(error)
         val t = tracks.getOrNull(i)
         val cur = exo.currentMediaItemIndex
+        // what went wrong, without addresses: they are signed
+        android.util.Log.w("RizeTune", "player: ${error.errorCodeName} at entry $i of ${tracks.size}, playing $cur: " +
+            generateSequence<Throwable>(error) { it.cause }.take(8).joinToString(" < ") { "${it.javaClass.simpleName}: ${it.message?.replace(Regex("https?://\\S+"), "<url>")?.take(160)}" })
         if (t != null && i == cur && hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) {   // maybe only the picture failed: the sound goes on alone
             noPicture += t.id; picture.update { it.copy(failed = true) }
             swapSource(item(t)); exo.prepare(); showPicture()
@@ -805,7 +808,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         } else if (pausing) {
             pausing = false; publishPausing(false); fadeTo(1f, 140)
         } else {
-            if (exo.playbackState == Player.STATE_IDLE) { exo.prepare(); warmNext(); current()?.let { api.prefetchLyrics(it) } }
+            if (exo.playbackState == Player.STATE_IDLE) { exo.prepare(); warmNext(); current()?.let { api.prefetchLyrics(it, tracks.getOrNull(exo.currentMediaItemIndex + 1)) } }
             fadeJob?.cancel(); fadeLevel = 0f; pushVolume()
             exo.play(); fadeInWhenReady(200)
         }

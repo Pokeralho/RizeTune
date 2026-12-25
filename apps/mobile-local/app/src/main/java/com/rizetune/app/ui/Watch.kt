@@ -213,7 +213,7 @@ private fun pipParams(auto: Boolean): PictureInPictureParams = PictureInPictureP
     .apply { if (Build.VERSION.SDK_INT >= 31) { setAutoEnterEnabled(auto); setSeamlessResizeEnabled(true) } }.build()
 
 fun openPip(act: Activity?) {
-    if (act == null || !act.hasPip() || !runCatching { act.enterPictureInPictureMode(pipParams(false)) }.getOrDefault(false))
+    if (act == null || !act.hasPip() || !runCatching { act.enterPictureInPictureMode(pipParams(false)) }.onFailure { android.util.Log.w("RizeTune", "window", it) }.getOrDefault(false))
         App.instance.store.toast.tryEmit(tr("Este aparelho não permitiu a janela flutuante", "This device did not allow the floating window"))
 }
 /** The user is leaving the app: before Android 12 the app has to ask for the window itself. */
@@ -233,7 +233,7 @@ fun PipVideo() {
     LaunchedEffect(can, pic.ratio, s) {
         WatchState.canPip = can; WatchState.ratio = pic.ratio
         if (can) delay(350)   // the picture has reached its place: the window grows out of it
-        if (act?.hasPip() == true) runCatching { act.setPictureInPictureParams(pipParams(can)) }
+        if (act?.hasPip() == true) runCatching { act.setPictureInPictureParams(pipParams(can)) }.onFailure { android.util.Log.w("RizeTune", "window", it) }
     }
     if (!WatchState.pip) return
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {

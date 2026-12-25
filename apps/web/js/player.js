@@ -383,7 +383,7 @@ async function prepare(t) {
   try {
     const url = await signedUrl(t.id);
     if (d === audio || d._preparing !== t.id || !d.paused) return;
-    d.preload = 'auto'; d.src = url; d._track = t; d._at = Date.now(); d.load();
+    d.preload = 'auto'; d.src = url; d._track = t; d._at = Date.now(); d.load(); lyricsAhead(t, d);
   } catch { /* the regular load path will retry */ } finally { if (d._preparing === t.id) d._preparing = null; }
 }
 function retire(d, sec) {
@@ -916,11 +916,19 @@ const jaOn = () => JA.state === 'ready' || JA.state === 'loading';
 const cutSecs = (t) => (LOCAL && audio._track?.id === t.id && audio.duration > 0 && isFinite(audio.duration) ? Math.round(audio.duration) : 0);
 let lyricSecs = 0; // the length the lyrics on screen were looked up with
 let cutAsked = false; // the lyrics on screen were already compared with the video that plays
-/** An internet song may be a video with its own intro or scenes: once its audio is here, its captions put the lyrics in place. */
+/** Timed lyrics were made for somebody else's copy of the song: once the audio is here, its sound (and a video's captions) put them in place. */
 function followCut(t) {
   const secs = cutSecs(t);
-  if (cutAsked || !t.online || !secs || !lyrics?.lines.length || Math.abs(secs - lyricSecs) > 2) return;
-  cutAsked = true; loadLyrics(t, null, 'cut');
+  if (cutAsked || !LOCAL || !secs || !lyrics?.lines.length || Math.abs(secs - lyricSecs) > 2) return;
+  cutAsked = true; settled(audio, () => { if (current()?.id === t.id) loadLyrics(t, null, 'cut'); });
+}
+/** The song plays without hurry for data before anything else asks for it. */
+const settled = (d, fn) => (d.readyState >= 4 ? fn() : d.addEventListener('canplaythrough', fn, { once: true }));
+const cutUrl = (t, d) => `/api/tracks/${t.id}/lyrics?cut=1&src=${encodeURIComponent(d.currentSrc || d.src)}`;
+/** The next song's lyrics are found and put on its time while this one plays. */
+function lyricsAhead(t, d) {
+  if (!LOCAL || saveData()) return;
+  settled(d, async () => { if (d._track?.id !== t.id || !(d.duration > 0)) return; try { await api(`/api/tracks/${t.id}/lyrics?secs=${Math.round(d.duration)}`); if (d._track?.id === t.id) await api(cutUrl(t, d)); } catch { /* asked again when it plays */ } });
 }
 async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length ('cut': placed by its video); what is on screen stays until then
   const boxes = $$('[data-lyrics]'), clear = () => { lyrics = null; tapping = false; paintLyricTime(); lyricIdx = -2; JA.roma = []; miniLyric(-1); jaPaint(false); };
@@ -932,7 +940,7 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
   if (current()?.id !== t.id) return;
   let l;
   const secs = cutSecs(t); if (again !== 'cut') lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
-  try { l = await api(`/api/tracks/${t.id}/lyrics${again === 'cut' ? '?cut=1' : secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
+  try { l = await api(again === 'cut' ? cutUrl(t, audio) : `/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
   if (l.moved && ownTime(times, t.id)) keepTimes(withTime(times, t.id, 0)); // corrected by hand before: that was for the old times
   if (again) { if (l.status === 'error' || JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines)) { followCut(t); return; } clear(); }

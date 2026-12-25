@@ -59,16 +59,16 @@ export function painter(canvas) {
   /** s: { body, r (rhythm), time, dt, progress, cover: 0 | -1, mood: [r, g, b] }, w × h in real pixels. Returns the radius of the disc (1 = half the short side). */
   const draw = (s, w, h) => {
     size(w, h);
-    const { body, r } = s, m = Math.min(w, h), hx = w / m, hy = h / m, zoom = 1 + 0.035 * body.push + 0.06 * r.drop, disc = DISC * (1 + 0.05 * r.bass + 0.05 * body.push);
+    const { body, r } = s, m = Math.min(w, h), hx = w / m, hy = h / m, { zoom, disc } = body;
     const sway = Math.sin(body.clock * Math.PI / 4) * 0.012, common = ({ u }) => {
       gl.uniform1f(u.uTime, s.time % 3600); gl.uniform1f(u.uKick, r.kick); gl.uniform1f(u.uHat, r.hat); gl.uniform1f(u.uLevel, r.level); gl.uniform1f(u.uDrop, r.drop); gl.uniform1f(u.uFlow, body.flow);
       gl.uniform2f(u.uHalf, hx, hy); gl.uniform4f(u.uView, DEPTH / hx * zoom, DEPTH / hy * zoom, DEPTH, sway);
     };
-    body.waves.forEach((v, i) => { waves[i * 4] = v.at; waves[i * 4 + 1] = v.at > 1.4 ? 0 : v.s * (v.snare ? 0.55 : 1); });
+    body.waves.forEach((v, i) => { waves[i * 4] = v.at; waves[i * 4 + 1] = v.at > 1.4 ? 0 : v.s * (v.snare ? 0.55 : 1) * Math.min(1, v.age / 0.04); });
     // ---- the scene: smoke, tentacles, cells
     gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(none); gl.useProgram(back.p); common(back); gl.uniform3fv(back.u.uMood, s.mood ?? [0.4, 0.05, 0.08]); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.bindVertexArray(mesh); gl.useProgram(arm.p); common(arm); gl.uniform4fv(arm.u.uWave, waves); gl.uniform2f(arm.u.uRes, w, h); gl.uniform1f(arm.u.uDisc, disc * zoom);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.bindVertexArray(mesh); gl.useProgram(arm.p); common(arm); gl.uniform4fv(arm.u.uWave, waves); gl.uniform2f(arm.u.uRes, w, h); gl.uniform1f(arm.u.uDisc, disc);
     ARMS.forEach((a, i) => { gl.uniform4fv(arm.u.uP, body.p[i]); gl.uniform4fv(arm.u.uN, body.n[i]); gl.uniform1f(arm.u.uBack, a.z < -0.3 ? 1 : 0); gl.uniform1f(arm.u.uSeed, i * 7.3); gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0); });
     gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(none); gl.useProgram(cell.p); common(cell); gl.uniform1f(cell.u.uPx, m / 2); gl.drawArrays(gl.POINTS, 0, CELLS);
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
@@ -79,15 +79,16 @@ export function painter(canvas) {
     for (let i = 3; i >= 0; i--) { pass(up, ups[i], i === 3 ? downs[3] : ups[i + 1], i ? downs[i - 1] : trails[0]); gl.uniform1f(up.u.uKeep, 0.72); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     // ---- the picture
     pass(final, null, scene, ups[0]); common(final);
-    gl.uniform1f(final.u.uDisc, disc * zoom); gl.uniform1f(final.u.uCover, s.cover); gl.uniform1f(final.u.uProg, s.progress); gl.uniform2f(final.u.uShock, disc + body.shock * 2.4, body.shockS * Math.exp(-body.shock * 2.2));
+    gl.uniform1f(final.u.uDisc, disc); gl.uniform1f(final.u.uCover, s.cover); gl.uniform1f(final.u.uProg, s.progress); gl.uniform2f(final.u.uShock, disc + body.shock * 2.4, body.ring);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    return disc * zoom;
+    return disc;
   };
   return { draw, gl, free: () => { free(); } };
 }
 
 let raf = 0, stopIt = null;
 const gpus = new WeakMap(); // a canvas keeps its context for life: the painter too
+let scale = 1;              // how much of the resolution this machine keeps up with: found once, kept while the page is open
 
 /** `rhythm()` gives the rhythm of this moment (null before the first play), `info()` the song: { title, artist, cover, pos, dur, playing }. */
 export function startKagune(canvas, rhythm, info) {
@@ -99,33 +100,37 @@ export function startKagune(canvas, rhythm, info) {
     canvas.after(flat); startFlat(flat, rhythm, info); stopIt = () => { stopFlat(); flat.remove(); };
     return;
   }
-  const still = calm(), body = new Body(), card = document.createElement('div');
+  const still = calm(), body = new Body(), card = document.createElement('div'), pic = new Image(), gaps = [];
+  pic.className = 'kagune-art'; pic.alt = ''; pic.hidden = true; canvas.before(pic); // the cover, seen through the open middle of the picture
   card.className = 'kagune-card'; card.setAttribute('aria-hidden', 'true'); card.innerHTML = '<b></b><span></span>'; canvas.after(card);
-  let last = 0, shown = '', art = null, scale = 1, slow = 0, frames = 0, rest = null;
+  let last = 0, shown = '', art = false, posed = false, rest = null, box = 0;
   const frame = (now) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - (last || now - 16)) / 1000)), gap = now - last; last = now;
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
     const t = info(), key = `${t.title}\n${t.artist}\n${t.cover}`;
     if (key !== shown) {
       shown = key; card.firstChild.textContent = t.title ?? ''; card.lastChild.textContent = t.artist ?? '';
-      canvas.style.backgroundImage = 'none'; art = null;
-      if (t.cover) { const im = new Image(); im.onload = () => { if (shown === key) { art = im; canvas.style.backgroundImage = `url("${t.cover.replace(/["\\\n]/g, encodeURIComponent)}")`; } }; im.src = t.cover; }
+      art = false; pic.hidden = true;
+      if (t.cover) { pic.onload = () => { if (shown === key) { art = true; pic.hidden = false; } }; pic.src = t.cover; }
     }
-    // the picture gets smaller on a machine that can't keep up, before the motion does
-    if (!still && last && gap < 200) { slow += (gap - slow) * 0.04; if (++frames > 60 && slow > 21 && scale > 0.5) { scale *= 0.8; frames = 0; slow = 16; } }
+    // the picture gets smaller on a machine that can't keep up, before the motion does: too slow, or not in step with the screen
+    if (!still && gap > 0 && gap < 200 && gaps.push(gap) === 120) {
+      const g = gaps.splice(0).slice(12).sort((a, b) => a - b), beat = g[g.length >> 3], late = g.filter((x) => x > beat * 1.6).length / g.length;
+      if ((g[g.length >> 1] > 21 || late > 0.15) && scale > 0.45) scale *= 0.8;
+    }
     const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2_300_000 / (w * h))) * scale, W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     const r = (!still && rhythm?.()) || (rest ??= { bands: new Float32Array(48).fill(still ? 0.4 : 0), level: still ? 0.35 : 0, energy: still ? 0.35 : 0, bass: 0, kick: 0, snare: 0, hat: 0, drop: 0, kicks: 0, snares: 0, drops: 0, beats: 0, bar: 0, bpm: 0, locked: false, clock: 0 });
-    if (still) for (let i = 0; i < 40 && frames === 0; i++) body.step(r, 0.05, w / h); else body.step(r, dt, w / h);
-    if (still) frames = 1;
+    if (!still) body.step(r, dt, w / h); else if (!posed) { posed = true; for (let i = 0; i < 40; i++) body.step(r, 0.05, w / h); }
     const disc = gpu.draw({ body, r, time: now / 1000, dt, progress: t.dur > 0 ? Math.min(1, t.pos / t.dur) : 0, cover: art ? 0 : -1 }, W, H);
-    canvas.style.backgroundSize = `${(disc * Math.min(w, h) + 2).toFixed(1)}px`;
+    const side = Math.ceil(DISC * 1.2 * Math.min(w, h)); if (side !== box) { box = side; pic.style.width = pic.style.height = `${side}px`; }
+    pic.style.transform = `scale(${((disc * Math.min(w, h) + 2) / side).toFixed(4)})`; // only the compositor works for this
   };
   const loop = (now) => { raf = requestAnimationFrame(loop); frame(now); };
   const timer = still ? setInterval(() => frame(performance.now()), 1000) : 0; // reduced motion: a still picture, refreshed for the song and its progress
   const seen = () => { cancelAnimationFrame(raf); raf = 0; if (!document.hidden && !still) { last = 0; raf = requestAnimationFrame(loop); } };
   document.addEventListener('visibilitychange', seen);
   if (still) requestAnimationFrame(frame); else seen();
-  stopIt = () => { cancelAnimationFrame(raf); raf = 0; clearInterval(timer); document.removeEventListener('visibilitychange', seen); card.remove(); canvas.style.backgroundImage = 'none'; };
+  stopIt = () => { cancelAnimationFrame(raf); raf = 0; clearInterval(timer); document.removeEventListener('visibilitychange', seen); card.remove(); pic.onload = null; pic.remove(); };
 }
 export function stopKagune() { stopIt?.(); stopIt = null; }

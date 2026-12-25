@@ -155,8 +155,8 @@ fun Root() {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mark(Rize.Kakugan, 7.dp); Text(toast ?: "", style = Type.tech.copy(color = Rize.Text))
                 }
-            PipVideo()
             }
+            PipVideo()
         }
       }
     }

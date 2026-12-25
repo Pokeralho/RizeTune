@@ -76,7 +76,7 @@ private class KaguneRenderer(private val input: KaguneInput, private val still: 
     private lateinit var trail: Prog; private lateinit var down: Prog; private lateinit var up: Prog; private lateinit var final: Prog
     private var mesh = 0; private var none = 0; private var count = 0; private var art = 0; private var artOf: Bitmap? = null
     private var inner = GL_RGBA8; private var type = GL_UNSIGNED_BYTE; private var samples = 0
-    private var outW = 0; private var outH = 0; private var w = 0; private var h = 0; private var scale = 1f; private var slow = 16f; private var frames = 0
+    private var outW = 0; private var outH = 0; private var w = 0; private var h = 0; private var scale = 1f; private var slow = 16f; private var frames = 0; private var pace = 0.016f
     private var scene: Target? = null; private var msFbo = 0; private val msBuf = IntArray(2)
     private var trails = emptyList<Target>(); private var downs = emptyList<Target>(); private var ups = emptyList<Target>()
     private val body = KaguneBody(); private val waves = FloatArray(24); private var last = 0L; private var dead = false; private var posed = false
@@ -92,7 +92,9 @@ private class KaguneRenderer(private val input: KaguneInput, private val still: 
         if (dead || outW == 0 || outH == 0) { glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
         // fewer pixels on a phone that can't keep up, before the motion slows down
         if (!still && gap < 0.2f) { slow += (gap * 1000 - slow) * 0.04f; if (++frames > 60 && slow > 21 && scale > 0.45f) { scale *= 0.8f; frames = 0; slow = 16f } }
-        try { frame(now, gap.coerceIn(0.001f, 0.05f)) } catch (e: Exception) { Log.w("Kagune", e); dead = true; failed() }
+        // the screen shows frames evenly even when this is called a little early or late: so does the motion
+        pace += (gap.coerceIn(0.001f, 0.05f) - pace) * 0.15f
+        try { frame(now, pace) } catch (e: Exception) { Log.w("Kagune", e); dead = true; failed() }
     }
 
     private fun shader(kind: Int, src: String): Int {
@@ -162,18 +164,18 @@ private class KaguneRenderer(private val input: KaguneInput, private val still: 
         val cover = input.cover
         if (cover !== artOf) { artOf = cover; if (cover != null) { if (art == 0) art = texture(); glBindTexture(GL_TEXTURE_2D, art); GLUtils.texImage2D(GL_TEXTURE_2D, 0, cover, 0) } }
 
-        val m = min(w, h).toFloat(); val hx = w / m; val hy = h / m; val zoom = 1 + 0.035f * body.push + 0.06f * r.drop
-        val disc = KaguneBody.DISC * (1 + 0.05f * r.bass + 0.05f * body.push); val sway = sin(body.clock * PI / 4).toFloat() * 0.012f; val time = (now / 1_000_000 % 3_600_000) / 1000f
+        val m = min(w, h).toFloat(); val hx = w / m; val hy = h / m; val zoom = body.zoom
+        val disc = body.disc; val sway = sin(body.clock * PI / 4).toFloat() * 0.012f; val time = (now / 1_000_000 % 3_600_000) / 1000f
         fun common(p: Prog) {
             glUniform1f(p.u("uTime"), time); glUniform1f(p.u("uKick"), r.kick); glUniform1f(p.u("uHat"), r.hat); glUniform1f(p.u("uLevel"), r.level); glUniform1f(p.u("uDrop"), r.drop); glUniform1f(p.u("uFlow"), body.flow)
             glUniform2f(p.u("uHalf"), hx, hy); glUniform4f(p.u("uView"), DEPTH / hx * zoom, DEPTH / hy * zoom, DEPTH, sway)
         }
-        body.waves.forEachIndexed { i, v -> waves[i * 4] = v.at; waves[i * 4 + 1] = if (v.at > 1.4f) 0f else v.s * (if (v.snare) 0.55f else 1f) }
+        body.waves.forEachIndexed { i, v -> waves[i * 4] = v.at; waves[i * 4 + 1] = if (v.at > 1.4f) 0f else v.s * (if (v.snare) 0.55f else 1f) * min(1f, v.age / 0.04f) }
         // ---- the scene: smoke, tentacles, cells
         glBindFramebuffer(GL_FRAMEBUFFER, msFbo); glViewport(0, 0, w, h); glDisable(GL_BLEND); glDepthMask(true); glClear(GL_DEPTH_BUFFER_BIT)
         glDisable(GL_DEPTH_TEST); glBindVertexArray(none); glUseProgram(back.id); common(back); glUniform3fv(back.u("uMood"), 1, input.mood, 0); triangle()
         glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glBindVertexArray(mesh); glUseProgram(arm.id); common(arm)
-        glUniform4fv(arm.u("uWave"), 6, waves, 0); glUniform2f(arm.u("uRes"), w.toFloat(), h.toFloat()); glUniform1f(arm.u("uDisc"), disc * zoom)
+        glUniform4fv(arm.u("uWave"), 6, waves, 0); glUniform2f(arm.u("uRes"), w.toFloat(), h.toFloat()); glUniform1f(arm.u("uDisc"), disc)
         KaguneBody.ARMS.forEachIndexed { i, a ->
             glUniform4fv(arm.u("uP"), KaguneBody.SEG + 1, body.p[i], 0); glUniform4fv(arm.u("uN"), KaguneBody.SEG + 1, body.n[i], 0)
             glUniform1f(arm.u("uBack"), if (a.z < -0.3f) 1f else 0f); glUniform1f(arm.u("uSeed"), i * 7.3f); glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, 0)
@@ -189,8 +191,8 @@ private class KaguneRenderer(private val input: KaguneInput, private val still: 
         // ---- the picture
         pass(final, null, sc, ups[0]); common(final)
         glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, if (art != 0) art else sc.tex); glUniform1i(final.u("uArt"), 2)
-        glUniform1f(final.u("uDisc"), disc * zoom); glUniform1f(final.u("uCover"), if (cover != null) 1f else -1f); glUniform1f(final.u("uProg"), input.progress)
-        glUniform2f(final.u("uShock"), disc + body.shock * 2.4f, body.shockS * exp(-body.shock * 2.2f)); triangle()
+        glUniform1f(final.u("uDisc"), disc); glUniform1f(final.u("uCover"), if (cover != null) 1f else -1f); glUniform1f(final.u("uProg"), input.progress)
+        glUniform2f(final.u("uShock"), disc + body.shock * 2.4f, body.ring); triangle()
         glActiveTexture(GL_TEXTURE0)
     }
 

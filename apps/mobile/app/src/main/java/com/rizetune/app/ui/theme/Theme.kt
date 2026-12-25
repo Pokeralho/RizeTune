@@ -286,6 +286,14 @@ object Ico {
     val Trash = icon("trash", "M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13")
     val Radio = Station
     val Lyrics = icon("lyrics", "M4 6h16M4 11h10M4 16h13M4 21h7")
+    val Video = icon("video", "M3 6h13v12H3z", "m16 10.5 5-3v9l-5-3")
+    val Shrink = icon("shrink", "M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5")
+    val Fill = icon("fill", "M3 6h18v12H3z", "M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5")
+    val Window = icon("window", "M20 10V5H3v13h7", "M13 13h8v6h-8z", fill = setOf(1))
+    val Subs = icon("subs", "M3 5h18v14H3z", "M7 15h5M15 15h2M7 11.5h2M12 11.5h5")
+    val Volume = icon("volume", "M4 9.5h3.5L12 5.5v13l-4.5-4H4z", "M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11")
+    val Lock = icon("lock", "M6 11h12v9H6z", "M8.5 11V8a3.5 3.5 0 0 1 7 0v3")
+    val Full = icon("full", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5")
     val Viz = icon("viz", "M4 14v4M8 9v9M12 5v13M16 10v8M20 13v5")
     /** Loop A-B (the web's loop button). */
     val AbLoop = icon("abloop", "M4 6v12M20 6v12", "M8 10h8l-2.5-2.5M16 14H8l2.5 2.5")

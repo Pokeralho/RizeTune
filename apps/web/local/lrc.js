@@ -122,10 +122,22 @@ export function pickLyrics(hits, { title, artist, secs }) {
     const fits = off == null || off <= SAME_CUT;
     if (h.instrumental && !h.plainLyrics && !fits) return null;
     const synced = !!h.syncedLyrics && fits;
-    return { text: synced || h.plainLyrics || !h.syncedLyrics ? (synced ? h.syncedLyrics : h.plainLyrics || text) : untimed(h.syncedLyrics), synced,
+    return { text: synced || h.plainLyrics || !h.syncedLyrics ? (synced ? h.syncedLyrics : h.plainLyrics || text) : untimed(h.syncedLyrics), synced, secs: h.duration || 0,
       cost: (synced ? 0 : 20) + (off == null ? 4 : Math.min(off, 60) / (fits ? 1 : 6)) + (words(name).join(' ') === want ? 0 : same ? 1 : 6) };
   }).filter(Boolean);
   return rated.sort((a, b) => a.cost - b.cost)[0] ?? null;
+}
+
+/** Every timed version of a song in LRCLIB's answers, whatever its length, the likeliest first: { text, secs }. */
+export function timedVersions(hits, { title, artist, secs }, most = 6) {
+  const out = new Map(), names = lyricNames(title, artist).slice(0, 4);
+  for (const h of hits ?? []) {
+    const p = h.syncedLyrics && names.map((n) => pickLyrics([{ ...h, plainLyrics: null }], { ...n, secs: h.duration || null })).find((x) => x?.synced); if (!p) continue;
+    const key = parseLrc(p.text).lines.slice(0, 12).map((l) => Math.round(l.t / 200)).join(); // the same times are filed many times over
+    const off = secs && h.duration ? Math.abs(h.duration - secs) : 30;
+    if (!out.has(key) || out.get(key).off > off) out.set(key, { text: p.text, secs: h.duration || 0, off });
+  }
+  return [...out.values()].sort((a, b) => a.off - b.off).slice(0, most);
 }
 
 /** Looks a song up with `get(path, query)` (LRCLIB's API), one name after the other. Stops at timed lyrics; settles for plain ones. */

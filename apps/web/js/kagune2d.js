@@ -114,7 +114,7 @@ export function startFlat(canvas, rhythm, info) {
     // ---- the cover disc
     g.globalCompositeOperation = 'source-over';
     g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.closePath(); g.clip();
-    if (img) g.drawImage(img, cx - R, cy - R, R * 2, R * 2);
+    if (img) { const q = Math.min(img.naturalWidth, img.naturalHeight); g.drawImage(img, (img.naturalWidth - q) / 2, (img.naturalHeight - q) / 2, q, q, cx - R, cy - R, R * 2, R * 2); } // the middle of a wide cover
     else { // no artwork: the logo's equaliser bars
       g.fillStyle = '#131111'; g.fillRect(cx - R, cy - R, R * 2, R * 2);
       const hs = [0.16, 0.46, 0.68, 0.82, 0.68, 0.46, 0.16];

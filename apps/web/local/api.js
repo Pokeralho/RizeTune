@@ -2,8 +2,10 @@
 import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
-import { parseLrc, findLyrics, choices } from './lrc.js';
+import { parseLrc, findLyrics, choices, searchWords, timedVersions } from './lrc.js';
 import { applyCut, cutOf } from './cut.js';
+import { hearSong } from './ear.js';
+import { placeLyrics } from './hear.js';
 export { parseLrc };
 
 // ---------------------------------------------------------------- Waveseek: peaks computed on this device after a song first plays
@@ -190,28 +192,43 @@ async function lyrics(id, real = 0) {
   }
   if (!hit && c.failed) return cached?.text ? old() : { synced: false, lines: [], status: 'error' };
   const text = hit?.text ?? cached?.text ?? null; // never lose lyrics that were already here
-  await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}) });
+  await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}), ...(hit?.secs ? { made: hit.secs } : {}) });
   return { ...parseLrc(text), source: 'LRCLIB' };
 }
 /**
- * The same lyrics on the time of the video that plays, from its captions (local/cut.js). `moved`: they were off.
- * Asked once per song and video; without captions, or an answer, the lyrics stay as they are.
+ * The same lyrics on the time of the audio that plays. Two witnesses: the video's captions know the words (cut.js: scenes and
+ * intros), the sound itself knows the moment (hear.js). `moved`: they were off. Done once per song and audio; when neither
+ * can tell, the lyrics stay as they are. `src`: where the player gets the audio.
  */
-async function lyricsOnCut(id) {
+const PLACED = 1; // raise it when the rules get better: every song is placed again
+async function lyricsOnCut(id, src) {
   const key = `lyr:${id}`, c = await kv.get(key, null), now = () => lyrics(id, c?.secs ?? 0);
   if (!c?.text || await kv.get(`emb:${id}`, null)) return now();
-  const cap = c.cutOf && c.cutOf === on.wantOf(id)?.ytUrl ? null : await on.captions(id);
-  if (!cap?.cues) return now();
-  let text = c.text, segs = parseLrc(text).synced ? cutOf(parseLrc(text).lines, cap.cues) : null;
-  if (!parseLrc(text).synced && !c.picked && cap.cues.length) { // only words for this length: any timed version will do, the captions place it
-    const t = songOf(id), hit = await findLyrics(lrclib().get, { title: t.title, artist: t.artistName, album: null, secs: null });
-    const got = hit?.synced ? cutOf(parseLrc(hit.text).lines, cap.cues) : null;
-    if (got) { text = hit.text; segs = got; }
+  const t = songOf(id), video = on.wantOf(id)?.ytUrl ?? '', mark = `${PLACED} ${video || 'file'}`, secs = c.secs || Math.round((t.durationMs || 0) / 1000);
+  if (c.placed === mark) return now();
+  const [cap, heard] = await Promise.all([on.captions(id), hearSong(`${id} ${video}`, src, secs)]), cues = cap?.cues ?? null;
+  if (!cues && !heard) return now(); // no answer: asked again another time
+  const place = (text, own) => {
+    const l = parseLrc(text); if (!l.synced) return null;
+    const said = cues?.length ? cutOf(l.lines, cues) : null;
+    if (said?.length > 1) return { segs: (heard && placeLyrics(heard, l.lines, { segs: said })?.segs) || said, lead: 99 };
+    const p = heard && placeLyrics(heard, l.lines, { secs: heard.secs, own });
+    if (!said) return p;
+    return p && Math.abs((p.segs[0]?.[1] ?? 0) - (said[0]?.[1] ?? 0)) < 1500 ? { ...p, lead: 99 } : { segs: said, lead: 99 };
+  };
+  let text = c.text, made = c.made, best = place(text, made);
+  if (!best && !c.picked) { // these don't fit, or have no times: another timed version may
+    const client = lrclib(), name = { title: t.title, artist: t.artistName === 'Artista desconhecido' ? null : t.artistName, secs };
+    for (const v of timedVersions(await client.get('search', { q: searchWords(name.title, name.artist) }), name)) {
+      const p = place(v.text, v.secs); if (p && p.lead > (best?.lead ?? 0)) { best = p; text = v.text; made = v.secs; }
+    }
+    if (client.failed && !best) return now();
   }
   const cur = await kv.get(key, null);
   if (cur?.text !== c.text) return now(); // the user picked others meanwhile
-  await kv.set(key, { ...c, text, cut: segs ?? [], cutOf: cap.url });
-  return { ...(await now()), moved: !!segs?.length };
+  const cut = best?.segs ?? [], moved = text !== c.text || JSON.stringify(cut) !== JSON.stringify(c.cut ?? []);
+  await kv.set(key, { ...c, text, made, cut, placed: heard || !video ? mark : '' }); // a song that couldn't be heard is tried again
+  return { ...(await now()), moved };
 }
 /** What LRCLIB has for the words the user typed, for picking by hand. */
 async function searchLyrics(id, q) {
@@ -315,7 +332,7 @@ export async function handle(method, url, body) {
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p)) && on.isOnline(+m[1])) return { url: await on.streamUrl(+m[1], { fresh: q.get('fresh') === '1' }), expiresInSec: 3 * 3600 };
   if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); return dto(t); }
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); const url = await playUrl(t); setTimeout(() => buildWaveform(t), 4000); return { url, expiresInSec: 86400 }; }
-  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : q.has('cut') ? lyricsOnCut(+m[1]) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
+  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : q.has('cut') ? lyricsOnCut(+m[1], q.get('src')) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
   if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics\/search$/.exec(p))) return searchLyrics(+m[1], q.get('q') || '');
   if ((m = /^\/api\/tracks\/(\d+)\/waveform$/.exec(p))) { const w = await kv.get(`wf:${+m[1]}`, null); if (!w) throw err(404, 'sem waveform'); return w; }
   if (p === '/api/albums') {
