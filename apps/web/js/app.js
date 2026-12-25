@@ -157,14 +157,26 @@ function runViz(mode) {
   if (mode === 'kagune') startKagune($('#kagune'), rhythm, songInfo); else stopKagune();
   if (mode === 'verse') startVerse($('#verse'), rhythm, songInfo); else stopVerse();
 }
-function openNP() { if (!current()) return; np.classList.add('open'); np.inert = false; setTimeout(drawWaveforms, 50); if (VISUAL.includes(npMode)) runViz(npMode); }
-function closeNP() { np.classList.remove('open', 'ui-on'); np.inert = true; runViz(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+/** The page behind the player, out of reach of the keyboard and screen readers while it is open (the queue panel opens over it). */
+const behind = (off) => $$('#view, .spine, .index, .dock, .tabbar').forEach((e) => (e.inert = off));
+function openNP() {
+  if (!current()) return;
+  const byKey = np.inert && document.activeElement?.matches(':focus-visible');
+  np.classList.add('open'); np.inert = false; behind(true); if (byKey) $('[data-act="close-np"]', np).focus();
+  setTimeout(drawWaveforms, 50); if (VISUAL.includes(npMode)) runViz(npMode);
+}
+function closeNP() {
+  const byKey = np.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+  np.classList.remove('open', 'ui-on'); np.inert = true; behind(false); runViz(null); if (byKey) $('#dockNow').focus();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
 const songInfo = () => { const t = curTrack(); return { title: t?.title, artist: t?.artist?.name, cover: t?.album?.coverHash ? coverUrl(t.album.coverHash, 512) : null,
   pos: lyricMs(), dur: Math.round(durSec() * 1000), playing: !audioEl.paused, lyrics: lyricsShown() }; };
 // visual modes are immersive: only the visual; controls fade in on mouse move / tap and hide again
 let uiTimer = 0;
 function pokeUI() { np.classList.add('ui-on'); clearTimeout(uiTimer); uiTimer = setTimeout(() => np.classList.remove('ui-on'), 3200); }
 np.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && np.classList.contains('mode-milkdrop')) pokeUI(); });
+np.addEventListener('focusin', (e) => { if (np.classList.contains('mode-milkdrop') && e.target.matches(':focus-visible')) pokeUI(); }); // the keyboard finds them too
 $$('#milkdrop, #kagune, #verse').forEach((c) => c.addEventListener('click', () => { if (np.classList.contains('ui-on')) np.classList.remove('ui-on'); else pokeUI(); }));
 $('#dockNow').addEventListener('click', openNP);
 $$('.np-modes [data-mode]').forEach((b) => b.addEventListener('click', () => {

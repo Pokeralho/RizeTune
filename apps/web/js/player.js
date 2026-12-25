@@ -1187,21 +1187,24 @@ async function findLyric() {
 
 // ---------------------------------------------------------------- progress loop + seek (transform/clip only)
 let raf = 0;
-function tick() {
-  const d = durSec(), ms = posSec() * 1000, p = d ? Math.min(1, posSec() / d) : 0;
-  syncPlayingClass();
+function paintProgress(d, ms, p, mm) {
   // read every width first, then write (a read after a write forces a layout per bar, every frame)
   const bars = $$('.seek-track').filter((tr) => !tr.closest('.seek').classList.contains('dragging')).map((tr) => [tr, tr.clientWidth]);
   for (const [tr, w] of bars) { tr.style.setProperty('--p', p); tr.style.setProperty('--px', `${(p * w).toFixed(1)}px`); }
   $('.mini-progress')?.style.setProperty('--p', p);
   $('.eye')?.style.setProperty('--p', p); // Kakugan's Início (js/skins.js)
-  const mm = miniEl();
   const cur = fmt(ms);
   if (mm && !mm.hidden) { mm.querySelector('[data-mp-seek]')?.style.setProperty('--p', p); const mc = mm.querySelector('[data-mp-cur]'); if (mc && mc.textContent !== cur) mc.textContent = cur; }
   if (!$('.seek.dragging')) $$('[data-cur]').forEach((el) => { if (el.textContent !== cur) el.textContent = cur; });
+}
+function tick() {
+  const d = durSec(), ms = posSec() * 1000, p = d ? Math.min(1, posSec() / d) : 0;
+  syncPlayingClass();
+  const mm = miniEl(), mini = mm && !mm.hidden, np = $('#np');
+  if (mini || audio.paused || !np?.classList.contains('mode-milkdrop') || !np.classList.contains('open') || np.classList.contains('ui-on')) paintProgress(d, ms, p, mm); // nothing of it shows over a visualizer
   if (ab.on) loopCheck();
   syncLyrics(lyricMs());
-  drawLiveWave();
+  if (mini) drawLiveWave();
   if (audio.paused && !loadPending && performance.now() - wokeAt > 600) { raf = 0; return; } // paused: a last paint, then sleep
   raf = requestAnimationFrame(tick);
 }
@@ -1273,6 +1276,7 @@ function vizSize(canvas) {
   return [Math.round(w * k), Math.round(h * k)];
 }
 let vizRO = null;
+const breath = () => new Promise((r) => setTimeout(r, 30));
 export async function startVisualizer(canvas) {
   ensureGraph();
   if (!ctx) return toast(tr('Visualizador indisponível neste navegador'));
@@ -1284,6 +1288,7 @@ export async function startVisualizer(canvas) {
       await loadScript('https://cdn.jsdelivr.net/npm/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js');
     }
     if (gen !== vizGen) return; // closed / switched while the scripts were loading
+    if (!viz) { await breath(); if (gen !== vizGen) return; }
     const bc = window.butterchurn.default ?? window.butterchurn;
     const presetsLib = window.butterchurnPresets.default ?? window.butterchurnPresets;
     if (!vizPresets) { vizPresets = presetsLib.getPresets(); vizKeys = Object.keys(vizPresets); }
@@ -1293,8 +1298,9 @@ export async function startVisualizer(canvas) {
       viz = bc.createVisualizer(ctx, canvas, { width: w, height: h, pixelRatio: 1, textureRatio: 1 });
       viz.connectAudio(rgGain);
       vizCanvas = canvas;
+      await breath(); if (gen !== vizGen) return; // building it and its first picture take a while: not in the same frame
       nextPreset(0);
-    } else resizeVisualizer(canvas);
+    } else { resizeVisualizer(canvas); if (!vizLast) nextPreset(0); }
     // follow the real canvas size (fullscreen, window resize, the panel animating in)
     vizRO ??= new ResizeObserver(() => resizeVisualizer(vizCanvas));
     vizRO.observe(canvas);

@@ -7,7 +7,10 @@ import { startFlat, stopFlat } from './kagune2d.js';
 
 const ROUND = 20, CELLS = 420, DEPTH = 3.1; // points around a tentacle, cells adrift, distance of the camera
 
-/** Draws one state of the body. `null` when this browser has no WebGL 2. */
+/**
+ * Draws one state of the body. `null` when this browser has no WebGL 2. The graphics driver takes most of a second to
+ * prepare the shaders the first time: `ready()` says when it is done, without making the page wait; then `finish()` gives the painter.
+ */
 export function painter(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) return null;
@@ -15,13 +18,25 @@ export function painter(canvas) {
   const make = (vs, fs) => {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(type); gl.shaderSource(s, G.HEAD + src); gl.compileShader(s); gl.attachShader(p, s); p[type] = s; }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(p[gl.VERTEX_SHADER]) || gl.getShaderInfoLog(p[gl.FRAGMENT_SHADER]) || gl.getProgramInfoLog(p));
-    const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const k = gl.getActiveUniform(p, i).name; u[k.replace('[0]', '')] = gl.getUniformLocation(p, k); }
-    return { p, u };
+    gl.linkProgram(p); return p;
   };
-  const back = make(G.FULL_VS, G.BACK_FS), arm = make(G.ARM_VS, G.ARM_FS), cell = make(G.CELL_VS, G.CELL_FS);
-  const trail = make(G.FULL_VS, G.TRAIL_FS), down = make(G.FULL_VS, G.DOWN_FS), up = make(G.FULL_VS, G.UP_FS), final = make(G.FULL_VS, G.FINAL_FS);
+  const progs = [[G.FULL_VS, G.BACK_FS], [G.ARM_VS, G.ARM_FS], [G.CELL_VS, G.CELL_FS], [G.FULL_VS, G.TRAIL_FS], [G.FULL_VS, G.DOWN_FS], [G.FULL_VS, G.UP_FS], [G.FULL_VS, G.FINAL_FS]].map((x) => make(...x)); // all at once: the driver works on them side by side
+  const later = gl.getExtension('KHR_parallel_shader_compile');
+  const done = []; // reading a finished one back still takes a moment: one per call
+  const sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); // until the driver got here, any question about the shaders would wait for it
+  return { ready: () => {
+    if (!later || gl.isContextLost()) return true;
+    if (!done.length && gl.getSyncParameter(sent, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+    const p = progs[done.length]; if (p && gl.getProgramParameter(p, later.COMPLETION_STATUS_KHR)) done.push(check(gl, p));
+    return done.length === progs.length;
+  }, finish: () => build(gl, half, progs.map((p, i) => done[i] ?? check(gl, p))) };
+}
+function check(gl, p) {
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(p[gl.VERTEX_SHADER]) || gl.getShaderInfoLog(p[gl.FRAGMENT_SHADER]) || gl.getProgramInfoLog(p));
+  const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const k = gl.getActiveUniform(p, i).name; u[k.replace('[0]', '')] = gl.getUniformLocation(p, k); }
+  return { p, u };
+}
+function build(gl, half, [back, arm, cell, trail, down, up, final]) {
   const uv = new Float32Array((SEG + 1) * (ROUND + 1) * 2), idx = new Uint16Array(SEG * ROUND * 6);
   for (let k = 0, i = 0; k <= SEG; k++) for (let j = 0; j <= ROUND; j++) { uv[i++] = k; uv[i++] = j / ROUND; }
   for (let k = 0, i = 0; k < SEG; k++) for (let j = 0; j < ROUND; j++) { const a = k * (ROUND + 1) + j, b = a + ROUND + 1; idx.set([a, b, a + 1, a + 1, b, b + 1], i); i += 6; }
@@ -88,13 +103,21 @@ export function painter(canvas) {
 
 let raf = 0, stopIt = null;
 const gpus = new WeakMap(); // a canvas keeps its context for life: the painter too
+const get = (canvas) => { if (!gpus.has(canvas)) { let g; try { g = painter(canvas); } catch (e) { console.warn('kagune', e); g = null; } gpus.set(canvas, g); } return gpus.get(canvas); };
 let scale = 1;              // how much of the resolution this machine keeps up with: found once, kept while the page is open
 
 /** `rhythm()` gives the rhythm of this moment (null before the first play), `info()` the song: { title, artist, cover, pos, dur, playing }. */
 export function startKagune(canvas, rhythm, info) {
   stopKagune();
-  let gpu = gpus.get(canvas);
-  if (gpu === undefined) { try { gpu = painter(canvas); } catch (e) { console.warn('kagune', e); gpu = null; } gpus.set(canvas, gpu); }
+  let gpu = get(canvas);
+  if (gpu?.finish) {
+    let ok = true; try { ok = gpu.ready(); } catch { /* finish() says what is wrong */ }
+    if (!ok) { // the first time: look again every frame, the page stays alive meanwhile
+      const again = requestAnimationFrame(() => startKagune(canvas, rhythm, info)); stopIt = () => cancelAnimationFrame(again); return;
+    }
+    try { gpu = gpu.finish(); } catch (e) { console.warn('kagune', e); gpu = null; }
+    gpus.set(canvas, gpu);
+  }
   if (!gpu) { // a canvas that failed with WebGL may refuse a 2D context: draw on another
     const flat = canvas.nextElementSibling?.matches?.('.kagune-flat') ? canvas.nextElementSibling : Object.assign(document.createElement('canvas'), { className: 'milkdrop kagune-flat' });
     canvas.after(flat); startFlat(flat, rhythm, info); stopIt = () => { stopFlat(); flat.remove(); };
@@ -111,7 +134,7 @@ export function startKagune(canvas, rhythm, info) {
     if (key !== shown) {
       shown = key; card.firstChild.textContent = t.title ?? ''; card.lastChild.textContent = t.artist ?? '';
       art = false; pic.hidden = true;
-      if (t.cover) { pic.onload = () => { if (shown === key) { art = true; pic.hidden = false; } }; pic.src = t.cover; }
+      if (t.cover) { pic.onload = () => { if (shown === key) { art = true; pic.hidden = false; if (still) requestAnimationFrame(frame); } }; pic.src = t.cover; }
     }
     // the picture gets smaller on a machine that can't keep up, before the motion does: too slow, or not in step with the screen
     if (!still && gap > 0 && gap < 200 && gaps.push(gap) === 120) {

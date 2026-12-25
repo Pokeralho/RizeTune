@@ -546,7 +546,16 @@ body.in-jam .dock { border-top-color: var(--kakugan); }
   transition: filter 200ms linear, box-shadow var(--dur-cut) var(--ease-cut), transform var(--dur-cut) var(--ease-cut); }
 body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 .np-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: center; justify-items: start; max-width: 580px; min-width: 0; }
-@media (min-width: 861px) and (max-width: 1240px) { .np-info .controls-lg { flex-wrap: wrap; } }
+@media (min-width: 861px) and (max-width: 1240px) and (orientation: landscape) { .np-info .controls-lg { flex-wrap: wrap; } }
+@media (min-width: 861px) and (orientation: portrait) { /* a window standing up: the cover (or the lyrics) above, the song below */
+  .np-body { grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: clamp(28px, 4vh, 64px); }
+  .np-body .cover-lg { width: min(70vw, 54vh); }
+  .np-info { width: 100%; max-width: min(70vw, 760px); justify-items: stretch; } .np-info .np-badges { justify-content: flex-start; }
+  .np-info .controls-lg { justify-content: space-between; }
+  .np.mode-lyrics .np-body { grid-template-rows: minmax(0, 1fr) auto auto; align-content: stretch; }
+  .np-body > .lyrics-box.big { width: 100%; max-width: min(84vw, 860px); height: auto; max-height: none; min-height: 0; align-self: stretch; padding: 16vh 0; }
+  .np-body > .ly-time { position: static !important; justify-self: center; }
+}
 .np-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .np-info h2 { font: 700 clamp(40px, 4.6vw, 64px)/0.9 var(--font-display); text-transform: var(--title-case); letter-spacing: var(--title-track); margin-top: 6px; overflow-wrap: anywhere; }
 .np-info > p { color: var(--ink-2); font: 500 15px/1.4 var(--font-sans); letter-spacing: 0; }
@@ -733,6 +742,7 @@ body.pip-body { margin: 0; background: #0b0a0a; overflow: hidden; }
 /* ============================================================ toast: an inverted strip with a crimson tick */
 .toast { position: fixed; left: 50%; bottom: 108px; transform: translateX(-50%); z-index: 90; display: flex; gap: 10px; align-items: center; max-width: calc(100vw - 32px);
   min-height: 40px; padding: 8px 16px 8px 12px; background: var(--ink); color: var(--page); border-left: 4px solid var(--kakugan); font-size: 12.5px; animation: toast-in var(--dur-wipe) var(--ease-cut); border-radius: var(--r-lg); }
+body:has(.np.open) .toast { bottom: auto; top: 68px; } /* never over the player's own buttons */
 .toast .rt-mark { display: none; }
 .toast span { overflow: hidden; text-overflow: ellipsis; }
 .toast.error { background: var(--kakugan-btn); color: var(--on-kakugan); border-left-color: var(--ink); }
@@ -930,7 +940,7 @@ body.dropping::after { content: "Solte para enviar ao servidor"; position: fixed
   .shell, .shell.no-panel { grid-template-columns: 76px 0 minmax(0, 1fr) 0; }
   .index { display: none; }
   .dock { grid-template-columns: minmax(180px, 1fr) minmax(0, 1.5fr) auto; }
-  :root:not([data-skin="capa"]) .dock :is(.grade-ctl, .ab-ctl, [data-act="mini"]) { display: none; } /* they make room for the name; the three are in Now Playing or the song's menu */
+  :root:not([data-skin="capa"]) .dock :is(.grade-ctl, .ab-ctl, [data-act="eq"]) { display: none; } /* they make room for the name; the three are in Now Playing */
   :root:not([data-skin="capa"]) .vol-track { --vw: 48px; }
 }
 
@@ -1001,7 +1011,7 @@ body.dropping::after { content: "Solte para enviar ao servidor"; position: fixed
   .lyrics-box.big { max-height: none; padding: 20vh 0 20vh 16px; }
   .np-body > .ja-bar { left: 24px; }
   .np-body > .ly-time { position: static; justify-self: center; justify-content: center; flex-wrap: wrap; max-width: 100%; } .np-body > .ly-time button { padding: 0 8px; } .np-body > .ly-time .lt-all { margin-left: 0; } /* its own row, between the lyrics and the controls */
-  .toast { bottom: 140px; }
+  .toast { bottom: 140px; } body:has(.np.open) .toast { top: 112px; }
   .mini.floating { right: 12px; left: 12px; width: auto; bottom: 140px; }
   .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow-y: auto; }
   .login-art { min-height: 38vh; border-right: 0; border-bottom: 1px solid var(--rule-2); padding: 24px 20px; }
