@@ -392,7 +392,7 @@ fun FullscreenVideo() {
                     Icon(Ico.Lock, null, Modifier.size(20.dp), tint = Bone); Text(tr("Desbloquear", "Unlock"), style = Type.title.copy(color = Bone))
                 }
             }
-            else Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).displayCutoutPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+            else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.8f), 0.3f to Color.Black.copy(alpha = 0.4f), 0.65f to Color.Black.copy(alpha = 0.4f), 1f to Color.Black.copy(alpha = 0.8f))).displayCutoutPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconBtn(Ico.Down, tr("Sair da tela cheia", "Leave full screen"), tint = Bone, size = 48.dp) { WatchState.full = false }
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -422,7 +422,9 @@ fun FullscreenVideo() {
         }
         androidx.compose.animation.AnimatedVisibility(panel != null, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally(RizeMotion.sheet()) { it } + fadeIn(RizeMotion.tween(120)), exit = slideOutHorizontally(RizeMotion.sheet()) { it } + fadeOut(RizeMotion.tween(120))) {
             var shown by remember { mutableStateOf(panel) }; if (panel != null) shown = panel   // keeps its content while it leaves
-            Column(Modifier.fillMaxHeight().widthIn(max = 360.dp).fillMaxWidth(0.5f).background(Rize.Surface).pointerInput(Unit) { detectTapGestures { } }.displayCutoutPadding().padding(top = 14.dp)) {
+            val room = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+            Column(Modifier.fillMaxHeight().width(minOf(360, room * 85 / 100).dp).background(Rize.Surface).pointerInput(Unit) { detectTapGestures { } }
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End + WindowInsetsSides.Top)).padding(top = 14.dp)) {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { CardTitle(when (shown) { "chapters" -> tr("Capítulos", "Chapters"); "pace" -> tr("Velocidade", "Speed"); else -> tr("Qualidade", "Quality") }) }
                     IconBtn(Ico.Close, tr("Fechar", "Close"), tint = Rize.Text) { panel = null }

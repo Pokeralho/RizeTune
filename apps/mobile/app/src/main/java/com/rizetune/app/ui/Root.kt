@@ -89,6 +89,9 @@ fun Root() {
     val sharedMedia by Chat.sharedMedia.collectAsState()
     LaunchedEffect(sharedMedia) { if (sharedMedia.isNotEmpty() && nav.top != Route.Chats) nav.tab(Route.Chats) }
     val imeVisible = WindowInsets.isImeVisible
+    // a search field under the player would bring its keyboard back over it
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current; val covered = nav.nowPlaying
+    LaunchedEffect(covered) { if (covered) focus.clearFocus(true) }
     shared?.let { link ->
         if (!com.rizetune.app.data.ServerFeatures.ingest) LaunchedEffect(link) { app.store.sharedLink.value = null; app.store.toast.tryEmit(com.rizetune.app.data.ServerFeatures.DISABLED) }
         else ImportDialog(link) { id -> app.store.sharedLink.value = null; if (id != null) nav.go(Route.Playlist(id)) }

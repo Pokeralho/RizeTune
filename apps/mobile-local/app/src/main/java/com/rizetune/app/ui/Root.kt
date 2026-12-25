@@ -103,6 +103,9 @@ fun Root() {
     BackHandler(enabled = floats) { if (WatchState.canPip) openPip(act) else act?.moveTaskToBack(true) }
     BackHandler(enabled = nav.nowPlaying || nav.stack.size > 1) { nav.back() }
     val imeVisible = WindowInsets.isImeVisible
+    // a search field under the player would bring its keyboard back over it
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current; val covered = nav.nowPlaying || WatchState.full
+    LaunchedEffect(covered) { if (covered) focus.clearFocus(true) }
     UpdateDialog()
     // once, before the first look at the library: which folders hold music (WhatsApp audio, recordings… start unticked)
     var pickFolders by remember { mutableStateOf(app.api.folderRules == null) }

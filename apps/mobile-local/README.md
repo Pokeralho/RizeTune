@@ -11,7 +11,10 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
   the web view's private storage on the phone and is sent only to `www.youtube.com`, to read the account's history, likes and playlists
   (`data/YouTubeAccount.kt`) for Home. It is not used to play songs. Signing out in Settings deletes it.
 - Songs whose files name no real album ("Download", "Músicas") are listed as single songs, by title or artist, instead of fake albums.
-- Lyrics: LRCLIB straight from the phone (optional, can be turned off in Ajustes) with a local cache.
+- Lyrics: LRCLIB straight from the phone (optional, can be turned off in Ajustes) with a local cache. A small neural net on the phone
+  (`data/Hear.kt`, `data/Ear.kt`, `assets/voice.bin`) finds where the singer starts each line and moves the lyrics there; when it is not
+  sure, they stay as they came. The next song is prepared while the current one plays. Internet songs are downloaded once more for this
+  (about 3 to 4 MB each), so it waits for a connection that is not metered.
 - **Frequência** (search) looks in the library and on the internet straight from the phone: Deezer catalogue (metadata and covers) plus
   YouTube Music audio through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). Play listens right away
   without saving; download saves to `Music/RizeTune` (clean metadata is kept in the app's `downloads.json`, because YouTube files have no tags).
@@ -24,8 +27,11 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
   the taps and swipes of the cover and the mini player. Strokes are compared by shape and direction, whatever their size.
 - Artist and album pages (`ui/Web.kt`, `data/WebArtists.kt`): what is on the phone first, then popular songs, albums and similar artists
   from Deezer's public catalogue, played from the internet.
-- Video (`ui/Watch.kt`, `playback/Picture.kt`): podcasts and songs that come from a video can be watched, also in full screen. The picture
-  is fetched only while it is on the screen (up to 720p, 480p on mobile data); with the app in the background only the sound goes on.
+- Video (`ui/Watch.kt`, `ui/WatchControls.kt`, `playback/Picture.kt`): podcasts and songs that come from a video can be watched, with
+  chapters, subtitles, speed and quality. Full screen adds a lock, a fill mode, double tap to skip, hold for 2×, and brightness and
+  volume by sliding. Closing the player leaves a mini player; leaving the app leaves a floating window. The picture is fetched only
+  while it is on the screen (up to 720p, 480p on mobile data, unless you pick another). Settings > Video turns off the mini player, the
+  window or all video.
 - Podcasts (`ui/Podcasts.kt`): files Android marks as podcasts and long talk episodes of the account have their own shelf and Library
   tab, stay out of the music, and go on from where they stopped. Account playlists that do not look like music are left out of Home
   (`listKind` in `data/YouTubePages.kt`); Settings can show them.

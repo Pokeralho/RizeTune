@@ -12,7 +12,10 @@ No celular aparece como **RizeTune**; instala ao lado do app do servidor (`appli
   playlists da conta (`data/YouTubeAccount.kt`) para o Início. Ela não é usada para tocar músicas. Sair da conta em Ajustes apaga a sessão.
 - Músicas cujos arquivos não dizem um álbum de verdade ("Download", "Músicas") aparecem como faixas avulsas, pelo título ou pelo artista,
   em vez de álbuns falsos.
-- Letras: LRCLIB direto do celular (opcional, desligável em Ajustes) com cache local.
+- Letras: LRCLIB direto do celular (opcional, desligável em Ajustes) com cache local. Uma pequena rede neural no celular
+  (`data/Hear.kt`, `data/Ear.kt`, `assets/voice.bin`) acha onde a voz começa cada verso e leva a letra para lá; sem certeza, a letra
+  fica como veio. A próxima música é preparada enquanto a atual toca. As músicas da internet são baixadas mais uma vez para isso
+  (cerca de 3 a 4 MB cada), por isso ele espera uma conexão sem limite de dados.
 - **Frequência** busca no acervo e na internet direto do celular: catálogo Deezer (metadados/capas) + áudio do YouTube Music via
   [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). ▶ ouve na hora sem salvar; ⇩ salva em `Música/RizeTune`
   (metadados limpos guardados em `downloads.json` do app, já que o arquivo do YouTube vem sem tags).
@@ -25,8 +28,11 @@ No celular aparece como **RizeTune**; instala ao lado do app do servidor (`appli
   e arrastos da capa e do mini player. Os traços são comparados pela forma e pelo sentido, de qualquer tamanho.
 - Páginas de artista e de álbum (`ui/Web.kt`, `data/WebArtists.kt`): primeiro o que está no celular, depois as músicas populares, os álbuns e
   os artistas parecidos do catálogo público do Deezer, tocados pela internet.
-- Vídeo (`ui/Watch.kt`, `playback/Picture.kt`): podcasts e músicas que vêm de um vídeo podem ser assistidos, também em tela cheia. A imagem
-  só é baixada enquanto está na tela (até 720p, ou 480p nos dados móveis); com o app em segundo plano, só o áudio continua.
+- Vídeo (`ui/Watch.kt`, `ui/WatchControls.kt`, `playback/Picture.kt`): podcasts e músicas que vêm de um vídeo podem ser assistidos, com
+  capítulos, legendas, velocidade e qualidade. A tela cheia tem bloqueio, modo de preencher, toque duplo para pular, segurar para 2×, e
+  brilho e volume deslizando o dedo. Fechar o player deixa um mini player; sair do app deixa uma janela flutuante. A imagem só é baixada
+  enquanto está na tela (até 720p, ou 480p nos dados móveis, se você não escolher outra). Ajustes > Vídeo desliga o mini player, a
+  janela ou todo o vídeo.
 - Podcasts (`ui/Podcasts.kt`): os arquivos que o Android marca como podcast e os episódios longos da conta têm prateleira e aba próprias,
   ficam fora das músicas e continuam de onde pararam. As playlists da conta que não parecem de música ficam fora do Início (`listKind`
   em `data/YouTubePages.kt`); Ajustes pode mostrá-las.

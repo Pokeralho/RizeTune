@@ -459,7 +459,7 @@ fun SearchScreen() {
                 AccentButton(tr("⇣ Importar playlist", "⇣ Import playlist")) { ImportState.open(pasted) }
             }
         }
-        else if (q.isBlank()) item { EmptyState(tr("Busque músicas, artistas e álbuns — ou cole o link de uma\nplaylist do Spotify, Deezer, Apple Music e outros.", "Search for songs, artists and albums, or paste the link of a\nplaylist from Spotify, Deezer, Apple Music and others.")) }
+        else if (q.isBlank()) item { EmptyState(tr("Busque músicas, artistas e álbuns — ou cole o link de uma playlist do Spotify, Deezer, Apple Music e outros.", "Search for songs, artists and albums, or paste the link of a playlist from Spotify, Deezer, Apple Music and others.")) }
         r?.let {
             if (it.tracks.isNotEmpty()) {
                 item { SectionHeader(tr("Faixas · ${it.tracks.size}", "Songs · ${it.tracks.size}")) }

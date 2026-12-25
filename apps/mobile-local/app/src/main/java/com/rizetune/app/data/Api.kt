@@ -478,6 +478,7 @@ class Api(private val session: Session, private val ctx: Context) {
 
     /** The song's lyrics; the Now Playing screen and the prefetch on track change share one lookup. */
     suspend fun lyrics(t: Track): Lyrics {
+        if (t.podcast) return Lyrics(false, emptyList(), "talk")   // nobody sings: nothing to look for
         val key = lyricsKey(t.artist.name, t.title, t.durationMs)
         lyricsMem.get(key)?.let { return it }
         val d = lyricsJobs.computeIfAbsent(key) { bg.async(start = CoroutineStart.LAZY) { loadLyrics(t, key) } }
