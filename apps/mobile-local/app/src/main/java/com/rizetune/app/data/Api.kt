@@ -42,7 +42,7 @@ import kotlin.math.abs
 
 /** How songs are matched to lyrics (LyricMatch.kt); answers kept by older rules are asked again. */
 private const val PLACED = 1 // raise it when the rules of Hear.kt or LyricCut.kt get better: every song is placed again
-private const val LYRICS_RULES = 2
+private const val LYRICS_RULES = 3
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -530,7 +530,7 @@ class Api(private val session: Session, private val ctx: Context) {
         var text = k.getString("text"); var best = place(text, k.optDouble("made", 0.0))
         if (best == null && !k.optBoolean("picked") && onlineLyrics) { // these don't fit, or have no times: another timed version may
             val lrc = Lrclib(); val artist = t.artist.name.takeUnless { it == NO_ARTIST.pt }
-            for (v in timedVersions(lrc.get("search", mapOf("q" to searchWords(t.title, artist))), t.title, artist, heard?.secs ?: (t.durationMs / 1000.0).takeIf { it > 0 }))
+            for (v in findTimed(t.title, artist, heard?.secs ?: (t.durationMs / 1000.0).takeIf { it > 0 }) { lrc.get("search", it) })
                 place(v.text, v.secs)?.takeIf { it.lead > (best?.lead ?: 0f) }?.let { best = it; text = v.text }
             if (lrc.failed && best == null) return
         }
@@ -561,7 +561,7 @@ class Api(private val session: Session, private val ctx: Context) {
         localLyrics(t)?.let { return parseLrc(it, LYRICS_FILE) }
         // timed lyrics stay; plain ones may get their times later, missing ones may appear (LRCLIB keeps growing)
         val age = System.currentTimeMillis() - (kept?.optLong("at") ?: 0)
-        if (kept?.optInt("v") == LYRICS_RULES && (old?.synced == true || age < (if (old != null) 7 else 1) * 86_400_000L)) return old ?: Lyrics(false, emptyList(), "none")
+        if ((kept?.optInt("v") == LYRICS_RULES || kept?.optInt("v") == 2 && old != null) && (old?.synced == true || age < (if (old != null) 7 else 1) * 86_400_000L)) return old ?: Lyrics(false, emptyList(), "none")
         if (!onlineLyrics) return old ?: Lyrics(false, emptyList(), "off")
         val lrc = Lrclib(); val album = t.album.title.takeUnless { it == NO_ALBUM.pt || it == t.title }
         val secs = (t.durationMs / 1000).takeIf { it > 0 }
@@ -578,7 +578,7 @@ class Api(private val session: Session, private val ctx: Context) {
 
     /** What LRCLIB has for the words the user typed. */
     suspend fun searchLyrics(t: Track, q: String): List<LyricChoice> = withContext(Dispatchers.IO) {
-        val lrc = Lrclib(); val hits = lrc.get("search", mapOf("q" to q))
+        val lrc = Lrclib(); val hits = searchTyped(q, t.title, t.artist.name.takeUnless { it == NO_ARTIST.pt }) { lrc.get("search", it) }
         if (hits.isEmpty() && lrc.failed) throw ApiException(503, tr("Sem conexão para buscar a letra", "No connection to look for the lyrics"))
         lyricChoices(hits, t.durationMs / 1000.0)
     }

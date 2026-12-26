@@ -38,7 +38,10 @@ fun cleanTitle(s: String): String = tidy(s.replace(GROUP) { if (junk(it.value)) 
 private fun bare(s: String) = tidy(s.replace(GROUP, "")).ifEmpty { s }
 private fun joined(s: String?) = words(s.orEmpty()).joinToString("")
 private fun phrase(s: String) = " ${words(s).joinToString(" ")} "
-private fun mainArtist(a: String) = tidy(a.split(OTHERS, 2).first().replace(CHANNEL, ""))
+private val APART = Regex("""(?<![\p{L}\p{N}])\p{L}(?: \p{L}){2,}(?![\p{L}\p{N}])""")
+/** "k o d a" → "koda": names written with their letters apart. */
+private fun close(s: String) = s.replace(APART) { it.value.replace(" ", "") }
+private fun mainArtist(a: String) = close(tidy(a.split(OTHERS, 2).first().replace(CHANNEL, "")))
 
 /** Whether two artist names share someone: the same main artist, or one named whole inside the other. */
 private fun sameArtist(a: String, b: String): Boolean {
@@ -68,9 +71,10 @@ fun lyricNames(title: String, artist: String?): List<LyricName> {
 
 /** The words to look a song up with by hand: its shortest name, without what an upload adds. */
 fun searchWords(title: String, artist: String?): String {
-    val names = lyricNames(title, artist); val first = names.firstOrNull() ?: return ""
-    return listOfNotNull(first.artist, names.filter { it.artist == first.artist }.minBy { it.title.length }.title).joinToString(" ")
+    val first = lyricNames(title, artist).firstOrNull() ?: return ""
+    return listOfNotNull(first.artist, shortTitle(title, artist)).joinToString(" ")
 }
+private fun shortTitle(title: String, artist: String?): String = lyricNames(title, artist).let { l -> l.filter { it.artist == l[0].artist }.minByOrNull { it.title.length }?.title.orEmpty() }
 
 /** Timed lyrics without their times: the words of another edit of the song, whose times would be wrong here. */
 fun untimed(lrc: String): String = parseLrc(lrc).lines.joinToString("\n") { it.text }
@@ -113,8 +117,20 @@ fun findLyrics(title: String, artist: String?, secs: Double?, exact: (LyricName)
         pickLyrics(hits, n, secs)?.let { if (best == null || it.cost < best!!.cost) best = it }
         if (best != null) return best
     }
-    return best
+    // the artist's name may carry more than the name ("Acústico Fulano"), which finds nothing: by the title alone, then the artist is compared
+    if (best != null || first.artist == null) return best
+    val hits = search(mapOf("track_name" to shortTitle(title, artist)))
+    return names.filter { it.artist != null }.mapNotNull { pickLyrics(hits, it, secs) }.minByOrNull { it.cost }
 }
+
+/** The timed versions there are of a song: by artist and title, then by the title alone. */
+fun findTimed(title: String, artist: String?, secs: Double?, search: (Map<String, String>) -> List<LyricHit>): List<LyricFound> =
+    timedVersions(search(mapOf("q" to searchWords(title, artist))), title, artist, secs).ifEmpty {
+        if (artist == null) emptyList() else timedVersions(search(mapOf("track_name" to shortTitle(title, artist))), title, artist, secs) }
+
+/** The answers for words typed by hand. An artist written in another way hides the song: when nothing comes, the title of the song playing is asked alone. */
+fun searchTyped(q: String, title: String, artist: String?, search: (Map<String, String>) -> List<LyricHit>): List<LyricHit> = search(mapOf("q" to close(q))).ifEmpty {
+    val t = shortTitle(title, artist); if (t.isNotEmpty() && words(close(q)).containsAll(words(t))) search(mapOf("track_name" to t)) else emptyList() }
 
 /** Every timed version of a song in the answers, whatever its length, the likeliest first. */
 fun timedVersions(hits: List<LyricHit>, title: String, artist: String?, secs: Double?, most: Int = 6): List<LyricFound> {

@@ -62,7 +62,9 @@ const tidy = (s) => s.replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/["“”„«»
 export const cleanTitle = (s) => tidy(String(s ?? '').replace(/\s*[([][^()[\]]*[)\]]/g, (b) => (JUNK.test(b) ? '' : b)).replace(TAIL, '')) || String(s ?? '').trim();
 const bare = (s) => tidy(s.replace(/\s*[([][^()[\]]*[)\]]/g, '')) || s;
 const joined = (s) => words(s).join('');
-const mainArtist = (a) => tidy(String(a ?? '').split(/,|&|;|\/| x | feat\.? | ft\.? | part\. | e (?=[A-ZÀ-Ú])/i)[0].replace(CHANNEL, ''));
+/** "k o d a" → "koda": names written with their letters apart. */
+const close = (s) => s.replace(/(?<![\p{L}\p{N}])\p{L}(?: \p{L}){2,}(?![\p{L}\p{N}])/gu, (m) => m.replace(/ /g, ''));
+const mainArtist = (a) => close(tidy(String(a ?? '').split(/,|&|;|\/| x | feat\.? | ft\.? | part\. | e (?=[A-ZÀ-Ú])/i)[0].replace(CHANNEL, '')));
 /** Whether two artist names share someone: the same main artist, or one named whole inside the other. */
 function sameArtist(a, b) {
   const x = joined(mainArtist(a)), y = joined(mainArtist(b));
@@ -92,10 +94,13 @@ export function lyricNames(title, artist) {
 
 /** The words to look a song up with by hand: its shortest name, without what an upload adds. */
 export function searchWords(title, artist) {
-  const [first, ...rest] = lyricNames(title, artist); if (!first) return '';
-  const t = rest.filter((n) => n.artist === first.artist).reduce((a, n) => (n.title.length < a.length ? n.title : a), first.title);
-  return [first.artist, t].filter(Boolean).join(' ');
+  const first = lyricNames(title, artist)[0]; if (!first) return '';
+  return [first.artist, shortTitle(title, artist)].filter(Boolean).join(' ');
 }
+const shortTitle = (title, artist) => {
+  const [first, ...rest] = lyricNames(title, artist); if (!first) return '';
+  return rest.filter((n) => n.artist === first.artist).reduce((a, n) => (n.title.length < a.length ? n.title : a), first.title);
+};
 
 export const lyricText = (h) => h?.syncedLyrics || h?.plainLyrics || (h?.instrumental ? '[00:00.00]♪ (instrumental)' : null);
 /** Timed lyrics without their times: the words of another edit of the song, whose times would be wrong here. */
@@ -156,7 +161,23 @@ export async function findLyrics(get, { title, artist, album, secs }) {
     if (hit && (!best || hit.cost < best.cost)) best = hit;
     if (best) return best;
   }
-  return best;
+  // the artist's name may carry more than the name ("Acústico Fulano"), which finds nothing: by the title alone, then the artist is compared
+  const t = first?.artist && shortTitle(title, artist), hits = t ? await get('search', { track_name: t }) : null;
+  return hits ? names.map((n) => (n.artist ? pickLyrics(hits, { ...n, secs }) : null)).filter(Boolean).sort((a, b) => a.cost - b.cost)[0] ?? null : best;
+}
+
+/** The timed versions LRCLIB has of a song: by artist and title, then by the title alone. */
+export async function findTimed(get, name) {
+  const found = timedVersions(await get('search', { q: searchWords(name.title, name.artist) }), name);
+  const t = !found.length && name.artist && shortTitle(name.title, name.artist);
+  return t ? timedVersions(await get('search', { track_name: t }), name) : found;
+}
+
+/** The answers for words typed by hand. An artist LRCLIB writes in another way hides the song: when nothing comes, the title of the song playing is asked alone. */
+export async function searchTyped(get, q, { title, artist }) {
+  const hits = await get('search', { q: close(q) }); if (hits?.length) return hits;
+  const t = shortTitle(title, artist), has = new Set(words(close(q)));
+  return t && words(t).every((w) => has.has(w)) ? (await get('search', { track_name: t })) ?? hits : hits;
 }
 
 /** Search answers as a list to pick from: timed ones of the right length first. Times that don't fit this cut are dropped. */

@@ -176,3 +176,11 @@ test('restore coverage: counts the backup songs found here, internet songs aside
   assert.deepEqual(L.restoreCoverage(b, []), { found: 0, total: 3 });
   assert.deepEqual(L.restoreCoverage({ app: 'rizetune-local', likes: [{ id: -5, o }] }, []), { found: 0, total: 0 });
 });
+
+test('an upload called after a kind of recording keeps the artist of its channel', () => {
+  const w = (title, channel) => { const r = on.wantFromYt({ id: 'x', title, channel }); return `${r.artist} / ${r.title}`; };
+  assert.equal(w('Acústico Fulano - Botas de Vidro', 'F u l a n o'), 'Fulano / Botas de Vidro (Acústico)');
+  assert.equal(w('Fulano Ao Vivo - Botas de Vidro (Clipe Oficial)', 'Fulano Oficial'), 'Fulano / Botas de Vidro (Ao Vivo)');
+  assert.equal(w('Live Band - Song', 'Live Band'), 'Live Band / Song'); // the word is part of the name
+  assert.equal(w('Acoustic Band - Song', 'Some Label'), 'Acoustic Band / Song');
+});

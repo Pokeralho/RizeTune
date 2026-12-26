@@ -117,6 +117,7 @@ private val NOT_MUSIC = Regex("""\b(podcast|gameplay|trailer|teaser|review|react
 private val CHANNEL_NOISE = Regex("""\b(official|oficial|music|records|tv|channel|canal)\b""", RegexOption.IGNORE_CASE)
 private val GUESTS = Regex("""\s*,\s*|\s+(?:feat\.?|ft\.?|featuring|part\.?|x)\s+""", RegexOption.IGNORE_CASE)
 private val SEP = Regex("""\s[-–—]\s""")
+private val KIND = Regex("""^(ac[uú]stico|acoustic|ao vivo|live)\s+|\s+(ac[uú]stico|acoustic|ao vivo|live)$""", RegexOption.IGNORE_CASE)
 private fun glued(s: String) = words(s).joinToString("")
 
 /** Artist and title of a video: "Artist - Title (Official Video)", or the other way round when the channel says so. */
@@ -124,6 +125,9 @@ fun artistAndTitle(y: YtItem): Pair<String, String> {
     val parts = y.title.split(SEP, limit = 2).map { p -> p.replace(CLIP_TAG, "").trim().ifEmpty { p.trim() } }
     if (parts.size < 2) return y.channel.removeSuffix(" - Topic") to y.title.replace(CLIP_TAG, "").trim().ifEmpty { y.title }
     val ch = glued(y.channel.removeSuffix(" - Topic").replace(CHANNEL_NOISE, " "))
+    // "Acústico Fulano - Song" on Fulano's channel: the artist is Fulano
+    val name = parts[0].replace(KIND, "").trim()
+    if (name != parts[0] && glued(name).isNotEmpty() && glued(name) == ch) return name to "${parts[1]} (${KIND.find(parts[0])!!.value.trim()})"
     return if (ch.isNotEmpty() && ch in glued(parts[1]) && ch !in glued(parts[0])) parts[1] to parts[0] else parts[0] to parts[1]
 }
 

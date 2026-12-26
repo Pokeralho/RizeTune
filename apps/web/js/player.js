@@ -1093,7 +1093,7 @@ function jaPaint(on, state = 'none') {
 /** Brings the line being sung to its place in a lyrics box, unless the user is reading around. */
 function centerLine(box, smooth) {
   const act = box.children[Math.max(0, lyricIdx)];
-  if (act && Date.now() > userScrollUntil && box.offsetParent) box.scrollTo({ top: act.offsetTop - box.clientHeight * 0.38, behavior: smooth && !calm() ? 'smooth' : 'auto' });
+  if (act && Date.now() > userScrollUntil && box.offsetParent) box.scrollTo({ top: box.scrollTop + act.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.38, behavior: smooth && !calm() ? 'smooth' : 'auto' });
 }
 // a lyrics box that has just been opened (or resized) starts at the line being sung, not at the top
 const boxSizes = new ResizeObserver((es) => { for (const { target } of es) if (lyrics?.synced && lyricIdx >= 0) centerLine(target, false); });

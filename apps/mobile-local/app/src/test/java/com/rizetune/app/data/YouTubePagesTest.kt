@@ -72,6 +72,8 @@ class YouTubePagesTest {
         assertEquals("Band" to "Song", artistAndTitle(y("Band - Song (Official Video)", "Label")))
         assertEquals("Band, Other" to "SONG", artistAndTitle(y("SONG (Video Oficial) - Band, Other", "Band")))
         assertEquals("Band" to "Song (Live)", artistAndTitle(y("Song (Live)", "Band - Topic")))
+        assertEquals("Band" to "Song (Acústico)", artistAndTitle(y("Acústico Band - Song", "B a n d")))
+        assertEquals("Live Band" to "Song", artistAndTitle(y("Live Band - Song", "Live Band")))   // the word is part of the name
         assertEquals("Band" to "FN ft. X", artistAndTitle(y("Band - FN ( Video Lyric ) ft. X", "Band")))
     }
 

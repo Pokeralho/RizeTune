@@ -1005,7 +1005,6 @@ export default {
   'Entrar': 'Log in',
   'Equalizador': 'Equalizer',
   'Expandir': 'Expand',
-  'Fechar a fila': 'Close the queue',
   'Fila e letras': 'Queue and lyrics',
   'Letra ⇄ onda': 'Lyrics ⇄ wave',
   'Letras ao lado': 'Lyrics on the side',

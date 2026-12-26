@@ -190,12 +190,10 @@ body.playing .eye-b i { transform: none; }
   :is([data-skin="sintonia"], [data-skin="capa"]) .nav-badge { position: static; margin-left: 6px; }
   [data-skin="sintonia"] .view-inner { max-width: 1480px; margin-inline: auto; }
   [data-skin="sintonia"] .dock { border-top: 0; padding-inline: clamp(12px, 2vw, 28px); }
-  /* the queue is a drawer at any width */
-  :is([data-skin="sintonia"], [data-skin="capa"]) .shell .panel { position: fixed; top: 0; right: 0; bottom: 88px; width: 340px; z-index: 10; visibility: hidden; transform: translateX(100%); background: var(--sheet); border-left: 1px solid var(--rule);
-    transition: transform var(--dur-sheet) var(--ease-cut), visibility 0s linear var(--dur-sheet); }
-  [data-skin="capa"] .shell .panel { bottom: 0; }
-  :is([data-skin="sintonia"], [data-skin="capa"]) .shell.panel-open .panel { transform: none; visibility: visible; box-shadow: var(--pop-shadow); transition: transform var(--dur-sheet) var(--ease-cut), visibility 0s; }
-  :is([data-skin="sintonia"], [data-skin="capa"]) .panel-h .panel-close { display: inline-grid; margin-left: 8px; }
+  /* the queue opens on demand at any width: in the page's place, or beside it where both fit (below) */
+  :is([data-skin="sintonia"], [data-skin="capa"]) .shell .panel { grid-area: view; visibility: hidden; background: var(--sheet); }
+  :is([data-skin="sintonia"], [data-skin="capa"]) .shell.panel-open .panel { visibility: visible; }
+  :is([data-skin="sintonia"], [data-skin="capa"]) .shell.panel-open .view { visibility: hidden; }
 }
 
 /* ============================================================ CAPA: the player is a page in the cover's colour (--cap: js/player.js) */
@@ -277,6 +275,20 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] .dock-meta .t1 { font-size: clamp(28px, 4.6vw, 60px); -webkit-line-clamp: 2; }
   [data-skin="capa"] .dock-now-wrap > .ctl { grid-row: 1; }
   [data-skin="capa"] .dock-center, [data-skin="capa"] .dock-right { grid-column: 1 / -1; }
+}
+/* the open panel beside the page, where the page keeps at least 580 px */
+@media (min-width: 1000px) {
+  [data-skin="sintonia"] .shell.panel-open { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "spine spine" "view panel" "dock dock"; }
+  [data-skin="sintonia"] .shell.panel-open .panel { grid-area: panel; } [data-skin="sintonia"] .shell.panel-open .view { visibility: visible; }
+}
+@media (min-width: 1400px) and (orientation: landscape) {
+  [data-skin="capa"] .shell.panel-open { grid-template-columns: clamp(300px, 34vw, 500px) minmax(0, 1fr) 340px; grid-template-areas: "dock spine spine" "dock view panel"; }
+}
+@media (min-width: 1000px) and (orientation: portrait) {
+  [data-skin="capa"] .shell.panel-open { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "dock dock" "spine spine" "view panel"; }
+}
+@media (min-width: 1400px) and (orientation: landscape), (min-width: 1000px) and (orientation: portrait) {
+  [data-skin="capa"] .shell.panel-open .panel { grid-area: panel; } [data-skin="capa"] .shell.panel-open .view { visibility: visible; }
 }
 /* nine songs, the first one worth four: 3 x 4, 4 x 3 or 6 x 2 places, always a full rectangle */
 @container view (min-width: 1040px) { [data-skin="capa"] .dsc .shelf-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

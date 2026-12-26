@@ -41,6 +41,20 @@ class LyricMatchTest {
         assertNull(findLyrics("Nada", "X", 100.0, { emptyList() }) { emptyList() })
     }
 
+    @Test fun anArtistWrittenInAnotherWayDoesNotHideTheSong() {
+        val db = listOf(hit("Botas de Vidro", "Fulano", 137, "[00:01.00]verso", "verso"), hit("Botas de Vidro", "Outra Pessoa", 166, plain = "errada"))
+        // like LRCLIB: every word has to be there
+        val search = { q: Map<String, String> -> db.filter { h -> words("${h.artist} ${h.title}").containsAll(words(q.values.joinToString(" "))) } }
+        for (a in listOf("Acústico Fulano", "F u l a n o", "Fulano Ao Vivo - Topic")) {
+            assertEquals(a, "verso", findLyrics("Botas de Vidro", a, 166.0, { emptyList() }, search)?.text)
+            assertEquals(a, 137.0, findTimed("Botas de Vidro", a, 166.0, search).first().secs, 0.0)
+            assertEquals(a, "Fulano", searchTyped("$a Botas de Vidro", "Botas de Vidro", a, search).first().artist)
+        }
+        assertEquals("Fulano Botas de Vidro", searchWords("Botas de Vidro", "F u l a n o"))
+        assertNull(findLyrics("Botas de Vidro", "Beltrano", 137.0, { emptyList() }, search))   // someone else's song stays out
+        assertTrue(searchTyped("outra coisa", "Botas de Vidro", "Fulano", search).isEmpty())
+    }
+
     @Test fun theListToPickFrom() {
         val l = lyricChoices(listOf(hit("A", "B", 100, plain = "p"), hit("A", "B", 200, "[00:01.00]longe"), hit("A", "B", 101, "[00:01.00]t"), hit("vazia", "", 0)), 100.0)
         assertEquals(listOf(true to "[00:01.00]t", false to "p", false to "longe"), l.map { it.synced to it.text })

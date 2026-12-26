@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { score, rank, friendly, titleWords, artistWords, MAX_SCORE } from '../../apps/web/local/match.js';
-import { parseLrc, pickLyrics, lyricNames, searchWords, findLyrics, choices, cleanTitle } from '../../apps/web/local/lrc.js';
+import { parseLrc, pickLyrics, lyricNames, searchWords, findLyrics, findTimed, searchTyped, choices, cleanTitle } from '../../apps/web/local/lrc.js';
 
 const yt = (title, channel, sec, extra = {}) => ({ title, channel, durationMs: sec * 1000, url: `https://www.youtube.com/watch?v=${title.length}`, ...extra });
 
@@ -151,6 +151,20 @@ test('lyrics: looks on with the other names, and tells "none" from "no answer"',
   assert.equal((await findLyrics(get, { title: 'VMZ - REDENTO (Ichigo) ft. Rodrigo Zin', artist: 'VMZ', secs: 290 })).text, 'letra');
   assert.ok(asked.length <= 6);
   assert.equal(await findLyrics(async () => null, { title: 'Nada', artist: 'X', secs: 100 }), null);
+});
+test('lyrics: an artist written in another way does not hide the song', async () => {
+  const db = [{ trackName: 'Botas de Vidro', artistName: 'Fulano', duration: 137, syncedLyrics: '[00:01.00]verso', plainLyrics: 'verso' }, { trackName: 'Botas de Vidro', artistName: 'Outra Pessoa', duration: 166, plainLyrics: 'errada' }];
+  const has = (q, h) => words(q).every((w) => words(`${h.artistName} ${h.trackName}`).includes(w)); // like LRCLIB: every word has to be there
+  const get = async (path, q) => (path === 'search' ? db.filter((h) => has([q.track_name, q.artist_name, q.q].filter(Boolean).join(' '), h)) : null);
+  const words = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/);
+  for (const artist of ['Acústico Fulano', 'F u l a n o', 'Fulano Ao Vivo - Topic']) {
+    assert.equal((await findLyrics(get, { title: 'Botas de Vidro', artist, secs: 166 }))?.text, 'verso', artist);
+    assert.equal((await findTimed(get, { title: 'Botas de Vidro', artist, secs: 166 }))[0]?.secs, 137, artist);
+    assert.equal((await searchTyped(get, `${artist} Botas de Vidro`, { title: 'Botas de Vidro', artist }))[0].artistName, 'Fulano', artist);
+  }
+  assert.equal(searchWords('Botas de Vidro', 'F u l a n o'), 'Fulano Botas de Vidro');
+  assert.equal(await findLyrics(get, { title: 'Botas de Vidro', artist: 'Beltrano', secs: 137 }), null); // someone else's song stays out
+  assert.deepEqual(await searchTyped(get, 'outra coisa', { title: 'Botas de Vidro', artist: 'Fulano' }), []);
 });
 test('lyrics: the list to pick from puts the timed ones that fit first', () => {
   const l = choices([{ trackName: 'A', artistName: 'B', duration: 100, plainLyrics: 'p' }, { trackName: 'A', artistName: 'B', duration: 200, syncedLyrics: '[00:01.00]longe' }, { trackName: 'A', artistName: 'B', duration: 101, syncedLyrics: '[00:01.00]t' }, { trackName: 'vazia' }], 100);

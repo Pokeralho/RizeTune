@@ -96,7 +96,7 @@ $('#queueList').addEventListener('click', (e) => {
   if (li && +li.dataset.qpos !== P.pos) jumpTo(+li.dataset.qpos);
 });
 // the side panel shows the queue or the synced lyrics; the dock has one button for each
-const narrowPanel = () => matchMedia('(max-width: 1240px)').matches || ['sintonia', 'capa'].includes(skin()); // there the queue is a drawer at any width
+const narrowPanel = () => matchMedia('(max-width: 1240px)').matches || ['sintonia', 'capa'].includes(skin()); // there the panel opens on demand at any width
 const panelShown = () => (narrowPanel() ? $('.shell').classList.contains('panel-open') : !$('.shell').classList.contains('no-panel'));
 function setPanelTab(tab) {
   $$('[data-ptab]').forEach((x) => x.setAttribute('aria-selected', x.dataset.ptab === tab));
@@ -438,7 +438,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || document.querySelector('.modal-wrap')) return;
   if (narrowPanel() && $('.shell').classList.contains('panel-open')) closeSheet(); else if (np.classList.contains('open')) closeNP();
 });
-window.addEventListener('hashchange', () => { if (matchMedia('(max-width: 860px)').matches) closeSheet(); });
+// the open panel hides the page (phones, narrow windows): going to a page shows it, even the one that was already there
+const pageHidden = () => matchMedia('(max-width: 860px)').matches || getComputedStyle($('#view')).visibility === 'hidden';
+window.addEventListener('hashchange', () => { if (pageHidden()) closeSheet(); });
+document.addEventListener('click', (e) => { if (e.target.closest('.shell a[href^="#/"]') && $('.shell').classList.contains('panel-open') && pageHidden()) closeSheet(); });
 $('#dockNow').addEventListener('contextmenu', (e) => { const t = current(); if (t) { e.preventDefault(); trackMenu(e.currentTarget, t, '_'); } });
 
 // PWA shell cache

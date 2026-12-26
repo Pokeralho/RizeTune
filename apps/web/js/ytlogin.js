@@ -3,11 +3,12 @@
 // playlists until an account is connected, and the same dialog when YouTube refuses a song. Files on the PC never need it.
 import { tr } from './i18n.js';
 import { $, LOCAL, emit, modal, on, toast } from './core.js';
-import { P, load } from './player.js';
+import { P, current, load, onAudio } from './player.js';
 
 const T = window.__TAURI__;
 const DESKTOP = LOCAL && !!T?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
-const ASKED = 'rt_ytlogin_asked';
+const ASKED = 'rt_ytlogin_asked', PLAYED = 'rt_yt_played'; // PLAYED: when a song from the internet last played without an account
+const playsAnyway = () => Date.now() - (+localStorage.getItem(PLAYED) || 0) < 864e5;
 let logged = null, ended = false, closeModal = null, blockedSong = null;
 const status = async () => { try { const s = await T.core.invoke('yt_login_status'); logged = !!s.loggedIn; ended = !!s.ended; } catch { logged = null; } return logged; };
 
@@ -32,9 +33,9 @@ function ask(refused) {
   new MutationObserver((_, ob) => { if (!wrap.isConnected) { ob.disconnect(); if (closeModal === close) closeModal = null; } }).observe(document.body, { childList: true });
 }
 
-/** The notice under the page title, while no account is connected. */
+/** The notice under the page title, while no account is connected and the internet's songs don't play without one. */
 export async function mountLoginNotice(root) {
-  if (!DESKTOP || (logged ?? (await status())) !== false) return;
+  if (!DESKTOP || (logged ?? (await status())) !== false || playsAnyway()) return;
   const head = $('.chapter, .album-hero', root);
   if (!head || $('.ytlogin-notice', root)) return;
   head.insertAdjacentHTML('afterend', `<section class="ytlogin-notice" role="note"><p>${ended ? `<b>${tr('O servidor de áudio encerrou a sessão da sua conta.')}</b> ${tr('Entre de novo para ouvir músicas da internet.')}` : `<b>${tr('Entre com o Google para ouvir músicas da internet.')}</b> ${tr('Sem a conta, o servidor de áudio costuma bloquear.')}`}</p>
@@ -44,7 +45,11 @@ export async function mountLoginNotice(root) {
 
 if (DESKTOP) {
   status().then((ok) => { if (ok === false && !localStorage.getItem(ASKED)) setTimeout(() => { if (logged === false) ask(false); }, 1200); });
-  on('yt-blocked', async () => { blockedSong = P.list[P.order[P.pos]] ?? null; if ((await status()) === false) ask(true); });
+  onAudio('playing', () => {
+    if (logged !== false || !current()?.online) return;
+    localStorage.setItem(PLAYED, Date.now()); document.querySelectorAll('.ytlogin-notice').forEach((n) => n.remove());
+  });
+  on('yt-blocked', async () => { localStorage.removeItem(PLAYED); blockedSong = P.list[P.order[P.pos]] ?? null; if ((await status()) === false) ask(true); });
   addEventListener('rm-yt-session', async () => { // YouTube refused the account while its history was being read
     const v = $('#view .view-inner'); if ((await status()) === false && ended && v) mountLoginNotice(v); });
   T.event?.listen('yt-login', async (ev) => {

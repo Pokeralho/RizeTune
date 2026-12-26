@@ -2,7 +2,7 @@
 import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
-import { parseLrc, findLyrics, choices, searchWords, timedVersions } from './lrc.js';
+import { parseLrc, findLyrics, choices, findTimed, searchTyped } from './lrc.js';
 import { applyCut, cutOf } from './cut.js';
 import { hearSong } from './ear.js';
 import { placeLyrics } from './hear.js';
@@ -160,9 +160,9 @@ function lrclib() {
   };
   return c;
 }
-const LYR = 2, DAY = 86400e3; // LYR: how songs are matched to lyrics; older "not found" answers are asked again
+const LYR = 3, DAY = 86400e3; // LYR: how songs are matched to lyrics; older "not found" answers are asked again
 /** Timed lyrics and the ones the user picked stay; plain ones may get their times later, missing ones may appear. */
-const lyricsFresh = (c, secs, catalogue) => c && (c.picked || (c.v === LYR && !(secs && Math.abs((c.secs || catalogue || secs) - secs) > 2) && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced ? Infinity : 7 * DAY) : DAY)));
+const lyricsFresh = (c, secs, catalogue) => c && (c.picked || ((c.v === LYR || (c.v === 2 && c.text)) && !(secs && Math.abs((c.secs || catalogue || secs) - secs) > 2) && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced ? Infinity : 7 * DAY) : DAY)));
 const songOf = (id) => {
   const w = on.wantOf(id);
   const t = lib.byId.get(id) ?? (w && { artistName: w.artist, title: w.title, durationMs: w.durationMs, albumTitle: w.album || 'Sem álbum' });
@@ -219,7 +219,7 @@ async function lyricsOnCut(id, src) {
   let text = c.text, made = c.made, best = place(text, made);
   if (!best && !c.picked) { // these don't fit, or have no times: another timed version may
     const client = lrclib(), name = { title: t.title, artist: t.artistName === 'Artista desconhecido' ? null : t.artistName, secs };
-    for (const v of timedVersions(await client.get('search', { q: searchWords(name.title, name.artist) }), name)) {
+    for (const v of await findTimed(client.get, name)) {
       const p = place(v.text, v.secs); if (p && p.lead > (best?.lead ?? 0)) { best = p; text = v.text; made = v.secs; }
     }
     if (client.failed && !best) return now();
@@ -233,7 +233,7 @@ async function lyricsOnCut(id, src) {
 /** What LRCLIB has for the words the user typed, for picking by hand. */
 async function searchLyrics(id, q) {
   const secs = (await kv.get(`lyr:${id}`, null))?.secs ?? Math.round((songOf(id).durationMs || 0) / 1000), c = lrclib();
-  const list = await c.get('search', { q });
+  const t = songOf(id), list = await searchTyped(c.get, q, { title: t.title, artist: t.artistName });
   if (!list && c.failed) throw err(503, tr('Não consegui buscar a letra. Tente de novo em instantes.'));
   return choices(list, secs);
 }

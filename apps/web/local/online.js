@@ -57,10 +57,18 @@ export async function deezer(q) {
   }));
 }
 const BAD_BITS = /\s*[([](official|oficial|clipe|video|vídeo|lyric|letra|audio|áudio|visualizer|hd|4k)[^)\]]*[)\]]/gi;
+const KIND = /^(ac[uú]stico|acoustic|ao vivo|live)\s+|\s+(ac[uú]stico|acoustic|ao vivo|live)$/i;
+/** "Acústico Fulano" on Fulano's channel → { name: "Fulano", kind: "Acústico" }; null when the name is the artist's. */
+function ownName(artist, channel) {
+  const kind = KIND.exec(artist)?.[0].trim(), name = artist.replace(KIND, '').trim(), glue = (s) => norm(s).replace(/[^\p{L}\p{N}]/gu, '');
+  return kind && glue(name) && glue(String(channel || '').replace(/ - Topic$|VEVO$|\b(official|oficial|music|channel|canal)\b/gi, '')) === glue(name) ? { name, kind } : null;
+}
 /** "Artist - Title (Official Video)" → a clean want. */
 export function wantFromYt(y) {
   const parts = y.title.split(/ [-–] /);
   const [artist, title] = parts.length >= 2 ? [parts[0].trim(), parts.slice(1).join(' - ').replace(BAD_BITS, '').trim()] : [String(y.channel || '').replace(/ - Topic$/, ''), y.title.replace(BAD_BITS, '').trim()];
+  const own = ownName(artist, y.channel);
+  if (own) return { ...wantFromYt({ ...y, title: `${own.name} - ${title} (${own.kind})` }) };
   return { key: 'yt:' + y.id, title: title || y.title, artist: artist || 'Internet', album: null, durationMs: y.durationMs || 0, cover: y.thumb, thumb: y.thumb, ytUrl: y.url };
 }
 export const youtube = (q) => inv('yt_search', { query: q, kind: 'videos' });

@@ -83,7 +83,6 @@
   font: 600 11px/1 var(--font-tech); letter-spacing: var(--label-track); align-self: center; }
 .sugg-toggle[aria-pressed="true"] { color: var(--kakugan-ink); border-color: currentColor; }
 .sugg-toggle:hover { color: var(--ink); }
-.panel-h #queueMeta + .sugg-toggle { margin-left: 8px; }
 .panel-h #queueMeta { white-space: nowrap; }
 .row.compact:has(> [data-qkeep]) { grid-template-columns: 22px 40px minmax(0, 1fr) auto auto; gap: 6px; }
 
