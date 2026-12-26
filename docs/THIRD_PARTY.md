@@ -45,6 +45,12 @@ folder (`bin/`), and keeps them up to date. They run as separate processes:
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) (official build) | search and play songs from YouTube | Unlicense |
 | [QuickJS-NG](https://github.com/quickjs-ng/quickjs) `qjs` (official build, about 2 MB) | JavaScript engine yt-dlp uses to answer YouTube's challenges | MIT |
 
+It also has [whisper.cpp](https://github.com/ggml-org/whisper.cpp) compiled in (MIT, through
+[whisper-rs](https://codeberg.org/tazz4843/whisper-rs), Unlicense), to hear the words of a song and put its lyrics in time
+(`apps/desktop/src-tauri/src/listen.rs`). It is off until the user turns it on; only then its model, `ggml-small-q5_1.bin`
+(OpenAI Whisper small, MIT, 190 MB), is downloaded from Hugging Face into the app's data folder (`models/`). The sound never
+leaves the computer.
+
 If the computer already has Deno or Node.js 22+, yt-dlp uses one of them instead of QuickJS.
 
 ## Other dependencies

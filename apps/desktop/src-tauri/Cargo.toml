@@ -28,6 +28,9 @@ tokio = { version = "1", features = ["time"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["aiff", "alac", "isomp4", "pcm"] }
 wavicle = { version = "0.2", default-features = false, features = ["decode"] }
 ape-decoder = "0.3.2"
+# hears the words of a song to put its lyrics in place: see listen.rs, listen.cmake (its model is not in the installer)
+whisper-rs = "0.16"
+sha2 = "0.10"
 
 [dev-dependencies]
 # test fixtures: real WavPack / Monkey's Audio files are encoded inside the tests (no binaries checked in)

@@ -200,6 +200,16 @@ export const toLrc = (lines) => lines.flatMap((l, i) => {
   const next = lines[i + 1]?.t ?? Infinity, body = l.words ? l.words.map((w) => `<${stamp(w.t)}>${w.text}`).join(' ') : l.text;
   return [`[${stamp(l.t)}]${body}`, ...(l.sub ? [`[${stamp(l.t)}]${l.sub}`] : []), ...(l.end && next - l.end > 5000 && next !== Infinity ? [`[${stamp(l.end)}]`] : [])];
 }).join('\n');
+/** Words heard one by one ([[ms, word], …], local/listen.js) as automatic captions: a line ends at a pause, or where a sentence starts. */
+export function capOf(words) {
+  const heard = []; let line = null, size = 0;
+  for (const [t, w] of words) {
+    const prev = line && line[0] + line[2].at(-1)[0], gap = line ? t - prev : 0;
+    if (!line || gap > 1500 || size + w.length > 48 || (line[2].length >= 3 && (gap > 700 || /^\p{Lu}/u.test(w)))) { line = [t, 0, []]; heard.push(line); size = 0; }
+    line[2].push([t - line[0], w]); line[1] = t - line[0] + 1500; size += w.length + 1;
+  }
+  return { written: [], heard };
+}
 /** The captions as lyrics (LRC), or null when they say too little to be the words of a song. */
 export function captionLrc(cap) {
   const l = captionLines(cap);

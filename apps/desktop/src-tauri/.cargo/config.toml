@@ -1,0 +1,3 @@
+# whisper.cpp (src/listen.rs) is built by CMake: listen.cmake turns its optimisations on
+[env]
+CMAKE_PROJECT_INCLUDE = { value = "listen.cmake", relative = true }

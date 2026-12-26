@@ -1,6 +1,7 @@
 mod decode;
 mod discord;
 mod imports;
+mod listen;
 mod localfs;
 mod mixer;
 mod online;
@@ -157,6 +158,7 @@ static TRAY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Some(code) = listen::child() { std::process::exit(code); } // started to listen, not to play
     // Linux / WebKitGTK: the DMA-BUF renderer shows a black or blank window on NVIDIA and many Wayland setups.
     // Turn it off unless the user chose otherwise (costs nothing visible on other machines).
     #[cfg(target_os = "linux")]
@@ -191,6 +193,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             set_opacity, apply_update, debug_log, set_lang,
             online::yt_search, online::yt_list, online::yt_taste, online::yt_audio, online::yt_stream, online::yt_captions, online::yt_diag, ytlogin::yt_login_open, ytlogin::yt_login_status, ytlogin::yt_logout, online::read_audio,
+            listen::listen_state, listen::listen_get, listen::listen_drop, listen::listen_song, listen::listen_stop,
             online::dl_list, online::dl_delete, online::dl_open, online::fetch_image, online::dz_api,
             imports::web_page, imports::spotify_playlist,
             localfs::pick_folder, localfs::folder_forget, localfs::folder_list, localfs::read_range, localfs::file_url,

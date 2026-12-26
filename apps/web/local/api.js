@@ -3,8 +3,9 @@ import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
 import { parseLrc, findLyrics, choices, findTimed, searchTyped } from './lrc.js';
-import { againOf, applyCut, captionCues, captionLrc, cutOf, fitOf, followOf, timesOf, toLrc, worth } from './cut.js';
+import { againOf, applyCut, captionCues, capOf, captionLrc, cutOf, fitOf, followOf, timesOf, toLrc, worth } from './cut.js';
 import { hearSong } from './ear.js';
+import { listening, wordsOf } from './listen.js';
 import { placeLyrics } from './hear.js';
 export { parseLrc };
 
@@ -180,9 +181,9 @@ async function lyrics(id, real = 0) {
   const cached = await kv.get(`lyr:${id}`, null);
   const emb = !cached?.picked && await kv.get(`emb:${id}`, null); // lyrics inside the file win, unless the user picked others
   if (emb) return { ...parseLrc(emb), source: tr('arquivo') };
-  const old = () => { const l = parseLrc(cached.text); return { ...l, lines: applyCut(l.lines, cached.cut), source: cached.cap ? tr('legenda do vídeo') : 'LRCLIB', ...(cached.cap === 'heard' ? { heard: true } : {}), ...(l.lines.length ? {} : wait()) }; };
+  const old = () => { const l = parseLrc(cached.text); return { ...l, lines: applyCut(l.lines, cached.cut), source: cached.cap === 'ear' ? tr('ouvida pelo app') : cached.cap ? tr('legenda do vídeo') : 'LRCLIB', ...(cached.cap === 'heard' || cached.cap === 'ear' ? { heard: true } : {}), ...(l.lines.length ? {} : wait()) }; };
   // not in LRCLIB: the video may say it itself (lyricsOnCut), once it plays
-  const wait = () => (on.canCaption(id) && !cached?.noCap ? { status: 'video' } : {});
+  const canEar = !cached?.noEar && await listening(), wait = () => ((on.canCaption(id) && !cached?.noCap) || canEar ? { status: 'video' } : {});
   const catalogue = t.durationMs ? Math.round(t.durationMs / 1000) : null, secs = real || cached?.secs || catalogue;
   if (lyricsFresh(cached, real, catalogue)) return old();
   if ((await kv.get('profile', {})).prefs?.lyricsOff) return cached?.text ? old() : { synced: false, lines: [], status: 'off' };
@@ -203,27 +204,41 @@ async function lyrics(id, real = 0) {
   const kept = !hit && cached?.text && !other ? { ...cached, at: Date.now(), v: LYR, secs } : null; // asked again, nothing new: what was here stays as it was
   await kv.set(`lyr:${id}`, kept ?? { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}), ...(hit?.secs ? { made: hit.secs } : {}) });
   if (kept) return old();
-  return { ...parseLrc(text), source: 'LRCLIB', ...(!text && on.canCaption(id) ? { status: 'video' } : {}) };
+  return { ...parseLrc(text), source: 'LRCLIB', ...(!text && (on.canCaption(id) || canEar) ? { status: 'video' } : {}) };
 }
 /**
  * The same lyrics on the time of the audio that plays. Two witnesses: the video's captions know the words (cut.js: scenes and
  * intros), the sound itself knows the moment (hear.js). `moved`: they were off. Done once per song and audio; when neither
  * can tell, the lyrics stay as they are. `src`: where the player gets the audio.
+ * The third witness is slow (listen.js, a minute): the first answer comes without it and says `ear: true` when it is worth
+ * asking again with `ear`: 'now' (the song that plays) or 'next'. `ear: 'offer'`: it would be, but the user didn't turn it on.
  */
+const SURE = 14; // the sound alone, this far ahead of any other place, was right in every song measured
 const PLACED = 2; // raise it when the rules get better: every song is placed again
-async function lyricsOnCut(id, src) {
+async function lyricsOnCut(id, src, ear = null) {
   const key = `lyr:${id}`, c = await kv.get(key, null), now = () => lyrics(id, c?.secs ?? 0);
   if (!c || await kv.get(`emb:${id}`, null)) return now();
   if (!c.text) { // nobody has these lyrics: the video's captions are the words, on their own time
-    if (c.noCap || !on.canCaption(id)) return now();
-    const cap = (await on.captions(id))?.cap; if (!cap) return { ...(await now()), status: 'none' }; // no answer: asked again another time
-    const text = captionLrc(cap), cur = await kv.get(key, null); if (cur?.text) return now();
-    await kv.set(key, text ? { ...cur, text, at: Date.now(), cap: cap.written.length ? 'written' : 'heard', cut: [], placed: `${PLACED} ${on.wantOf(id)?.ytUrl ?? 'file'}` } : { ...cur, noCap: true });
-    return { ...(await now()), moved: !!text };
+    const video = on.wantOf(id)?.ytUrl ?? '', none = async () => ({ ...(await now()), status: 'none' });
+    const save = async (text, cap, not) => {
+      const cur = await kv.get(key, null); if (cur?.text) return now();
+      await kv.set(key, text ? { ...cur, text, at: Date.now(), cap, cut: [], placed: `${PLACED} ${video || 'file'}` } : { ...cur, ...not });
+      return text ? { ...(await now()), moved: true } : null;
+    };
+    if (ear) {
+      const words = !c.noEar && await wordsOf(`${id} ${video}`, src, ear === 'now'); if (!words) return none();
+      return await save(captionLrc(capOf(words)), 'ear', { noEar: true }) ?? none();
+    }
+    const cap = !c.noCap && on.canCaption(id) ? (await on.captions(id))?.cap : null;
+    if (cap) { const r = await save(captionLrc(cap), cap.written.length ? 'written' : 'heard', { noCap: true }); if (r) return r; }
+    return c.noEar ? none() : await listening() ? { ...(await now()), status: 'ear', ear: true } : { ...(await none()), ear: 'offer' };
   }
   const t = songOf(id), video = on.wantOf(id)?.ytUrl ?? '', mark = `${PLACED} ${video || 'file'}`, secs = c.secs || Math.round((t.durationMs || 0) / 1000);
-  if (c.placed === mark) return now();
-  const [cap, heard] = await Promise.all([on.captions(id), hearSong(`${id} ${video}`, src, secs)]), cues = cap?.cap ? captionCues(cap.cap) : null;
+  if (c.placed === mark && !c.weak) return now();
+  if (c.placed === mark && !ear) return { ...(await now()), ear: await listening() || 'offer' };
+  const [cap, heard, words] = await Promise.all([ear ? null : on.captions(id), hearSong(`${id} ${video}`, src, secs), ear && wordsOf(`${id} ${video}`, src, ear === 'now')]);
+  if (ear && !words) return now(); // another song took its place: tried again when this one plays
+  const cues = words || (cap?.cap ? captionCues(cap.cap) : null);
   if (!cues && !heard) return now(); // no answer: asked again another time
   const place = (text, own) => { // with what the video sings twice
     const p = placeOnce(text, own), more = p && cues?.length ? againOf(applyCut(parseLrc(p.text ?? text).lines, p.segs), cues) : null;
@@ -255,8 +270,9 @@ async function lyricsOnCut(id, src) {
   const cur = await kv.get(key, null);
   if (cur?.text !== c.text) return now(); // the user picked others meanwhile
   const cut = best?.segs ?? [], moved = text !== c.text || JSON.stringify(cut) !== JSON.stringify(c.cut ?? []);
-  await kv.set(key, { ...c, text, made, cut, placed: !video || (heard && cues) ? mark : '' }); // a song that couldn't be heard, or whose captions didn't come, is tried again
-  return { ...(await now()), moved };
+  const weak = !cues?.length && !(best?.lead >= SURE) && !c.noEar; // only the sound spoke, and not loudly
+  await kv.set(key, { ...c, text, made, cut, weak, placed: !video || (heard && cues) ? mark : '' }); // a song that couldn't be heard, or whose captions didn't come, is tried again
+  return { ...(await now()), moved, ...(weak ? { ear: await listening() || 'offer' } : {}) };
 }
 /** What LRCLIB has for the words the user typed, for picking by hand. */
 async function searchLyrics(id, q) {
@@ -360,7 +376,7 @@ export async function handle(method, url, body) {
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p)) && on.isOnline(+m[1])) return { url: await on.streamUrl(+m[1], { fresh: q.get('fresh') === '1' }), expiresInSec: 3 * 3600 };
   if ((m = /^\/api\/tracks\/(-?\d+)$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); return dto(t); }
   if ((m = /^\/api\/tracks\/(-?\d+)\/stream-url$/.exec(p))) { const t = lib.byId.get(+m[1]); if (!t) throw err(404, 'not found'); const url = await playUrl(t); setTimeout(() => buildWaveform(t), 4000); return { url, expiresInSec: 86400 }; }
-  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : q.has('cut') ? lyricsOnCut(+m[1], q.get('src')) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
+  if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics$/.exec(p))) return method === 'PUT' ? pickedLyrics(+m[1], body?.text) : q.has('cut') ? lyricsOnCut(+m[1], q.get('src'), q.get('ear')) : lyrics(+m[1], Math.round(+q.get('secs')) || 0);
   if ((m = /^\/api\/tracks\/(-?\d+)\/lyrics\/search$/.exec(p))) return searchLyrics(+m[1], q.get('q') || '');
   if ((m = /^\/api\/tracks\/(\d+)\/waveform$/.exec(p))) { const w = await kv.get(`wf:${+m[1]}`, null); if (!w) throw err(404, 'sem waveform'); return w; }
   if (p === '/api/albums') {

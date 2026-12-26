@@ -975,7 +975,17 @@ export default {
   // the words come from the video
   'legenda do vídeo': 'video captions',
   'Procurando a letra no vídeo…': 'Looking for the lyrics in the video…',
-  'Letra ouvida automaticamente do vídeo: pode ter palavras erradas.': 'Lyrics heard automatically from the video: some words may be wrong.',
+  'Letra ouvida automaticamente: pode ter palavras erradas.': 'Lyrics heard automatically: some words may be wrong.',
+  'ouvida pelo app': 'heard by the app',
+  'Ouvindo a música para achar a letra…': 'Listening to the song to find its lyrics…',
+  'Ouvindo a música para acertar a letra…': 'Listening to the song to put its lyrics in time…',
+  'Baixando o que falta para ouvir as músicas: {0}%': 'Downloading what is needed to listen to songs: {0}%',
+  'A letra pode estar fora do tempo. O app pode ouvir a música e acertar (baixa 190 MB uma vez).': 'The lyrics may be out of time. The app can listen to the song and fix them (downloads 190 MB once).',
+  'Ativar': 'Turn on',
+  'Pronto: o app já pode ouvir as músicas': 'Done: the app can now listen to songs',
+  'Não consegui baixar. Tente de novo em Ajustes › Letras.': 'Couldn’t download it. Try again in Settings › Lyrics.',
+  'Ouvir as músicas para acertar a letra': 'Listen to songs to put their lyrics in time',
+  'Usado quando nada mais sabe o tempo da letra. Baixa 190 MB uma vez e leva cerca de um minuto por música, no próprio computador.': 'Used when nothing else knows the timing of the lyrics. Downloads 190 MB once and takes about a minute per song, on this computer.',
   // js/ytlogin.js
   'O servidor de áudio recusou a música': 'The audio server refused the song',
   'Antes de começar': 'Before you start',

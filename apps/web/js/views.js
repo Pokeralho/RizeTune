@@ -1094,6 +1094,7 @@ async function localSettings() {
   const prefs = (await api('/api/me/profile')).prefs || {};
   const n = (id) => lib.tracks.filter((t) => t.src === id).length;
   const est = await navigator.storage?.estimate?.().catch(() => null);
+  const ear = await (await import('/local/listen.js')).state();
   const hours = Math.round(lib.tracks.reduce((s, t) => s + (t.durationMs || 0), 0) / 3600000);
   return `${chapter({ title: tr('Ajustes'), kicker: tr('Edição local'), sub: tr('Aparência, suas pastas, letras e backup.') })}
     <div class="stat-row">${[[tr('Faixas'), lib.tracks.length], [tr('Álbuns'), new Set(lib.tracks.map((t) => t.albumTitle + t.albumArtistName)).size], [tr('Artistas'), new Set(lib.tracks.map((t) => t.artistName)).size], [tr('Horas'), hours], ['Lossless', lib.tracks.filter((t) => t.lossless).length]]
@@ -1114,7 +1115,9 @@ async function localSettings() {
       ${ytDiagCard()}
       <section class="panel-card"><h3>${tr('Letras')}</h3>
         <label class="check"><input type="checkbox" data-local-lyrics ${prefs.lyricsOff ? '' : 'checked'}> <span>${tr('Buscar letras sincronizadas na internet (LRCLIB)')}</span></label>
-        <p class="dim small">${tr('Só o nome da música e do artista são enviados ao LRCLIB. Letras dentro dos arquivos sempre funcionam.')}</p></section>
+        <p class="dim small">${tr('Só o nome da música e do artista são enviados ao LRCLIB. Letras dentro dos arquivos sempre funcionam.')}</p>
+        ${ear.able ? `<label class="check"><input type="checkbox" data-local-ear ${ear.on ? 'checked' : ''} ${ear.getting ? 'disabled' : ''}> <span>${tr('Ouvir as músicas para acertar a letra')}</span></label>
+        <p class="dim small" data-ear-state>${ear.getting ? tr`Baixando o que falta para ouvir as músicas: ${ear.percent}%` : tr('Usado quando nada mais sabe o tempo da letra. Baixa 190 MB uma vez e leva cerca de um minuto por música, no próprio computador.')}</p>` : ''}</section>
       <section class="panel-card"><h3>Backup</h3>
         <p class="dim">${tr('Curtidas, playlists e histórico ficam neste navegador. Salve um backup para levar a outro aparelho.')}</p>
         <div class="actions"><button class="btn-ghost rt-tech" data-local-export>${tr('⇩ Salvar backup')}</button>
@@ -1163,6 +1166,14 @@ $('#view').addEventListener('change', async (e) => {
         await LIB().importBackup(text, { force: true });
       }
       await afterLibraryChange(tr('Backup restaurado'));
+    }
+    if (t.matches('[data-local-ear]')) {
+      const L = await import('/local/listen.js');
+      if (!t.checked) { await L.turnOff(); return; }
+      t.disabled = true;
+      const show = setInterval(async () => { const s = await L.state(), el = $('[data-ear-state]'); if (el && s.getting) el.textContent = tr`Baixando o que falta para ouvir as músicas: ${s.percent}%`; }, 1000);
+      try { await L.turnOn(); toast(tr('Pronto: o app já pode ouvir as músicas')); } catch { t.checked = false; toast(tr('Não consegui baixar. Tente de novo em Ajustes › Letras.'), 'error'); }
+      clearInterval(show); t.disabled = false; const el = $('[data-ear-state]'); if (el) el.textContent = tr('Usado quando nada mais sabe o tempo da letra. Baixa 190 MB uma vez e leva cerca de um minuto por música, no próprio computador.');
     }
     if (t.matches('[data-local-lyrics]')) await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify({ prefs: { lyricsOff: !t.checked } }) });
   } catch (err) { toast(err.message, 'error'); }

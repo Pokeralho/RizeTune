@@ -1,7 +1,7 @@
 // Lyrics moved to the video's own time with its captions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { againOf, applyCut, captionCues, captionLines, captionLrc, cutOf, fitOf, followOf, timesOf, toLrc, worth } from '../../apps/web/local/cut.js';
+import { againOf, applyCut, captionCues, captionLines, captionLrc, capOf, cutOf, fitOf, followOf, timesOf, toLrc, worth } from '../../apps/web/local/cut.js';
 
 const WORDS = 'river window copper lantern morning engine paper silver harbor winter signal garden mirror thunder velvet candle meadow anchor cinder marble'.split(' ');
 const verse = (i) => [0, 1, 2, 3].map((k) => WORDS[(i * 7 + k * 3) % 20]).join(' ');
@@ -95,3 +95,12 @@ test('animated captions: the same line again for every frame is one line', () =>
   assert.deepEqual(l.map((x) => [x.t, x.text]), song.map((x) => [x.t, x.text])); assert.equal(l[0].end, 4000 + 40 * 60);
 });
 test('a long silence empties the screen', () => assert.equal(toLrc([{ t: 1000, end: 3000, text: 'a' }, { t: 61000, end: 62000, text: 'b' }]), '[00:01.00]a\n[00:03.00]\n[01:01.00]b'));
+
+test('words heard one by one become lines: a pause or a new sentence starts another', () => {
+  const words = 'Hoje eu vou cantar bem alto Amanhã eu vou dormir'.split(' ').map((w, i) => [1000 + i * 300 + (i > 7 ? 4000 : 0), w]);
+  const l = captionLines(capOf(words));
+  assert.deepEqual(l.map((x) => [x.t, x.text]), [[1000, 'Hoje eu vou cantar bem alto'], [2800, 'Amanhã eu'], [7400, 'vou dormir']]);
+  assert.equal(l[0].words[2].t, 1600);
+  assert.deepEqual(captionCues(capOf(words)), words.map(([t, w]) => [t, w])); // nothing lost, every word on its time
+  assert.deepEqual(capOf([]), { written: [], heard: [] });
+});

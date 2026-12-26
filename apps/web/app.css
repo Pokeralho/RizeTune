@@ -554,9 +554,9 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
   .np-body .cover-lg { width: min(70vw, 54vh); }
   .np-info { width: 100%; max-width: min(70vw, 760px); justify-items: stretch; } .np-info .np-badges { justify-content: flex-start; }
   .np-info .controls-lg { justify-content: space-between; }
-  .np.mode-lyrics .np-body { grid-template-rows: minmax(0, 1fr) auto auto; align-content: stretch; }
+  .np.mode-lyrics .np-body { grid-template-rows: minmax(0, 1fr) auto auto auto; align-content: stretch; }
   .np-body > .lyrics-box.big { width: 100%; max-width: min(84vw, 860px); height: auto; max-height: none; min-height: 0; align-self: stretch; padding: 16vh 0; }
-  .np-body > .ly-time { position: static !important; justify-self: center; }
+  .np-body > .ly-time, .np-body > .ly-ear { position: static !important; justify-self: center; margin: 0; }
 }
 .np-badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .np-info h2 { font: 700 clamp(40px, 4.6vw, 64px)/0.9 var(--font-display); text-transform: var(--title-case); letter-spacing: var(--title-track); margin-top: 6px; overflow-wrap: anywhere; }
@@ -663,6 +663,8 @@ body:not(.playing) .cover-lg { filter: grayscale(0.4); transform: scale(0.97); }
 .ly-time.on { display: flex; } .ly-time[hidden] { display: none; }
 .panel .ly-time { flex-wrap: wrap; } /* a narrow column: "for all" goes to a row of its own */
 .ly-time button { white-space: nowrap; min-height: 36px; padding: 0 10px; font: 600 13px/1 var(--font-sans); color: var(--ink-2); border-radius: var(--r); }
+.ly-ear { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: none; padding: 4px 16px 10px; font-size: 13px; color: var(--ink-2); } .ly-ear:empty, .ly-ear[hidden] { display: none; }
+.ly-ear span { flex: 1 1 220px; } .np-body > .ly-ear { position: absolute; z-index: 3; bottom: 46px; left: clamp(20px, 6vw, 96px); width: min(600px, 80vw); padding: 10px 14px; margin-left: -14px; border-radius: var(--r); background: color-mix(in srgb, var(--page) 94%, var(--ink)); } .np:not(.mode-lyrics) .np-body > .ly-ear { display: none; }
 .ly-time button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .ly-time output { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink); }
 .ly-time .lt-all { margin-left: auto; } .ly-time button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
@@ -1012,6 +1014,7 @@ body.dropping::after { content: "Solte para enviar ao servidor"; position: fixed
   .controls-lg .ctl.play { width: 64px; height: 64px; }
   .lyrics-box.big { max-height: none; padding: 20vh 0 20vh 16px; }
   .np-body > .ja-bar { left: 24px; }
+  .np-body > .ly-ear { position: static; justify-self: center; width: 100%; margin: 0; }
   .np-body > .ly-time { position: static; justify-self: center; justify-content: center; flex-wrap: wrap; max-width: 100%; } .np-body > .ly-time button { padding: 0 8px; } .np-body > .ly-time .lt-all { margin-left: 0; } /* its own row, between the lyrics and the controls */
   .toast { bottom: 140px; } body:has(.np.open) .toast { top: 112px; }
   .mini.floating { right: 12px; left: 12px; width: auto; bottom: 140px; }

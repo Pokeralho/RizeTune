@@ -261,6 +261,36 @@
           "markdownDescription": "Enables the folder_list command without any pre-configured scope."
         },
         {
+          "description": "Enables the listen_drop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-listen-drop",
+          "markdownDescription": "Enables the listen_drop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the listen_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-listen-get",
+          "markdownDescription": "Enables the listen_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the listen_song command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-listen-song",
+          "markdownDescription": "Enables the listen_song command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the listen_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-listen-state",
+          "markdownDescription": "Enables the listen_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the listen_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-listen-stop",
+          "markdownDescription": "Enables the listen_stop command without any pre-configured scope."
+        },
+        {
           "description": "Enables the pick_folder command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pick-folder",
@@ -445,6 +475,36 @@
           "type": "string",
           "const": "deny-folder-list",
           "markdownDescription": "Denies the folder_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the listen_drop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-listen-drop",
+          "markdownDescription": "Denies the listen_drop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the listen_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-listen-get",
+          "markdownDescription": "Denies the listen_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the listen_song command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-listen-song",
+          "markdownDescription": "Denies the listen_song command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the listen_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-listen-state",
+          "markdownDescription": "Denies the listen_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the listen_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-listen-stop",
+          "markdownDescription": "Denies the listen_stop command without any pre-configured scope."
         },
         {
           "description": "Denies the pick_folder command without any pre-configured scope.",

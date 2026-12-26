@@ -43,6 +43,12 @@ O RizeTune Local para PC baixa estes programas oficiais na primeira vez que prec
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) (build oficial) | buscar e tocar músicas do YouTube | Unlicense |
 | [QuickJS-NG](https://github.com/quickjs-ng/quickjs) `qjs` (build oficial, cerca de 2 MB) | motor JavaScript que o yt-dlp usa para responder aos desafios do YouTube | MIT |
 
+O app também traz compilado o [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT, pelo
+[whisper-rs](https://codeberg.org/tazz4843/whisper-rs), Unlicense), para ouvir as palavras de uma música e acertar o tempo da
+letra (`apps/desktop/src-tauri/src/listen.rs`). Fica desligado até o usuário ativar; só então o modelo, `ggml-small-q5_1.bin`
+(OpenAI Whisper small, MIT, 190 MB), é baixado do Hugging Face para a pasta de dados do app (`models/`). O som nunca sai do
+computador.
+
 Se o PC já tiver Deno ou Node.js 22+, o yt-dlp usa um deles no lugar do QuickJS.
 
 ## Outras dependências

@@ -44,7 +44,7 @@ pub fn music_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// One HTTP agent with timeouts for everything the app fetches itself (a stalled server never pins a thread forever).
-fn http() -> &'static ureq::Agent {
+pub(crate) fn http() -> &'static ureq::Agent {
     static A: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     A.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(10)).timeout_read(std::time::Duration::from_secs(30)).build())
 }

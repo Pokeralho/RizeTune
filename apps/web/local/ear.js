@@ -27,10 +27,21 @@ function ask(left, right) {
   const id = ++seq;
   return new Promise((res) => { waiting.set(id, res); worker.postMessage({ id, left, right }, [...new Set([left.buffer, right.buffer])]); });
 }
+let raw = null; // { key, blob }: the last song as it came, so that listening to its words doesn't fetch it again
+/** The song as the speech model wants it: 16 kHz, mono, 16-bit. */
+export async function soundOf(key, src) {
+  const Ctx = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext; if (!Ctx || !src) return null;
+  const a = await new Ctx(1, 1, 16000).decodeAudioData(raw?.key === key ? await raw.blob.arrayBuffer() : await bytes(src));
+  if (a.sampleRate !== 16000 || a.duration > LONGEST) return null;
+  const ch = Array.from({ length: a.numberOfChannels }, (_, i) => a.getChannelData(i)), out = new Int16Array(a.length);
+  for (let i = 0; i < out.length; i++) { let x = 0; for (const c of ch) x += c[i]; out[i] = Math.max(-1, Math.min(1, x / ch.length)) * 32767; }
+  return out;
+}
 async function run(key, src) {
   if (kept.has(key)) return kept.get(key);
   const Ctx = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext; if (!Ctx) return null;
-  const a = await new Ctx(2, 1, RATE).decodeAudioData(await bytes(src)); // comes out at RATE
+  const file = await bytes(src); raw = { key, blob: new Blob([file]) };
+  const a = await new Ctx(2, 1, RATE).decodeAudioData(file); // comes out at RATE
   if (a.sampleRate !== RATE || a.duration > LONGEST) return null;
   const left = a.getChannelData(0).slice(), h = await ask(left, a.numberOfChannels > 1 ? a.getChannelData(1).slice() : left);
   if (h) { kept.set(key, { voice: h.voice, start: h.start, secs: a.duration }); while (kept.size > 4) kept.delete(kept.keys().next().value); }

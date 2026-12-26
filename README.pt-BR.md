@@ -98,7 +98,7 @@ Domínio próprio com HTTPS automático, backups, atualização, Tailscale e tod
 
 ## Compilar a partir do código
 
-Pré-requisitos, conforme o que você for compilar: Docker; Node.js 22.18 ou mais recente (o CI usa o Node 24); Python 3; Rust stable com os [pré-requisitos do Tauri 2](https://tauri.app/start/prerequisites/); JDK 17 com o Android SDK.
+Pré-requisitos, conforme o que você for compilar: Docker; Node.js 22.18 ou mais recente (o CI usa o Node 24); Python 3; Rust stable com os [pré-requisitos do Tauri 2](https://tauri.app/start/prerequisites/); JDK 17 com o Android SDK. O app desktop também precisa do CMake e da libclang (LLVM; `LIBCLANG_PATH` diz onde ela está quando não está instalada).
 
 ### Servidor
 
@@ -142,7 +142,7 @@ npx tauri build --bundles appimage,deb       # Linux: AppImage e .deb
 Dependências de build no Linux:
 
 ```bash
-sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev \
+sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev libclang-dev cmake \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
 ```
 

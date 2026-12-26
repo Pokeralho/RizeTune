@@ -924,29 +924,59 @@ function followCut(t) {
 }
 /** The song plays without hurry for data before anything else asks for it. */
 const settled = (d, fn) => (d.readyState >= 4 ? fn() : d.addEventListener('canplaythrough', fn, { once: true }));
-const cutUrl = (t, d) => `/api/tracks/${t.id}/lyrics?cut=1&src=${encodeURIComponent(d.currentSrc || d.src)}`;
+const cutUrl = (t, d, ear = '') => `/api/tracks/${t.id}/lyrics?cut=1${ear && `&ear=${ear}`}&src=${encodeURIComponent(d.currentSrc || d.src)}`;
+/** Under the lyrics: the app is hearing the song to put them in place, or could (local/listen.js). '' = nothing to say. */
+async function paintEar(what) {
+  if (!LOCAL) return;
+  clearTimeout(paintEar.t);
+  const id = current()?.id, turn = paintEar.n = (paintEar.n ?? 0) + 1, L = what && await import('/local/listen.js').catch(() => null), s = L ? await L.state() : null;
+  if (current()?.id !== id || turn !== paintEar.n) return;
+  const html = !s?.able ? '' : s.getting ? `<span>${tr`Baixando o que falta para ouvir as músicas: ${s.percent}%`}</span>`
+    : what === 'busy' ? `<span>${tr('Ouvindo a música para acertar a letra…')}</span>`
+      : what === 'offer' && !s.asked ? `<span>${tr('A letra pode estar fora do tempo. O app pode ouvir a música e acertar (baixa 190 MB uma vez).')}</span><button type="button" class="btn-ghost" data-ear-on>${tr('Ativar')}</button><button type="button" class="btn-ghost" data-ear-no>${tr('Agora não')}</button>` : '';
+  for (const box of $$('[data-lyrics]')) {
+    const bar = timeBar(box); let el = bar.nextElementSibling;
+    if (!el?.classList.contains('ly-ear')) {
+      el = document.createElement('div'); el.className = 'ly-ear'; el.setAttribute('role', 'status');
+      for (const k of ['pane', 'ppane']) if (box.dataset[k]) el.dataset[k] = box.dataset[k]; // shown and hidden with its box
+      el.hidden = box.hidden; bar.after(el);
+    }
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+  if (s?.getting) paintEar.t = setTimeout(() => paintEar(what), 1000);
+}
+document.addEventListener('click', async (e) => {
+  const on = e.target.closest('[data-ear-on]'); if (!on && !e.target.closest('[data-ear-no]')) return;
+  const L = await import('/local/listen.js');
+  if (!on) { L.notNow(); paintEar(''); return; }
+  on.disabled = true; paintEar.t = setTimeout(() => paintEar('offer'), 300);
+  try { await L.turnOn(); } catch { toast(tr('Não consegui baixar. Tente de novo em Ajustes › Letras.'), 'error'); paintEar(''); return; }
+  const t = current(); if (t) { paintEar('busy'); loadLyrics(t, null, 'ear'); }
+});
 /** The next song's lyrics are found and put on its time while this one plays. */
 function lyricsAhead(t, d) {
   if (!LOCAL || saveData()) return;
-  settled(d, async () => { if (d._track?.id !== t.id || !(d.duration > 0)) return; try { await api(`/api/tracks/${t.id}/lyrics?secs=${Math.round(d.duration)}`); if (d._track?.id === t.id) await api(cutUrl(t, d)); } catch { /* asked again when it plays */ } });
+  settled(d, async () => { if (d._track?.id !== t.id || !(d.duration > 0)) return; try { await api(`/api/tracks/${t.id}/lyrics?secs=${Math.round(d.duration)}`); if (d._track?.id === t.id && (await api(cutUrl(t, d))).ear === true && d._track?.id === t.id) await api(cutUrl(t, d, 'next')); } catch { /* asked again when it plays */ } });
 }
-async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length ('cut': placed by its video); what is on screen stays until then
+async function loadLyrics(t, gate, again = false) { // again: the same song, looked up with its real length ('cut': placed by its video, 'ear': by its words, which takes a minute); what is on screen stays until then
   const boxes = $$('[data-lyrics]'), clear = () => { lyrics = null; tapping = false; paintLyricTime(); lyricIdx = -2; JA.roma = []; miniLyric(-1); jaPaint(false); };
-  if (!again) clear();
-  if (again !== 'cut') cutAsked = false;
+  const placing = again === 'cut' || again === 'ear';
+  if (!again) { clear(); paintEar(''); }
+  if (!placing) cutAsked = false;
   if (t.id < 0 && !t.online) { boxes.forEach((b) => (b.innerHTML = `<p class="lyric-empty rt-tech"><i class="rt-mark"></i> ${tr('Arquivo local')}</p>`)); return; }
   if (!again) boxes.forEach((b) => (b.innerHTML = countdown(tr('Buscando letra'))));
   await gate;
   if (current()?.id !== t.id) return;
   let l;
-  const secs = cutSecs(t); if (again !== 'cut') lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
-  try { l = await api(again === 'cut' ? cutUrl(t, audio) : `/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
+  const secs = cutSecs(t); if (!placing) lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
+  try { l = await api(placing ? cutUrl(t, audio, again === 'ear' ? 'now' : '') : `/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
+  if (placing) { paintEar(again === 'ear' || !l.ear ? '' : l.ear === true ? 'busy' : 'offer'); if (again === 'cut' && l.ear === true) loadLyrics(t, null, 'ear'); }
   if (l.moved && ownTime(times, t.id)) keepTimes(withTime(times, t.id, 0)); // corrected by hand before: that was for the old times
   if (again) { if ((l.status === 'error' && lyrics?.lines.length) || (JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines) && l.status === lyrics?.status)) { followCut(t); return; } clear(); }
   lyrics = l; paintLyricTime();
   const ja = isJapanese(l.lines);
-  const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), video: tr('Procurando a letra no vídeo…'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
+  const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), video: tr('Procurando a letra no vídeo…'), ear: tr('Ouvindo a música para achar a letra…'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
   const html = !l.lines.length
     ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>${LOCAL && l.status !== 'off' ? `<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Procurar letra')}</button></p>` : ''}`
     : l.lines.map((x, i) => {
@@ -958,7 +988,7 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
         : `<span class="lt">${gap ? '• • •' : esc(x.text) || '♪'}</span>`;
       // Japanese songs: the original sits in .lo so "Romaji" can swap it for the reading (.lro) added later
       return `<p class="lyric${l.synced ? '' : ' plain'}${gap ? ' gap' : ''}${cjk ? ' cjk' : ''}" data-li="${i}">${ja ? `<span class="lo"${needsRomaji(x.text) ? ' lang="ja"' : ''}>${main}</span>` : main}${x.sub ? `<span class="lsub">${esc(x.sub)}</span>` : ''}</p>`;
-    }).join('') + (LOCAL ? `${l.heard ? `<p class="lyric-note">${tr('Letra ouvida automaticamente do vídeo: pode ter palavras erradas.')}</p>` : ''}<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Letra errada? Procurar outra')}</button></p>` : '');
+    }).join('') + (LOCAL ? `${l.heard ? `<p class="lyric-note">${tr('Letra ouvida automaticamente: pode ter palavras erradas.')}</p>` : ''}<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Letra errada? Procurar outra')}</button></p>` : '');
   boxes.forEach((b) => { b.innerHTML = html; b.classList.toggle('synced', !!l.synced); });
   startLoop(); // paused on a new song: paint the first line anyway
   miniLyric(-1);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-listen-drop"
+description = "Enables the listen_drop command without any pre-configured scope."
+commands.allow = ["listen_drop"]
+
+[[permission]]
+identifier = "deny-listen-drop"
+description = "Denies the listen_drop command without any pre-configured scope."
+commands.deny = ["listen_drop"]
