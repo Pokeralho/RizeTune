@@ -11,11 +11,13 @@ const has = (hay, phrase) => hay.includes(` ${words(phrase).join(' ')} `);
 const VARIANTS = ['live', 'ao vivo', 'en vivo', 'live at', 'concert', 'show', 'cover', 'remix', 'karaoke', 'instrumental', 'sped up',
   'slowed', 'reverb', 'nightcore', '8d', 'reaction', 'react', 'tutorial', 'lesson', 'piano version', 'acoustic', 'acustico',
   'mashup', 'bass boosted', 'full album', '1 hour', '10 hours', 'hour loop', 'extended', 'teaser', 'trailer', 'shorts'];
+// a concert goes by any of these names: "(Ao Vivo)" in the catalogue is "Live DVD" in the upload
+const LIVE = ['live', 'ao vivo', 'en vivo', 'live at', 'concert', 'show', 'dvd'];
 const NOISE = new Set(['the', 'a', 'o', 'os', 'as', 'el', 'la', 'los', 'las', 'le', 'les', 'de', 'do', 'da', 'and', 'e', 'y', 'feat', 'ft', 'featuring', 'with', 'com', 'mc', 'dj']);
 
 /** The parts of a catalog title that must show up in the upload's title ("(feat. X)" / "- Remastered 2011" don't). */
 export function titleWords(title) {
-  const core = String(title ?? '').replace(/\s*[([](feat|ft|with|com)\.?\s[^)\]]*[)\]]/gi, '').replace(/\s+-\s+.*(remaster|version|versão|edit|mix|mono|stereo).*$/i, '');
+  const core = String(title ?? '').replace(/\s*[([](feat|ft|with|com)\.?\s[^)\]]*[)\]]/gi, '').replace(/\s*[([][^)\]]*\b(ao vivo|en vivo|live)\b[^)\]]*[)\]]/gi, '').replace(/\s+-\s+.*(remaster|version|versão|edit|mix|mono|stereo).*$/i, '');
   const w = words(core).filter((x) => !NOISE.has(x));
   return w.length ? w : words(core);
 }
@@ -40,7 +42,9 @@ export function score(want, cand) {
     s += Math.min(d, 30) + (d > 30 ? 10 : 0) + (d > 120 ? 40 : 0);
   } else s += 8;
   // a different version of the song
-  if (VARIANTS.some((v) => has(t, v) && !has(wantT, v))) s += 60;
+  const live = LIVE.some((v) => v !== 'dvd' && has(wantT, v));
+  if (VARIANTS.some((v) => has(t, v) && !has(wantT, v) && !(live && LIVE.includes(v)))) s += 60;
+  if (live && !LIVE.some((v) => has(t, v))) s += 6; // may be the studio one
   // the title has to be there
   const tw = titleWords(want.title);
   const hit = tw.filter((w) => both.includes(` ${w} `)).length / Math.max(1, tw.length);

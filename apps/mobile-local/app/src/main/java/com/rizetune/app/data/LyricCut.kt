@@ -104,20 +104,57 @@ fun cutOf(lines: List<LyricLine>, cues: List<Cue>): List<CutStep>? {
         steps += CutStep(if (i == 0) 0 else sung[i].t, if (abs(by) < ON_TIME) 0 else by)
         i = j
     }
-    if (agree < maxOf(4.0, known.size * 0.6, sung.size * 0.3)) return null
+    // there and back again: no video does that, a chorus was taken for its repetition
+    var s = 1; while (s + 1 < steps.size) if (abs(steps[s + 1].by - steps[s - 1].by) <= NEAR) { steps.removeAt(s); steps.removeAt(s) } else s++
+    if (agree < maxOf(4.0, known.size * 0.8, sung.size * 0.3)) return null
     return if (steps.all { it.by == 0L }) emptyList() else steps
+}
+
+/** How many of the lines the captions know are where the captions have them (0 … 1). */
+fun fitOf(lines: List<LyricLine>, cues: List<Cue>): Double {
+    val known = lags(lines.filter { it.text.isNotBlank() }, cues).filterNotNull()
+    return if (known.isEmpty()) 0.0 else known.count { abs(it) <= NEAR }.toDouble() / known.size
+}
+/**
+ * Moving the lines in stretches, or one by one, brings the captions' own mistakes along. Worth it? [now] and [then]: [fitOf] before
+ * and after. Stretches: when they put many more lines in place. One by one: only when most lines are out of place.
+ */
+fun worth(now: Double, then: Double, each: Boolean) = then >= now + 0.15 && (if (each) now < 0.5 else then >= 0.85)
+
+/**
+ * Lyrics of a recording sung at another pace: no stretch moves as a whole, so each line moves as much as the lines around it
+ * do in the captions. Returns the lines, or null when the captions don't tell.
+ */
+fun followOf(lines: List<LyricLine>, cues: List<Cue>): List<LyricLine>? {
+    val lag = lags(lines, cues); val known = lag.indices.filter { lag[it] != null }
+    if (known.size < max(6.0, lines.count { it.text.isNotBlank() } * 0.45)) return null
+    // a line that moves in another way than its neighbours was matched to the wrong place
+    val sure = known.filterIndexed { n, k ->
+        val near = known.subList(max(0, min(n - 2, known.size - 5)), min(known.size, max(5, n + 3)))
+        abs(lag[k]!! - median(near.map { lag[it]!! })) <= 2500
+    }
+    if (sure.size < 5) return null
+    var last = 0L
+    return lines.mapIndexed { i, l ->
+        // between two that are sure: on the way from one to the other, or with the nearer one when a scene lies between
+        val n = sure.indexOfFirst { it >= i }; val z = if (n < 0) sure.last() else sure[n]; val a = if (n < 1) z else sure[n - 1]; val d = lag[z]!! - lag[a]!!
+        val f = if (z > a) (l.t - lines[a].t).toDouble() / max(1L, lines[z].t - lines[a].t) else 0.0
+        val by = (lag[a]!! + d * (if (abs(d) > 4000) f.roundToLong().toDouble() else f)).roundToLong()
+        last = max(last, l.t + by)
+        l.copy(t = last, words = l.words?.map { (t, w) -> max(0L, t + by) to w })
+    }
 }
 
 private const val PACE = 400.0 // ms a word takes, about
 /**
- * A time for every line of lyrics that have none, or whose times belong to a recording sung at another pace: from the
- * captions, line by line. Lines the captions missed go between their neighbours. null = the captions don't tell.
+ * A time for every line of lyrics that have none: from the captions, line by line. Lines the captions missed go between
+ * their neighbours. null = the captions don't tell.
  */
-fun timesOf(lines: List<LyricLine>, cues: List<Cue>): List<LyricLine>? {
+fun timesOf(lines: List<LyricLine>, cues: List<Cue>, least: Int = 6): List<LyricLine>? {
     val sung = lines.filter { it.text.isNotBlank() }; val at = lags(sung.map { LyricLine(0, it.text, null) }, cues).toMutableList()
     var last = -1L; for (i in at.indices) at[i]?.let { if (it < last) at[i] = null else last = it }
     val known = at.indices.filter { at[it] != null }
-    if (known.size < max(6.0, sung.size * 0.45)) return null
+    if (known.size < max(least.toDouble(), sung.size * 0.45)) return null
     val size = sung.map { max(1, tokens(it.text).size) }; val out = DoubleArray(sung.size) { (at[it] ?: 0L).toDouble() }
     for (i in known[0] - 1 downTo 0) out[i] = max(0.0, out[i + 1] - size[i] * PACE)
     known.forEachIndexed { k, a ->
@@ -126,6 +163,33 @@ fun timesOf(lines: List<LyricLine>, cues: List<Cue>): List<LyricLine>? {
         for (i in a + 1 until b) out[i] = out[i - 1] + size[i - 1] * pace
     }
     return sung.mapIndexed { i, l -> LyricLine(max(0L, out[i].roundToLong()), l.text, null, l.translation) }
+}
+
+/**
+ * A video may sing a part again that the lyrics have only once. Where nothing is shown for long while the captions have
+ * lines of the song, those are shown there too. Returns all the lines, or null when nothing is missing.
+ */
+fun againOf(lines: List<LyricLine>, cues: List<Cue>): List<LyricLine>? {
+    val sung = lines.filter { it.text.isNotBlank() }; val plain = sung.map { LyricLine(0, it.text, null, it.translation) }
+    if (sung.isEmpty()) return null
+    val more = (-1 until sung.size).flatMap { i ->
+        val from = if (i < 0) 0L else sung[i].t + 1500 + PACE.toLong() * tokens(sung[i].text).size; val to = sung.getOrNull(i + 1)?.t ?: Long.MAX_VALUE
+        val gap = if (to - from < 12_000) emptyList() else cues.filter { it.t > from && it.t < to - 500 }
+        if (gap.sumOf { tokens(it.text).size } < 10) return@flatMap emptyList()
+        val at = lags(plain, gap); val runs = mutableListOf<MutableList<Int>>() // lines that follow each other, in the lyrics and in time
+        at.forEachIndexed { k, t ->
+            if (t == null) return@forEachIndexed
+            val r = runs.lastOrNull(); val z = r?.last()
+            if (z != null && k - z <= 3 && t >= at[z]!! && t - at[z]!! < 20_000) r += k else runs += mutableListOf(k)
+        }
+        runs.filter { it.size >= 3 }.mapNotNull { r ->
+            val near = gap.filter { it.t >= at[r.first()]!! - 1500 && it.t < at[r.last()]!! + 5000 }
+            timesOf(plain.subList(r.first(), r.last() + 1), near, 3)?.filter { it.t > from && it.t < to - 500 }?.takeIf { it.size >= 3 }
+        }
+    }
+    if (more.isEmpty()) return null
+    fun inside(l: LyricLine) = l.text.isBlank() && more.any { l.t >= it.first().t && l.t <= it.last().t } // a pause that is none here
+    return (lines.filterNot(::inside) + more.flatten()).sortedBy { it.t }
 }
 
 // ---------------------------------------------------------------- the captions themselves

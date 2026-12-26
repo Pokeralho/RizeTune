@@ -48,6 +48,8 @@ data class MatchCandidate(val url: String, val title: String, val uploader: Stri
 
 /** Versions nobody means unless the wanted title says so. */
 val UNWANTED_VERSIONS = listOf("live", "ao vivo", "cover", "remix", "karaoke", "instrumental", "sped up", "slowed", "nightcore", "8d", "reaction")
+/** A concert goes by any of these names: "(Ao Vivo)" in the catalogue is "Live DVD" in the upload. */
+private val LIVE = listOf("live", "ao vivo", "en vivo", "concert", "show", "dvd")
 private val ARTIST_GLUE = setOf("feat", "ft", "featuring", "e", "and", "x", "with", "part", "the")
 
 /** Above this the best upload is probably a different song: better to say so than to play it. */
@@ -60,7 +62,9 @@ fun matchScore(wantTitle: String, wantArtist: String, wantDurationMs: Long, c: M
     val want = words(wantTitle)
     var s = if (wantDurationMs > 0 && c.durationSec > 0) minOf(abs(c.durationSec * 1000 - wantDurationMs) / 1000.0, 90.0) else 10.0
     // a live / cover / remix … the user didn't ask for
-    if (UNWANTED_VERSIONS.any { hasPhrase(title, it) && !hasPhrase(want, it) }) s += 60
+    val live = LIVE.any { it != "dvd" && hasPhrase(want, it) }
+    if (UNWANTED_VERSIONS.any { hasPhrase(title, it) && !hasPhrase(want, it) && !(live && it in LIVE) }) s += 60
+    if (live && LIVE.none { hasPhrase(title, it) }) s += 6 // may be the studio one
     // most of the title's own words must be there
     val core = words(coreTitle(wantTitle)).ifEmpty { want }
     if (core.isNotEmpty()) {

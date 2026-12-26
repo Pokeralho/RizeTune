@@ -519,15 +519,25 @@ class Api(private val session: Session, private val ctx: Context) {
             else (t.localUri ?: streamUrl(t.id)).let { u -> ear.hear(alive) { it.setDataSource(ctx, android.net.Uri.parse(u), null) } }
         }.onFailure { alive(); android.util.Log.w("RizeTune", "the lyrics stay where they are: ${it.javaClass.simpleName}") }.getOrNull()
         if (cues == null && heard == null) return // no answer: asked again another time
-        fun place(text: String, own: Double): Placed? {
+        fun placeOnce(text: String, own: Double): Placed? {
             val l = parseLrc(text); val told = cues?.takeIf { it.isNotEmpty() }
             if (!l.synced) return told?.let { timesOf(l.lines, it) }?.let { Placed(emptyList(), 98f, toLrc(it)) }
             val said = told?.let { cutOf(l.lines, it) }
-            if (said == null) told?.let { timesOf(l.lines, it) }?.let { return Placed(emptyList(), 99f, toLrc(it)) } // sung at another pace: line by line
-            if (said != null && said.size > 1) return Placed(heard?.let { placeLyrics(it, l.lines, said = said) }?.steps ?: said, 99f)
-            val p = heard?.let { placeLyrics(it, l.lines, own) } ?: return said?.let { Placed(it, 99f) }
-            if (said == null) return p
+            val p = heard?.let { placeLyrics(it, l.lines, own) }
+            if (told == null) return p
+            if (said == null || said.size > 1) { // in stretches, or sung at another pace: line by line
+                val steps = said?.let { s -> heard?.let { placeLyrics(it, l.lines, said = s) }?.steps ?: s }
+                val each = if (said == null) followOf(l.lines, told) ?: timesOf(l.lines, told) ?: return p else null
+                if (!worth(fitOf(applyCut(l.lines, p?.steps.orEmpty()), told), fitOf(each ?: applyCut(l.lines, steps!!), told), each != null)) return Placed(p?.steps.orEmpty(), 99f)
+                return if (each != null) Placed(emptyList(), 99f, toLrc(each)) else Placed(steps!!, 99f)
+            }
+            if (p == null) return Placed(said, 99f)
             return Placed(if (kotlin.math.abs((p.steps.firstOrNull()?.by ?: 0) - (said.firstOrNull()?.by ?: 0)) < 1500) p.steps else said, 99f)
+        }
+        fun place(text: String, own: Double): Placed? { // with what the video sings twice
+            val p = placeOnce(text, own) ?: return null
+            val more = cues?.takeIf { it.isNotEmpty() }?.let { againOf(applyCut(parseLrc(p.text ?: text).lines, p.steps), it) } ?: return p
+            return Placed(emptyList(), p.lead, toLrc(more))
         }
         var text = k.getString("text"); var best = place(text, k.optDouble("made", 0.0))
         best?.text?.let { text = it }
@@ -540,7 +550,7 @@ class Api(private val session: Session, private val ctx: Context) {
         val saved = kept()?.takeIf { it.getString("text") == k.getString("text") } ?: return // the user picked others meanwhile
         val before = saved.optJSONArray("cut")?.toString() ?: "[]"; val steps = JSONArray(best?.steps.orEmpty().map { JSONArray(listOf(it.from, it.by)) })
         val same = text == k.getString("text") && steps.toString() == before
-        file.writeText(saved.put("text", text).put("cut", steps).put("placed", if (heard != null || !t.remote) PLACED else 0).toString())
+        file.writeText(saved.put("text", text).put("cut", steps).put("placed", if (!t.remote || (heard != null && cues != null)) PLACED else 0).toString())
         if (same) return
         if (com.rizetune.app.ui.LyricTime.times.own(t.id) != 0L) withContext(Dispatchers.Main) { com.rizetune.app.ui.LyricTime.set(t.id, 0) } // corrected by hand before: that was for the old times
         lyricsMem.remove(key); lyricsPicked.value++

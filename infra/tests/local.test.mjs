@@ -29,6 +29,13 @@ test('a live song is accepted when the wanted title is the live one', () => {
   assert.equal(rank(want, [yt('Eagles - Hotel California (Live 1994)', 'Eagles', 432)]).length, 1);
 });
 
+test('a concert by any of its names is the live version that was asked for', () => {
+  const want = { title: 'Paper River (Ao Vivo)', artist: 'Copper Lantern', durationMs: 155000 };
+  const list = [yt('Copper Lantern - Paper River - TOP HITS', 'Top Hits', 148), yt('Copper Lantern - Paper River feat. Tin | Live DVD in Lisbon', 'Copper Lantern', 158), yt('Copper Lantern - Paper River | Blue Moments', 'Copper Lantern', 157)];
+  assert.deepEqual(rank(want, list).map((c) => c.durationMs / 1000), [158, 157, 148]);
+  assert.ok(score({ ...want, title: 'Paper River' }, list[1]) > MAX_SCORE); // the studio one was asked for
+});
+
 test('another song by the same artist with the same length is rejected', () => {
   const want = { title: 'Hello', artist: 'Adele', durationMs: 295000 };
   const list = [yt('Adele - Someone Like You', 'Adele', 290), yt('Adele - Hello (Official Music Video)', 'AdeleVEVO', 367)];

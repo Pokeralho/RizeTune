@@ -3,7 +3,7 @@ import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
 import { parseLrc, findLyrics, choices, findTimed, searchTyped } from './lrc.js';
-import { applyCut, captionCues, captionLrc, cutOf, timesOf, toLrc } from './cut.js';
+import { againOf, applyCut, captionCues, captionLrc, cutOf, fitOf, followOf, timesOf, toLrc, worth } from './cut.js';
 import { hearSong } from './ear.js';
 import { placeLyrics } from './hear.js';
 export { parseLrc };
@@ -225,14 +225,22 @@ async function lyricsOnCut(id, src) {
   if (c.placed === mark) return now();
   const [cap, heard] = await Promise.all([on.captions(id), hearSong(`${id} ${video}`, src, secs)]), cues = cap?.cap ? captionCues(cap.cap) : null;
   if (!cues && !heard) return now(); // no answer: asked again another time
-  const place = (text, own) => {
+  const place = (text, own) => { // with what the video sings twice
+    const p = placeOnce(text, own), more = p && cues?.length ? againOf(applyCut(parseLrc(p.text ?? text).lines, p.segs), cues) : null;
+    return more ? { segs: [], lead: p.lead, text: toLrc(more) } : p;
+  };
+  const placeOnce = (text, own) => {
     const l = parseLrc(text);
     if (!l.synced) { const each = cues?.length ? timesOf(l.lines, cues) : null; return each && { segs: [], lead: 98, text: toLrc(each) }; }
-    const said = cues?.length ? cutOf(l.lines, cues) : null, each = said || !cues?.length ? null : timesOf(l.lines, cues);
-    if (each) return { segs: [], lead: 99, text: toLrc(each) }; // sung at another pace: line by line
-    if (said?.length > 1) return { segs: (heard && placeLyrics(heard, l.lines, { segs: said })?.segs) || said, lead: 99 };
-    const p = heard && placeLyrics(heard, l.lines, { secs: heard.secs, own });
-    if (!said) return p;
+    const said = cues?.length ? cutOf(l.lines, cues) : null, p = heard && placeLyrics(heard, l.lines, { secs: heard.secs, own });
+    if (!cues?.length) return p;
+    if (said?.length !== 0 && said?.length !== 1) { // in stretches, or sung at another pace: line by line
+      const segs = said && ((heard && placeLyrics(heard, l.lines, { segs: said })?.segs) || said), each = said ? null : followOf(l.lines, cues) ?? timesOf(l.lines, cues);
+      if (!segs && !each) return p;
+      const now = fitOf(applyCut(l.lines, p?.segs ?? []), cues);
+      if (!worth(now, fitOf(each ?? applyCut(l.lines, segs), cues), !!each)) return { segs: p?.segs ?? [], lead: 99 };
+      return each ? { segs: [], lead: 99, text: toLrc(each) } : { segs, lead: 99 };
+    }
     return p && Math.abs((p.segs[0]?.[1] ?? 0) - (said[0]?.[1] ?? 0)) < 1500 ? { ...p, lead: 99 } : { segs: said, lead: 99 };
   };
   let text = c.text, made = c.made, best = place(text, made);
@@ -247,7 +255,7 @@ async function lyricsOnCut(id, src) {
   const cur = await kv.get(key, null);
   if (cur?.text !== c.text) return now(); // the user picked others meanwhile
   const cut = best?.segs ?? [], moved = text !== c.text || JSON.stringify(cut) !== JSON.stringify(c.cut ?? []);
-  await kv.set(key, { ...c, text, made, cut, placed: heard || !video ? mark : '' }); // a song that couldn't be heard is tried again
+  await kv.set(key, { ...c, text, made, cut, placed: !video || (heard && cues) ? mark : '' }); // a song that couldn't be heard, or whose captions didn't come, is tried again
   return { ...(await now()), moved };
 }
 /** What LRCLIB has for the words the user typed, for picking by hand. */

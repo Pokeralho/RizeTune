@@ -1,7 +1,7 @@
 // Lyrics moved to the video's own time with its captions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCut, captionCues, captionLines, captionLrc, cutOf, timesOf, toLrc } from '../../apps/web/local/cut.js';
+import { againOf, applyCut, captionCues, captionLines, captionLrc, cutOf, fitOf, followOf, timesOf, toLrc, worth } from '../../apps/web/local/cut.js';
 
 const WORDS = 'river window copper lantern morning engine paper silver harbor winter signal garden mirror thunder velvet candle meadow anchor cinder marble'.split(' ');
 const verse = (i) => [0, 1, 2, 3].map((k) => WORDS[(i * 7 + k * 3) % 20]).join(' ');
@@ -19,6 +19,10 @@ test('a video with an intro moves every line by the same amount', () => {
 test('a scene in the middle moves only what comes after it', () => {
   const segs = cutOf(song, caps((i) => (i < 10 ? 0 : 30000)));
   assert.equal(segs.length, 2); assert.equal(segs[0][1], 0); assert.equal(segs[1][0], song[10].t); assert.ok(Math.abs(segs[1][1] - 30000) < 300);
+});
+test('a chorus taken for its repetition does not pull a few lines away and back', () => {
+  const twice = song.map((l, i) => ({ t: l.t, text: verse(i >= 13 && i < 16 ? i - 3 : i) })); // 10-12 come back as 13-15, and the captions missed them the first time
+  assert.deepEqual(cutOf(twice, twice.filter((_, i) => i < 10 || i > 12).map((l) => [l.t + 3000, l.text])), [[0, 3000]]);
 });
 test('lyrics that are on time keep their own times', () => assert.deepEqual(cutOf(song, caps(() => 0)), []));
 test('word by word captions with mistakes and missing lines still tell', () => {
@@ -53,6 +57,24 @@ test('lyrics without times get them from the captions, line by line', () => {
 test('a recording sung at another pace is no whole stretch, but each line still finds its time', () => {
   const slow = song.map((l) => ({ t: Math.round(l.t * 1.3), text: l.text })), t = timesOf(song, slow.map((l) => [l.t, l.text]));
   assert.ok(t.every((l, i) => Math.abs(l.t - slow[i].t) < 400));
+});
+test('lines are only moved in pieces when that puts many of them in place', () => {
+  assert.equal(fitOf(song, caps(() => 0)), 1); assert.equal(fitOf(song, caps(() => 9000)), 0); assert.equal(fitOf(song, null), 0);
+  assert.ok(worth(0.6, 0.95, false)); assert.ok(!worth(0.9, 0.95, false)); assert.ok(!worth(0.6, 0.8, false)); // a scene in the middle, a detail, a guess
+  assert.ok(worth(0.2, 0.7, true)); assert.ok(!worth(0.65, 1, true)); // most lines out of place, most of them fine
+});
+test('a part the video sings again is shown again, and a song that has everything stays as it is', () => {
+  const cues = [...song.slice(0, 16).map((l) => [l.t, l.text]), ...song.slice(8, 16).map((l) => [l.t + 40000, l.text]), ...song.slice(16).map((l) => [l.t + 40000, l.text])];
+  const all = againOf(applyCut(song, cutOf(song, cues)), cues); assert.equal(all.length, 32);
+  assert.ok(all.every((l, i) => l.text === cues[i][1] && Math.abs(l.t - cues[i][0]) < 700), all.map((l, i) => l.t - cues[i][0]).join());
+  assert.equal(againOf(song, caps(() => 0)), null); assert.equal(againOf(song, null), null); assert.equal(againOf([], cues), null);
+});
+test('lines the captions missed, or matched in the wrong place, move as their neighbours do', () => {
+  const live = song.map((l, i) => ({ t: Math.round(l.t * 1.12) + (i < 14 ? 9000 : 24000), text: l.text })); // slower, with a scene in the middle
+  const cues = live.filter((_, i) => i % 5 !== 2).map((l) => [l.t, l.text]); assert.equal(cutOf(song, cues), null);
+  const f = followOf(song, cues); assert.equal(f.length, song.length);
+  assert.ok(f.every((l, i) => Math.abs(l.t - live[i].t) < 700), f.map((l, i) => l.t - live[i].t).join());
+  assert.equal(followOf(song, cues.slice(0, 5)), null); assert.equal(followOf(song, null), null);
 });
 test('automatic captions become lyrics with a time for each word', () => {
   const cap = { written: null, heard: [[0, 3000, [[0, '[Music]']]], ...heard.flatMap((e) => [e, [e[0] + 3900, 10, [[0, '\n']]]])] }, l = captionLines(cap);

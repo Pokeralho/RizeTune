@@ -545,6 +545,12 @@ fn link_ttl(direct: &str) -> u64 {
     let exp = direct.split(['?', '&']).find_map(|kv| kv.strip_prefix("expire=")).and_then(|v| v.parse::<u64>().ok());
     exp.map(|e| e.saturating_sub(now()).saturating_sub(20 * 60)).unwrap_or(4 * 3600).min(4 * 3600)
 }
+/// "ext opens link" as yt-dlp printed it. `opens`: when the link starts to answer (a new one is refused for a few seconds), 0 = already.
+fn stream_line(l: &str) -> Option<(&str, u64, &str)> {
+    let mut p = l.split_whitespace();
+    let (ext, opens, u) = (p.next()?, p.next()?, p.next()?);
+    Some((ext, opens.parse::<f64>().map(|x| x.max(0.0).ceil() as u64).unwrap_or(0), u))
+}
 #[tauri::command]
 pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Result<String, String> {
     guard()?;
@@ -553,8 +559,8 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
         let cache = RESOLVED.get_or_init(|| std::sync::Mutex::new(links_file(&app).map(|f| read_links(&f, now())).unwrap_or_default()));
         if fresh.unwrap_or(false) { cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&url); }
         let hit = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&url).filter(|e| now() < e.2).map(|e| (e.0.clone(), e.1.clone()));
-        let (direct, mime) = match hit {
-            Some(h) => h,
+        let (direct, mime, opens) = match hit {
+            Some(h) => (h.0, h.1, 0),
             None => {
                 let bin = ensure(&app)?;
                 let mut found = None;
@@ -562,7 +568,7 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                 for t in tries(&app) {
                     let sess = session_for(&app, t);
                     let mut args = stream_args(yt_args(&app, &BASE, t, sess.as_ref()));
-                    args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(url)s"].iter().chain(&CAPS_PRINT).chain(&["--", url.as_str()]).map(|x| x.to_string()));
+                    args.extend(["-f", STREAM_FMT, "--print", "%(ext)s %(available_at)s %(url)s"].iter().chain(&CAPS_PRINT).chain(&["--", url.as_str()]).map(|x| x.to_string()));
                     let err = match run_try(&bin, &args, sess.as_ref(), 30) {
                         Ok(out) => {
                             let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -576,16 +582,16 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                     ensure_qjs(&app); // first block on a machine without a JS engine: get one before the next try
                 }
                 let line = match found { Some(l) => l, None => return Err(fails.error()) };
-                let (ext, u) = line.split_once(' ').ok_or("resposta inesperada do yt-dlp")?;
+                let (ext, opens, u) = stream_line(&line).ok_or("resposta inesperada do yt-dlp")?;
                 let mime = if ext == "m4a" || ext == "mp4" { "audio/mp4" } else { "audio/webm" }.to_string();
-                let u = u.trim().to_string();
+                let u = u.to_string();
                 let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
                 c.insert(url.clone(), (u.clone(), mime.clone(), now() + link_ttl(&u)));
                 if let Some(f) = links_file(&app) { write_links(&f, &c, now()); }
-                (u, mime)
+                (u, mime, opens)
             }
         };
-        crate::stream::publish(direct, &mime)
+        crate::stream::publish(direct, &mime, opens)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -594,6 +600,8 @@ const CAPS_MARK: &str = "caps ";
 const CAPS_PRINT: [&str; 2] = ["--print", "caps {\"l\":%(language)j,\"s\":%(subtitles)j,\"a\":%(automatic_captions)j}"];
 /// Video → its captions file (None = it has none). Links expire in hours; the app rarely runs that long on one song.
 static CAPS: std::sync::Mutex<Vec<(String, CapsLinks, u64)>> = std::sync::Mutex::new(Vec::new());
+/// Until when no captions are asked for: the site said "too many requests", and insisting makes it last longer.
+static CAPS_REST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Links to the captions people wrote and to the automatic ones.
 type CapsLinks = (Option<String>, Option<String>);
 /// What yt-dlp printed. It says NA, which is no JSON, for whatever the video doesn't have (written captions, a language).
@@ -663,8 +671,12 @@ pub async fn yt_captions(app: AppHandle, url: String) -> Result<Captions, String
             }
         };
         let read = |link: &str| -> Result<Vec<Caption>, String> {
+            if now() < CAPS_REST.load(std::sync::atomic::Ordering::Relaxed) { return Err("legendas em pausa".into()); }
             let ok = |u: &tauri::Url| caps_url_ok(u.as_str());
-            let (r, _) = follow(tauri::Url::parse(link).map_err(|e| e.to_string())?, ok, |x| http_strict().get(x).call().map_err(Box::new)).map_err(|_| "sem legenda")?;
+            let (r, _) = follow(tauri::Url::parse(link).map_err(|e| e.to_string())?, ok, |x| http_strict().get(x).call().map_err(Box::new)).map_err(|e| {
+                if matches!(&e, Hop::Http(h) if matches!(**h, ureq::Error::Status(429, _))) { CAPS_REST.store(now() + 15 * 60, std::sync::atomic::Ordering::Relaxed); }
+                "sem legenda"
+            })?;
             let mut buf = vec![];
             std::io::Read::read_to_end(&mut r.into_reader().take(8 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
             Ok(captions_of(&serde_json::from_slice(&buf).map_err(|_| "sem legenda")?))
@@ -932,6 +944,12 @@ mod tests {
         // both, when the machine heard the language that people wrote
         assert_eq!(both(serde_json::json!({ "l": "en", "s": { "en": f("own") }, "a": auto })), (Some("own".into()), Some("heard".into())));
         assert_eq!(both(serde_json::json!({ "l": "pt-BR", "s": { "pt-BR": f("own") }, "a": auto })), (Some("own".into()), None));
+    }
+    #[test]
+    fn a_new_link_says_when_it_opens() {
+        assert_eq!(stream_line("webm 1798251033 https://x/y"), Some(("webm", 1798251033, "https://x/y")));
+        assert_eq!(stream_line("m4a NA https://x/y"), Some(("m4a", 0, "https://x/y")));
+        assert_eq!(stream_line("m4a"), None);
     }
     #[test]
     fn a_video_without_written_captions_keeps_the_automatic_ones() { // yt-dlp prints NA there

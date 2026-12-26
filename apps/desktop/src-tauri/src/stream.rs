@@ -12,7 +12,7 @@ use std::time::Duration;
 
 /// A token points at an upstream URL (internet songs) or at a file on disk (the user's own folders).
 /// `decode`: a file the webview can't play (ALAC, AIFF, WavPack, APE, DSD), served as a WAV stream by decode.rs.
-struct Entry { url: String, file: Option<std::path::PathBuf>, mime: String, at: u64, decode: bool }
+struct Entry { url: String, file: Option<std::path::PathBuf>, mime: String, at: u64, decode: bool, opens: u64 }
 static TOKENS: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
 static PORT: OnceLock<u16> = OnceLock::new();
 const PIECE: u64 = 4 * 1024 * 1024;
@@ -61,15 +61,15 @@ pub fn port() -> Result<u16, String> {
     Ok(*PORT.get().unwrap())
 }
 
-/// Register a resolved media URL under a random token → the local URL the player can use.
-pub fn publish(url: String, mime: &str) -> Result<String, String> {
+/// Register a resolved media URL under a random token → the local URL the player can use. `opens`: when the link starts to answer.
+pub fn publish(url: String, mime: &str, opens: u64) -> Result<String, String> {
     let port = port()?;
     let mut rnd = [0u8; 16];
     getrandom(&mut rnd);
     let tok: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
     let mut t = tokens();
     prune(&mut t, now());
-    t.insert(tok.clone(), Entry { url, file: None, mime: mime.into(), at: now(), decode: false });
+    t.insert(tok.clone(), Entry { url, file: None, mime: mime.into(), at: now(), decode: false, opens: opens.min(now() + 15) });
     Ok(format!("http://127.0.0.1:{port}/s/{tok}"))
 }
 
@@ -90,7 +90,7 @@ fn publish_path(path: std::path::PathBuf, mime: &str, decode: bool) -> Result<St
     let mut rnd = [0u8; 16];
     getrandom(&mut rnd);
     let tok: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
-    t.insert(tok.clone(), Entry { url: String::new(), file: Some(path), mime: mime.into(), at: now(), decode });
+    t.insert(tok.clone(), Entry { url: String::new(), file: Some(path), mime: mime.into(), at: now(), decode, opens: 0 });
     Ok(format!("http://127.0.0.1:{port}/s/{tok}"))
 }
 
@@ -176,9 +176,9 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
     let tok = path.strip_prefix("/s/").unwrap_or("");
     let hit = tokens().get_mut(tok).map(|e| {
         if e.file.is_some() { e.at = now(); } // in use: last to be pruned
-        (e.url.clone(), e.file.clone(), e.mime.clone(), e.decode)
+        (e.url.clone(), e.file.clone(), e.mime.clone(), e.decode, e.opens)
     });
-    let Some((url, file, mime, decode)) = hit else {
+    let Some((url, file, mime, decode, opens)) = hit else {
         return c.write_all(format!("HTTP/1.1 404 Not Found\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes());
     };
     if let (Some(p), true) = (&file, decode) { return crate::decode::serve(&mut c, p, range.as_deref(), method == "HEAD", cors); }
@@ -195,10 +195,15 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
         }
         None => (format!("bytes=0-{}", PIECE - 1), Some(0)),
     };
-    let up = agent().get(&url)
-        .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
-        .set("Range", &up_range)
-        .call();
+    let up = loop {
+        let r = agent().get(&url)
+            .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
+            .set("Range", &up_range)
+            .call();
+        // a link made a moment ago is refused until it opens: a little patience, instead of an error and a new link that would wait as long
+        if !(matches!(r, Err(ureq::Error::Status(403, _))) && now() <= opens + 1) { break r; }
+        std::thread::sleep(Duration::from_millis(300));
+    };
     let up = match up {
         Ok(r) => r,
         Err(ureq::Error::Status(416, _)) => return c.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes()),
@@ -252,8 +257,22 @@ mod tests {
         assert_eq!(read_head(&mut Cursor::new(b"GET / HTTP/1.1\r\nHost: x\r\n".to_vec())).unwrap(), None);
     }
 
+    /// The first seconds of a new link: refused, then served. The player must only see the song.
+    #[test]
+    fn a_link_that_opens_in_a_moment_is_waited_for() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let up = format!("http://{}/a", l.local_addr().unwrap());
+        std::thread::spawn(move || for (i, mut c) in l.incoming().flatten().enumerate() {
+            read_head(&mut BufReader::new(c.try_clone().unwrap())).unwrap();
+            let _ = c.write_all(if i % 3 < 2 { &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..] } else { b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\nsong" });
+        });
+        let ask = |u: &str| ureq::get(u).set("Range", "bytes=0-").call().map(|r| r.into_string().unwrap()).map_err(|e| e.into_response().map(|r| r.status()));
+        assert_eq!(ask(&publish(up.clone(), "audio/webm", now() + 3).unwrap()), Ok("song".to_string()));
+        assert_eq!(ask(&publish(up, "audio/webm", 0).unwrap()), Err(Some(403))); // an old link that is refused is refused at once
+    }
+
     fn entry(file: bool, at: u64) -> Entry {
-        Entry { url: String::new(), file: file.then(|| std::path::PathBuf::from("x")), mime: String::new(), at, decode: false }
+        Entry { url: String::new(), file: file.then(|| std::path::PathBuf::from("x")), mime: String::new(), at, decode: false, opens: 0 }
     }
 
     #[test]

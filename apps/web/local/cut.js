@@ -70,19 +70,52 @@ export function cutOf(lines, cues) {
     segs.push([i ? sung[i].t : 0, Math.abs(by) < ON_TIME ? 0 : by]);
     i = j;
   }
-  if (agree < Math.max(4, known.length * 0.6, sung.length * 0.3)) return null;
+  // there and back again: no video does that, a chorus was taken for its repetition
+  for (let i = 1; i + 1 < segs.length;) if (Math.abs(segs[i + 1][1] - segs[i - 1][1]) <= NEAR) segs.splice(i, 2); else i++;
+  if (agree < Math.max(4, known.length * 0.8, sung.length * 0.3)) return null;
   return segs.every((s) => !s[1]) ? [] : segs;
 }
 
+/** How many of the lines the captions know are where the captions have them (0 … 1). */
+export function fitOf(lines, cues) {
+  const known = lags(lines.filter((l) => l.text?.trim()), cues ?? []).filter((x) => x != null);
+  return known.length ? known.filter((x) => Math.abs(x) <= NEAR).length / known.length : 0;
+}
 /**
- * A time for every line of lyrics that have none, or whose times belong to a recording sung at another pace: from the
- * captions, line by line. Lines the captions missed go between their neighbours. null = the captions don't tell.
+ * Moving the lines in stretches, or one by one, brings the captions' own mistakes along. Worth it? `now` and `then`: fitOf before
+ * and after. Stretches: when they put many more lines in place. One by one: only when most lines are out of place.
  */
-export function timesOf(lines, cues) {
+export const worth = (now, then, each) => then >= now + 0.15 && (each ? now < 0.5 : then >= 0.85);
+
+/**
+ * Lyrics of a recording sung at another pace: no stretch moves as a whole, so each line moves as much as the lines around it
+ * do in the captions. Returns the lines, or null when the captions don't tell.
+ */
+export function followOf(lines, cues) {
+  const lag = lags(lines, cues ?? []), known = lag.flatMap((x, i) => (x == null ? [] : [i])), sung = lines.filter((l) => l.text?.trim()).length;
+  if (known.length < Math.max(6, sung * 0.45)) return null;
+  // a line that moves in another way than its neighbours was matched to the wrong place
+  const sure = known.filter((k, n) => Math.abs(lag[k] - median(known.slice(Math.max(0, Math.min(n - 2, known.length - 5)), Math.max(5, n + 3)).map((x) => lag[x]))) <= 2500);
+  if (sure.length < 5) return null;
+  let last = 0;
+  return lines.map((l, i) => {
+    // between two that are sure: on the way from one to the other, or with the nearer one when a scene lies between
+    const n = sure.findIndex((k) => k >= i), z = sure[n] ?? sure.at(-1), a = n < 0 ? z : sure[n - 1] ?? z, d = lag[z] - lag[a];
+    const f = z > a ? (l.t - lines[a].t) / Math.max(1, lines[z].t - lines[a].t) : 0, by = Math.round(lag[a] + d * (Math.abs(d) > 4000 ? Math.round(f) : f));
+    last = Math.max(last, l.t + by);
+    return { ...l, t: last, ...(l.words ? { words: l.words.map((w) => ({ ...w, t: Math.max(0, w.t + by) })) } : {}) };
+  });
+}
+
+/**
+ * A time for every line of lyrics that have none: from the captions, line by line. Lines the captions missed go between
+ * their neighbours. null = the captions don't tell.
+ */
+export function timesOf(lines, cues, least = 6) {
   const sung = lines.filter((l) => l.text?.trim()), at = lags(sung.map((l) => ({ text: l.text, t: 0 })), cues ?? []);
   let last = -1; at.forEach((t, i) => { if (t == null) return; if (t < last) at[i] = null; else last = t; });
   const known = at.flatMap((t, i) => (t == null ? [] : [i]));
-  if (known.length < Math.max(6, sung.length * 0.45)) return null;
+  if (known.length < Math.max(least, sung.length * 0.45)) return null;
   const size = sung.map((l) => Math.max(1, tokens(l.text).length)), out = at.map((t) => t);
   for (let i = known[0] - 1; i >= 0; i--) out[i] = Math.max(0, out[i + 1] - size[i] * PACE);
   for (let k = 0; k < known.length; k++) {
@@ -93,6 +126,32 @@ export function timesOf(lines, cues) {
   return sung.map((l, i) => ({ t: Math.max(0, out[i]), text: l.text, ...(l.sub ? { sub: l.sub } : {}) }));
 }
 const PACE = 400; // ms a word takes, about
+
+/**
+ * A video may sing a part again that the lyrics have only once. Where nothing is shown for long while the captions have
+ * lines of the song, those are shown there too. Returns all the lines, or null when nothing is missing.
+ */
+export function againOf(lines, cues) {
+  const sung = lines.filter((l) => l.text?.trim()), plain = sung.map((l) => ({ t: 0, text: l.text, ...(l.sub ? { sub: l.sub } : {}) })), more = [];
+  for (let i = -1; i < sung.length && sung.length; i++) {
+    const from = i < 0 ? 0 : sung[i].t + 1500 + PACE * tokens(sung[i].text).length, to = sung[i + 1]?.t ?? Infinity;
+    const gap = to - from < 12000 ? [] : (cues ?? []).filter(([t]) => t > from && t < to - 500);
+    if (gap.reduce((n, c) => n + tokens(c[1]).length, 0) < 10) continue;
+    const at = lags(plain, gap), runs = []; // lines that follow each other, in the lyrics and in time
+    at.forEach((t, k) => {
+      if (t == null) return; const r = runs.at(-1), z = r?.at(-1);
+      if (r && k - z <= 3 && t >= at[z] && t - at[z] < 20000) r.push(k); else runs.push([k]);
+    });
+    for (const r of runs) {
+      const a = r[0], b = r.at(-1); if (r.length < 3) continue;
+      const part = timesOf(plain.slice(a, b + 1), gap.filter(([t]) => t >= at[a] - 1500 && t < at[b] + 5000), 3)?.filter((l) => l.t > from && l.t < to - 500);
+      if (part?.length >= 3) more.push(part);
+    }
+  }
+  if (!more.length) return null;
+  const inside = (l) => !l.text?.trim() && more.some((p) => l.t >= p[0].t && l.t <= p.at(-1).t); // a pause that is none here
+  return [...lines.filter((l) => !inside(l)), ...more.flat()].sort((a, b) => a.t - b.t);
+}
 
 // ---------------------------------------------------------------- the captions themselves
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;

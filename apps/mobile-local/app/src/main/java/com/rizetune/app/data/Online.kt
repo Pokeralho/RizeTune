@@ -272,10 +272,16 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         captionText(link)?.let { catching { parseSubtitles(it) }.getOrNull() }?.also { subtitles.put(video, it) }
     }
     private suspend fun videoOf(t: Track): String? { val w = wantOf(t) ?: return null; return catching { resolve(w).videoUrl }.getOrNull() }
+    /** Until when no captions are asked for: the site said "too many requests", and insisting makes it last longer. */
+    @Volatile private var captionsRest = 0L
     /** Captions as they come. */
     private fun captionText(link: String): String? {
+        if (System.currentTimeMillis() < captionsRest) return null
         val url = link.toHttpUrlOrNull()?.takeIf { it.isHttps && it.host.endsWith("youtube.com") }?.newBuilder()?.setQueryParameter("fmt", "json3")?.build() ?: return null
-        return catching { ytHttp.newCall(okhttp3.Request.Builder().url(url).headers(headersFor(link)).build()).execute().use { r -> if (r.isSuccessful) r.body.string() else null } }.getOrNull()
+        return catching { ytHttp.newCall(okhttp3.Request.Builder().url(url).headers(headersFor(link)).build()).execute().use { r ->
+            if (r.code == 429) captionsRest = System.currentTimeMillis() + 15 * 60_000
+            if (r.isSuccessful) r.body.string() else null
+        } }.getOrNull()
     }
 
     private fun picturesOf(info: StreamInfo) = catching {

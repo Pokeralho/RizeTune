@@ -33,6 +33,13 @@ class MatchTest {
         assertEquals("(Untitled)", coreTitle("(Untitled)"))
     }
 
+    @Test fun aConcertByAnyOfItsNamesIsTheLiveVersionAskedFor() {
+        val live = c("live", "Copper Lantern - Paper River feat. Tin | Live DVD in Lisbon", "Copper Lantern", 158)
+        val cands = listOf(c("other", "Copper Lantern - Paper River - TOP HITS", "Top Hits", 148), live, c("plain", "Copper Lantern - Paper River | Blue Moments", "Copper Lantern", 157))
+        assertEquals(listOf("live", "plain", "other"), rankMatches("Paper River (Ao Vivo)", "Copper Lantern", 155_000, cands).map { it.url })
+        assertTrue(matchScore("Paper River", "Copper Lantern", 155_000, live) > MATCH_REJECT_SCORE) // the studio one was asked for
+    }
+
     @Test fun topicUploadBeatsVideoAndLiveAndKaraoke() {
         val cands = listOf(
             c("v1", "Queen - Bohemian Rhapsody (Official Video Remastered)", "Queen Official", 359),
