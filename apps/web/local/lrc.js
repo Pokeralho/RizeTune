@@ -73,6 +73,12 @@ function sameArtist(a, b) {
   return x === y || inside(a, b) || inside(b, a);
 }
 
+/** The same artist under a slightly longer name ("Fula", "FulaB"). Only worth something when the title and the length are the same too. */
+function akin(a, b) {
+  const x = words(mainArtist(a)), y = words(mainArtist(b)), n = Math.min(x.length, y.length), p = x.slice(0, n).join(''), q = y.slice(0, n).join('');
+  return Math.min(p.length, q.length) >= 4 && Math.abs(p.length - q.length) <= 2 && (p.startsWith(q) || q.startsWith(p));
+}
+
 /** What the song may be called, likeliest first: [{ title, artist }]. An upload's title often carries the artist, in either order. */
 export function lyricNames(title, artist) {
   const out = [], add = (t, a) => {
@@ -121,8 +127,8 @@ export function pickLyrics(hits, { title, artist, secs }) {
     const extra = hc.filter((w) => !known.has(w)).length / Math.max(1, hc.length);
     const same = joined(name) === joined(title) || joined(bare(name)) === joined(bare(title));
     if (!same && (found < 0.75 || extra > 0.34)) return null;
-    if (artist ? !(sameArtist(artist, h.artistName) || ` ${words(h.trackName).join(' ')} `.includes(` ${words(artist).join(' ')} `)) : !same) return null;
     const off = secs && h.duration ? Math.abs(h.duration - secs) : null;
+    if (artist ? !(sameArtist(artist, h.artistName) || ` ${words(h.trackName).join(' ')} `.includes(` ${words(artist).join(' ')} `) || (same && off != null && off <= 3 && akin(artist, h.artistName))) : !same) return null;
     if (!artist && (off == null || off > SAME_CUT)) return null; // a title alone says little: the length has to agree
     const fits = off == null || off <= SAME_CUT;
     if (h.instrumental && !h.plainLyrics && !fits) return null;

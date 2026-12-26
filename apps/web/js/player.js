@@ -919,7 +919,7 @@ let cutAsked = false; // the lyrics on screen were already compared with the vid
 /** Timed lyrics were made for somebody else's copy of the song: once the audio is here, its sound (and a video's captions) put them in place. */
 function followCut(t) {
   const secs = cutSecs(t);
-  if (cutAsked || !LOCAL || !secs || !lyrics?.lines.length || Math.abs(secs - lyricSecs) > 2) return;
+  if (cutAsked || !LOCAL || !secs || !(lyrics?.lines.length || lyrics?.status === 'video') || Math.abs(secs - lyricSecs) > 2) return;
   cutAsked = true; settled(audio, () => { if (current()?.id === t.id) loadLyrics(t, null, 'cut'); });
 }
 /** The song plays without hurry for data before anything else asks for it. */
@@ -943,10 +943,10 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
   try { l = await api(again === 'cut' ? cutUrl(t, audio) : `/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
   if (l.moved && ownTime(times, t.id)) keepTimes(withTime(times, t.id, 0)); // corrected by hand before: that was for the old times
-  if (again) { if (l.status === 'error' || JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines)) { followCut(t); return; } clear(); }
+  if (again) { if ((l.status === 'error' && lyrics?.lines.length) || (JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines) && l.status === lyrics?.status)) { followCut(t); return; } clear(); }
   lyrics = l; paintLyricTime();
   const ja = isJapanese(l.lines);
-  const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
+  const empty = { pending: tr('Ainda procurando a letra (LRCLIB)'), video: tr('Procurando a letra no vídeo…'), error: tr('Não consegui buscar a letra. Toque para tentar de novo.'), off: tr('A busca de letras está desligada nos Ajustes') }[l.status] ?? tr('Sem letra para esta faixa');
   const html = !l.lines.length
     ? `<p class="lyric-empty rt-tech"${l.status === 'error' ? ' data-lyric-retry' : ''}><i class="rt-mark"></i> ${empty}</p>${LOCAL && l.status !== 'off' ? `<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Procurar letra')}</button></p>` : ''}`
     : l.lines.map((x, i) => {
@@ -958,7 +958,7 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
         : `<span class="lt">${gap ? '• • •' : esc(x.text) || '♪'}</span>`;
       // Japanese songs: the original sits in .lo so "Romaji" can swap it for the reading (.lro) added later
       return `<p class="lyric${l.synced ? '' : ' plain'}${gap ? ' gap' : ''}${cjk ? ' cjk' : ''}" data-li="${i}">${ja ? `<span class="lo"${needsRomaji(x.text) ? ' lang="ja"' : ''}>${main}</span>` : main}${x.sub ? `<span class="lsub">${esc(x.sub)}</span>` : ''}</p>`;
-    }).join('') + (LOCAL ? `<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Letra errada? Procurar outra')}</button></p>` : '');
+    }).join('') + (LOCAL ? `${l.heard ? `<p class="lyric-note">${tr('Letra ouvida automaticamente do vídeo: pode ter palavras erradas.')}</p>` : ''}<p class="lyric-find"><button class="btn-ghost" data-lyric-find>${tr('Letra errada? Procurar outra')}</button></p>` : '');
   boxes.forEach((b) => { b.innerHTML = html; b.classList.toggle('synced', !!l.synced); });
   startLoop(); // paused on a new song: paint the first line anyway
   miniLyric(-1);

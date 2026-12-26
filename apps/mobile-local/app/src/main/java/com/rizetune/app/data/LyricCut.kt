@@ -15,16 +15,21 @@ data class Cue(val t: Long, val text: String)
 /** From the line at [from] on, the lyrics come [by] ms later. */
 data class CutStep(val from: Long, val by: Long)
 
-/** json3 captions → what they say and when, a word at a time when they have it. */
-fun parseCues(json: String): List<Cue> {
+/** One caption: its pieces, each with how long after [t] it comes. */
+class Caption(val t: Long, val lasts: Long, val segs: List<Pair<Long, String>>)
+/** A video's captions: what people wrote and what was heard automatically. */
+class Captions(val written: List<Caption> = emptyList(), val heard: List<Caption> = emptyList())
+/** A line the captions have. [block]: from when to when it was shown together with the lines before it. */
+data class CapLine(val t: Long, val end: Long, val text: String, val words: List<Pair<Long, String>>? = null, val block: LongRange? = null)
+
+/** json3 captions, as they come. */
+fun parseCaptions(json: String): List<Caption> {
     val events = org.json.JSONObject(json).optJSONArray("events") ?: return emptyList()
-    val out = mutableListOf<Cue>()
+    val out = mutableListOf<Caption>()
     for (i in 0 until events.length()) {
         val e = events.optJSONObject(i) ?: continue; val segs = e.optJSONArray("segs") ?: continue
-        for (k in 0 until segs.length()) segs.optJSONObject(k)?.let { s ->
-            val text = s.optString("utf8").trim()
-            if (text.isNotEmpty() && out.size < 6000) out += Cue(e.optLong("tStartMs") + s.optLong("tOffsetMs"), text.take(400))
-        }
+        val said = (0 until min(200, segs.length())).mapNotNull { k -> segs.optJSONObject(k)?.let { it.optLong("tOffsetMs") to it.optString("utf8").take(400) } }
+        if (said.any { it.second.isNotBlank() } && out.size < 20_000) out += Caption(e.optLong("tStartMs"), e.optLong("dDurationMs"), said)
     }
     return out
 }
@@ -45,7 +50,7 @@ private fun lags(lines: List<LyricLine>, cues: List<Cue>): List<Long?> {
         ws.mapIndexed { k, w -> B(w, c.t + k * step) }
     }
     val n = a.size; val m = b.size; val out = arrayOfNulls<Long>(lines.size)
-    if (n == 0 || m == 0 || n.toLong() * m > 4_000_000) return out.toList()
+    if (n == 0 || m == 0 || n.toLong() * m > 6_000_000) return out.toList()
     // the longest common run of words, in order; neighbours that match together count more than scattered ones
     val w = m + 1; var up = IntArray(w); var row = IntArray(w); val d = ByteArray((n + 1) * w)
     for (i in 1..n) {
@@ -58,10 +63,13 @@ private fun lags(lines: List<LyricLine>, cues: List<Cue>): List<Long?> {
         }
         val x = up; up = row; row = x
     }
-    val hits = IntArray(lines.size); val first = arrayOfNulls<Pair<Int, Long>>(lines.size)
+    val hits = List(lines.size) { ArrayDeque<Pair<Int, Long>>() }
     var i = n; var j = m
-    while (i > 0 && j > 0) when (d[i * w + j].toInt()) { 3 -> { i--; j--; hits[a[i].i]++; first[a[i].i] = a[i].k to b[j].t }; 1 -> i--; else -> j-- }
-    for (l in lines.indices) first[l]?.let { (k, t) -> if (hits[l] * 2 >= split[l].size && k <= 2) out[l] = t - k * 300 - lines[l].t }
+    while (i > 0 && j > 0) when (d[i * w + j].toInt()) { 3 -> { i--; j--; hits[a[i].i].addFirst(a[i].k to b[j].t) }; 1 -> i--; else -> j-- }
+    for (l in lines.indices) if (hits[l].isNotEmpty()) {
+        val mid = median(hits[l].map { it.second }); val near = hits[l].filter { abs(it.second - mid) <= 1500 + split[l].size * 500 } // a word far from the others was matched by chance
+        near.firstOrNull()?.let { (k, t) -> if (near.size * 2 >= split[l].size && k <= 2) out[l] = t - k * 300 - lines[l].t }
+    }
     return out.toList()
 }
 
@@ -98,6 +106,85 @@ fun cutOf(lines: List<LyricLine>, cues: List<Cue>): List<CutStep>? {
     }
     if (agree < maxOf(4.0, known.size * 0.6, sung.size * 0.3)) return null
     return if (steps.all { it.by == 0L }) emptyList() else steps
+}
+
+private const val PACE = 400.0 // ms a word takes, about
+/**
+ * A time for every line of lyrics that have none, or whose times belong to a recording sung at another pace: from the
+ * captions, line by line. Lines the captions missed go between their neighbours. null = the captions don't tell.
+ */
+fun timesOf(lines: List<LyricLine>, cues: List<Cue>): List<LyricLine>? {
+    val sung = lines.filter { it.text.isNotBlank() }; val at = lags(sung.map { LyricLine(0, it.text, null) }, cues).toMutableList()
+    var last = -1L; for (i in at.indices) at[i]?.let { if (it < last) at[i] = null else last = it }
+    val known = at.indices.filter { at[it] != null }
+    if (known.size < max(6.0, sung.size * 0.45)) return null
+    val size = sung.map { max(1, tokens(it.text).size) }; val out = DoubleArray(sung.size) { (at[it] ?: 0L).toDouble() }
+    for (i in known[0] - 1 downTo 0) out[i] = max(0.0, out[i + 1] - size[i] * PACE)
+    known.forEachIndexed { k, a ->
+        val b = known.getOrNull(k + 1) ?: sung.size; val room = if (b < sung.size) (at[b]!! - at[a]!!).toDouble() else Double.MAX_VALUE
+        val pace = min(PACE, room / size.subList(a, b).sum())
+        for (i in a + 1 until b) out[i] = out[i - 1] + size[i - 1] * pace
+    }
+    return sung.mapIndexed { i, l -> LyricLine(max(0L, out[i].roundToLong()), l.text, null, l.translation) }
+}
+
+// ---------------------------------------------------------------- the captions themselves
+private val HIDDEN = Regex("[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufeff]")
+private val NOTES = Regex("""\[[^\]]*]|\((?:m[uú]sica|music|aplausos|applause|risos|laughter)\)|[♪♫♬]|^\s*(?:>>+|-)\s*""", RegexOption.IGNORE_CASE) // "[Music]": what is heard, not sung
+private val GAPS = Regex("[\\s\\u00a0]+")
+private fun said(s: String) = s.replace(HIDDEN, "").replace(NOTES, " ").replace(GAPS, " ").trim()
+
+/**
+ * The captions as lines to sing. The heard ones know when each word comes; the written ones know the words, but may show
+ * several lines at once: inside such a block the heard ones say when each line comes.
+ */
+fun captionLines(cap: Captions): List<CapLine> {
+    if (cap.written.isEmpty()) return heardLines(cap.heard)
+    val lines = writtenLines(cap.written)
+    val by = if (cap.heard.isEmpty()) null else timesOf(lines.map { LyricLine(it.t, it.text, null) }, captionCues(Captions(heard = cap.heard)))
+    val out = mutableListOf<CapLine>()
+    lines.forEachIndexed { i, l ->
+        val b = l.block; val t = by?.get(i)?.t
+        val at = if (b != null && t != null && t > b.first - 500 && t < b.last) max(t, out.lastOrNull()?.t ?: 0) else l.t
+        out += if (b == null) l else CapLine(at, min(b.last, max(l.end, at + 1000)), l.text)
+    }
+    return out
+}
+private fun heardLines(ev: List<Caption>) = ev.mapNotNull { e ->
+    val words = e.segs.map { (after, s) -> e.t + after to said(s) }.filter { it.second.isNotEmpty() }
+    if (words.isEmpty()) null else CapLine(words[0].first, min(e.t + (if (e.lasts > 0) e.lasts else 4000), words.last().first + 1500), words.joinToString(" ") { it.second }, words)
+}
+/** Written captions may be animated: the same line again for every frame. */
+private fun writtenLines(ev: List<Caption>): List<CapLine> {
+    class Open(val t: Long, var end: Long, var text: String, val block: LongRange?)
+    val out = mutableListOf<Open>(); val animated = ev.size > 20 && median(ev.map { it.lasts }) < 500; var open = listOf<Open>()
+    for (e in ev) {
+        val parts = e.segs.joinToString("") { it.second }.split('\n').map(::said).filter { it.isNotEmpty() }; val all = parts.sumOf { it.length + 1 }.toDouble(); var from = 0
+        open = open.filter { if (animated) it.end + 200 >= e.t else it.t + 50 >= e.t }
+        parts.forEachIndexed { i, text ->
+            val at = if (animated) e.t else (e.t + e.lasts * from / all).roundToLong(); from += text.length + 1
+            val o = open.find { it.text == text || animated && (it.text.startsWith(text) || text.startsWith(it.text) && e.t - it.t < 3000) } // still there, fading out, or still being written
+            if (o != null) { o.end = max(o.end, e.t + e.lasts); if (text.length > o.text.length) o.text = text; return@forEachIndexed }
+            val line = Open(at, if (animated) e.t + e.lasts else (e.t + e.lasts * from / all).roundToLong(), text, if (!animated && i > 0) e.t..e.t + e.lasts else null)
+            out += line; open = open + line
+        }
+    }
+    return out.sortedBy { it.t }.map { CapLine(it.t, it.end, it.text, null, it.block) }
+}
+/** What the captions say and when, a word at a time when they have it. */
+fun captionCues(cap: Captions): List<Cue> = captionLines(cap).flatMap { l -> l.words?.map { (t, w) -> Cue(t, w) } ?: listOf(Cue(l.t, l.text)) }
+
+private fun stamp(t: Long) = String.format(java.util.Locale.ROOT, "%02d:%02d.%02d", t / 60_000, t / 1000 % 60, t % 1000 / 10)
+/** Timed lines → LRC. */
+fun toLrc(lines: List<LyricLine>) = lines.joinToString("\n") { l -> "[${stamp(l.t)}]${l.text}" + l.translation?.let { "\n[${stamp(l.t)}]$it" }.orEmpty() }
+/** The captions as lyrics (LRC, with a blank line where nobody sings for a while), or null when they say too little to be the words of a song. */
+fun captionLrc(cap: Captions): String? {
+    val l = captionLines(cap); val n = l.sumOf { tokens(it.text).size }
+    if (l.size < 6 || n < 30 || cap.written.isEmpty() && n <= l.last().end / 1000 * 0.45) return null // an automatic one that caught a word here and there is no lyrics
+    return l.withIndex().joinToString("\n") { (i, x) ->
+        val body = x.words?.joinToString(" ") { (t, w) -> "<${stamp(t)}>$w" } ?: x.text; val next = l.getOrNull(i + 1)?.t
+        "[${stamp(x.t)}]$body" + if (next != null && next - x.end > 5000) "\n[${stamp(x.end)}]" else ""
+    }
 }
 
 /** The lines moved by [cutOf]'s answer. */

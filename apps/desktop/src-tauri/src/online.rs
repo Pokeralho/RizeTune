@@ -593,18 +593,25 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
 const CAPS_MARK: &str = "caps ";
 const CAPS_PRINT: [&str; 2] = ["--print", "caps {\"l\":%(language)j,\"s\":%(subtitles)j,\"a\":%(automatic_captions)j}"];
 /// Video → its captions file (None = it has none). Links expire in hours; the app rarely runs that long on one song.
-static CAPS: std::sync::Mutex<Vec<(String, Option<String>, u64)>> = std::sync::Mutex::new(Vec::new());
-fn note_caps(url: &str, out: &str) -> Option<String> {
-    let info: Value = serde_json::from_str(out.lines().find_map(|l| l.strip_prefix(CAPS_MARK))?).ok()?;
-    let link = caps_link(&info);
+static CAPS: std::sync::Mutex<Vec<(String, CapsLinks, u64)>> = std::sync::Mutex::new(Vec::new());
+/// Links to the captions people wrote and to the automatic ones.
+type CapsLinks = (Option<String>, Option<String>);
+/// What yt-dlp printed. It says NA, which is no JSON, for whatever the video doesn't have (written captions, a language).
+fn caps_info(out: &str) -> Option<Value> {
+    let mut s = out.lines().find_map(|l| l.strip_prefix(CAPS_MARK))?.trim().to_string();
+    for k in ["l", "s", "a"] { for end in [",", "}"] { s = s.replacen(&format!("\"{k}\":NA{end}"), &format!("\"{k}\":null{end}"), 1); } }
+    serde_json::from_str(&s).ok()
+}
+fn note_caps(url: &str, out: &str) -> Option<CapsLinks> {
+    let link = caps_links(&caps_info(out)?);
     let mut c = CAPS.lock().unwrap_or_else(|e| e.into_inner());
     c.retain(|x| x.0 != url && x.2 + 3 * 3600 > now());
     if c.len() >= 60 { c.remove(0); }
     c.push((url.to_string(), link.clone(), now()));
-    link
+    Some(link)
 }
-/// The captions in the language that is sung: the ones people wrote, else the automatic ones. Translations don't count.
-fn caps_link(info: &Value) -> Option<String> {
+/// The captions in the language that is sung, written and automatic. Translations don't count.
+fn caps_links(info: &Value) -> CapsLinks {
     let base = |k: &str| k.split('-').next().unwrap_or("").to_ascii_lowercase();
     let file = |v: &Value| v.as_array()?.iter().find(|f| f["ext"] == "json3")?["url"].as_str().filter(|u| caps_url_ok(u)).map(String::from);
     let (none, orig) = (serde_json::Map::new(), "-orig");
@@ -617,31 +624,33 @@ fn caps_link(info: &Value) -> Option<String> {
         Some(l) => written.iter().find(|(k, _)| base(k) == *l),
         None => written.first().filter(|_| written.len() == 1),
     };
-    own.and_then(|(_, v)| file(v)).or_else(|| heard.and_then(|k| file(&auto[k])))
+    let own = own.and_then(|(_, v)| file(v));
+    // heard in another language than the song's: the machine misheard it
+    let heard = heard.filter(|k| own.is_none() || lang.as_ref().is_none_or(|l| base(k) == *l)).and_then(|k| file(&auto[k]));
+    (own, heard)
 }
 fn caps_url_ok(u: &str) -> bool {
     tauri::Url::parse(u).is_ok_and(|u| https_to(&u, |h| h == "www.youtube.com") && u.path() == "/api/timedtext")
 }
-/// json3 → [[ms, text], …], a word at a time when the captions have it.
-fn cues(j: &Value) -> Vec<(u64, String)> {
-    let mut out = vec![];
-    for e in j["events"].as_array().into_iter().flatten() {
-        let t = e["tStartMs"].as_u64().unwrap_or(0);
-        for s in e["segs"].as_array().into_iter().flatten() {
-            let text = s["utf8"].as_str().unwrap_or("").trim();
-            if !text.is_empty() && out.len() < 6000 { out.push((t + s["tOffsetMs"].as_u64().unwrap_or(0), text.chars().take(400).collect())); }
-        }
-    }
-    out
+/// One caption: when (ms), how long, and its pieces, each with how long after the start it comes.
+type Caption = (u64, u64, Vec<(u64, String)>);
+fn captions_of(j: &Value) -> Vec<Caption> {
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    j["events"].as_array().into_iter().flatten().filter_map(|e| {
+        let segs: Vec<_> = e["segs"].as_array()?.iter().take(200).map(|s| (n(&s["tOffsetMs"]), s["utf8"].as_str().unwrap_or("").chars().take(400).collect::<String>())).collect();
+        segs.iter().any(|s| !s.1.trim().is_empty()).then(|| (n(&e["tStartMs"]), n(&e["dDurationMs"]), segs))
+    }).take(20_000).collect()
 }
-/// When the words of a video are sung, from its captions; empty when it has none.
+#[derive(serde::Serialize)]
+pub struct Captions { written: Vec<Caption>, heard: Vec<Caption> }
+/// What a video says and when, from its captions (local/cut.js reads them); empty when it has none.
 #[tauri::command]
-pub async fn yt_captions(app: AppHandle, url: String) -> Result<Vec<(u64, String)>, String> {
+pub async fn yt_captions(app: AppHandle, url: String) -> Result<Captions, String> {
     guard()?;
     let url = video_url(&url).ok_or("link de vídeo inválido")?;
     tauri::async_runtime::spawn_blocking(move || {
         let known = CAPS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == url && x.2 + 3 * 3600 > now()).map(|x| x.1.clone());
-        let link = match known {
+        let (written, heard) = match known {
             Some(l) => l,
             None => { // played from a kept link: ask once, with the first try only (it is an extra, never worth insisting)
                 let (bin, t) = (ensure(&app)?, tries(&app)[0]);
@@ -650,16 +659,22 @@ pub async fn yt_captions(app: AppHandle, url: String) -> Result<Vec<(u64, String
                 args.extend(["--skip-download", "--ignore-no-formats-error"].iter().chain(&CAPS_PRINT).chain(&["--", url.as_str()]).map(|x| x.to_string()));
                 let out = run_try(&bin, &args, sess.as_ref(), 30)?;
                 let text = String::from_utf8_lossy(&out.stdout);
-                if !text.lines().any(|l| l.starts_with(CAPS_MARK)) { return Err("sem legenda".into()); }
-                note_caps(&url, &text)
+                note_caps(&url, &text).ok_or("sem legenda")?
             }
         };
-        let Some(link) = link else { return Ok(vec![]) };
-        let ok = |u: &tauri::Url| caps_url_ok(u.as_str());
-        let (r, _) = follow(tauri::Url::parse(&link).map_err(|e| e.to_string())?, ok, |x| http_strict().get(x).call().map_err(Box::new)).map_err(|_| "sem legenda")?;
-        let mut buf = vec![];
-        std::io::Read::read_to_end(&mut r.into_reader().take(4 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
-        Ok(cues(&serde_json::from_slice(&buf).map_err(|_| "sem legenda")?))
+        let read = |link: &str| -> Result<Vec<Caption>, String> {
+            let ok = |u: &tauri::Url| caps_url_ok(u.as_str());
+            let (r, _) = follow(tauri::Url::parse(link).map_err(|e| e.to_string())?, ok, |x| http_strict().get(x).call().map_err(Box::new)).map_err(|_| "sem legenda")?;
+            let mut buf = vec![];
+            std::io::Read::read_to_end(&mut r.into_reader().take(8 * 1024 * 1024), &mut buf).map_err(|e| e.to_string())?;
+            Ok(captions_of(&serde_json::from_slice(&buf).map_err(|_| "sem legenda")?))
+        };
+        let own = written.as_deref().map(&read);
+        let auto = heard.as_deref().map(&read);
+        match (own, auto) { // one of them is enough
+            (Some(Err(e)), None) | (None, Some(Err(e))) | (Some(Err(e)), Some(Err(_))) => Err(e),
+            (a, b) => Ok(Captions { written: a.and_then(Result::ok).unwrap_or_default(), heard: b.and_then(Result::ok).unwrap_or_default() }),
+        }
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -904,20 +919,35 @@ mod tests {
     #[test]
     fn captions_are_the_sung_language() {
         let f = |n: &str| serde_json::json!([{ "ext": "vtt", "url": "x" }, { "ext": "json3", "url": format!("https://www.youtube.com/api/timedtext?n={n}") }]);
-        let pick = |v: Value| caps_link(&v).map(|u| u.rsplit('=').next().unwrap().to_string());
+        let name = |u: Option<String>| u.map(|u| u.rsplit('=').next().unwrap().to_string());
+        let both = |v: Value| { let (w, h) = caps_links(&v); (name(w), name(h)) };
+        let pick = |v: Value| { let (w, h) = both(v); w.or(h) };
         let auto = serde_json::json!({ "pt": f("tr"), "en-orig": f("heard"), "en": f("same") });
         assert_eq!(pick(serde_json::json!({ "l": "en", "s": { "de": f("de"), "en-GB": f("own"), "live_chat": f("chat") }, "a": auto })).as_deref(), Some("own"));
         assert_eq!(pick(serde_json::json!({ "l": null, "s": { "de": f("de"), "fr": f("fr") }, "a": auto })).as_deref(), Some("heard"));
         assert_eq!(pick(serde_json::json!({ "l": "en", "s": { "de": f("de") }, "a": auto })).as_deref(), Some("heard"));
         assert_eq!(pick(serde_json::json!({ "l": null, "s": { "live_chat": f("chat"), "ja": f("ja") }, "a": {} })).as_deref(), Some("ja"));
         assert_eq!(pick(serde_json::json!({ "l": "en", "s": {}, "a": null })), None);
-        assert_eq!(caps_link(&serde_json::json!({ "l": "en", "s": { "en": [{ "ext": "json3", "url": "https://evil.example/api/timedtext" }] }, "a": {} })), None);
+        assert_eq!(pick(serde_json::json!({ "l": "en", "s": { "en": [{ "ext": "json3", "url": "https://evil.example/api/timedtext" }] }, "a": {} })), None);
+        // both, when the machine heard the language that people wrote
+        assert_eq!(both(serde_json::json!({ "l": "en", "s": { "en": f("own") }, "a": auto })), (Some("own".into()), Some("heard".into())));
+        assert_eq!(both(serde_json::json!({ "l": "pt-BR", "s": { "pt-BR": f("own") }, "a": auto })), (Some("own".into()), None));
+    }
+    #[test]
+    fn a_video_without_written_captions_keeps_the_automatic_ones() { // yt-dlp prints NA there
+        let u = "https://www.youtube.com/api/timedtext?n=heard";
+        let auto = serde_json::json!({ "pt-orig": [{ "ext": "json3", "url": u }] });
+        let out = |l: &str, s: &str| format!("webm https://x\n{CAPS_MARK}{{\"l\":{l},\"s\":{s},\"a\":{auto}}}\n");
+        assert_eq!(caps_links(&caps_info(&out("\"pt\"", "NA")).unwrap()), (None, Some(u.to_string())));
+        assert_eq!(caps_links(&caps_info(&out("NA", "NA")).unwrap()), (None, Some(u.to_string())));
+        assert_eq!(caps_links(&caps_info(&format!("{CAPS_MARK}{{\"l\":NA,\"s\":NA,\"a\":NA}}")).unwrap()), (None, None));
+        assert!(caps_info("webm https://x").is_none());
     }
     #[test]
     fn captions_become_timed_words() {
-        let j = serde_json::json!({ "events": [{ "tStartMs": 100, "wWinId": 1 }, { "tStartMs": 1000, "segs": [{ "utf8": "one" }, { "utf8": " two", "tOffsetMs": 300 }, { "utf8": "\n" }] }] });
-        assert_eq!(cues(&j), vec![(1000, "one".to_string()), (1300, "two".to_string())]);
-        assert!(cues(&serde_json::json!({})).is_empty());
+        let j = serde_json::json!({ "events": [{ "tStartMs": 100, "wWinId": 1 }, { "tStartMs": 900, "aAppend": 1, "segs": [{ "utf8": "\n" }] }, { "tStartMs": 1000, "dDurationMs": 700, "segs": [{ "utf8": "one" }, { "utf8": " two", "tOffsetMs": 300 }] }] });
+        assert_eq!(captions_of(&j), vec![(1000, 700, vec![(0, "one".to_string()), (300, " two".to_string())])]);
+        assert!(captions_of(&serde_json::json!({})).is_empty());
     }
     #[test]
     fn safe_file_names() {

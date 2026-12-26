@@ -972,6 +972,10 @@ export default {
   'Sua conta não entra mais nas sugestões': 'Your account is no longer used for suggestions',
   'Conta do Google conectada': 'Google account connected',
   'Diagnóstico copiado': 'Diagnostics copied',
+  // the words come from the video
+  'legenda do vídeo': 'video captions',
+  'Procurando a letra no vídeo…': 'Looking for the lyrics in the video…',
+  'Letra ouvida automaticamente do vídeo: pode ter palavras erradas.': 'Lyrics heard automatically from the video: some words may be wrong.',
   // js/ytlogin.js
   'O servidor de áudio recusou a música': 'The audio server refused the song',
   'Antes de começar': 'Before you start',

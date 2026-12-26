@@ -19,6 +19,11 @@ class LyricMatchTest {
         assertTrue(pickLyrics(listOf(hits[2]), LyricName("Hello", null), 295.0)!!.synced)
         assertNull(pickLyrics(listOf(hits[4]), LyricName("Hello", null), 295.0))
     }
+    @Test fun `an artist filed under a slightly longer name, when title and length are the same`() {
+        fun pick(filed: String, secs: Int, title: String = "Rua de Papel", artist: String = "Fula") = pickLyrics(listOf(hit(title, filed, secs, "[00:01.00]x")), LyricName("Rua de Papel", artist), 200.0)
+        assertTrue(pick("FulaB Dina", 201)!!.synced); assertTrue(pick("Fula", 200, artist = "FulaB")!!.synced)
+        assertNull(pick("FulaB", 206)); assertNull(pick("Fulanito", 200)); assertNull(pick("Beto", 200)); assertNull(pick("FulaB", 200, "Rua de Papel e Tinta"))
+    }
 
     @Test fun theSongBehindAnUploadTitle() {
         fun first(t: String, a: String) = lyricNames(t, a).first().let { "${it.artist} / ${it.title}" }

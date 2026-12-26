@@ -136,8 +136,8 @@ private const val SURE = 8f     // no lyrics of another song reached this lead i
 private const val LIKELY = 4.5f // enough when the slide is also what the two lengths suggest
 private const val STILL = 200L  // ms: closer than this the lyrics' own times are as good
 
-/** Where the lyrics have to move, and how far that is above any other place. */
-class Placed(val steps: List<CutStep>, val lead: Float)
+/** Where the lyrics have to move, and how far that is above any other place. [text]: the lyrics with new times instead. */
+class Placed(val steps: List<CutStep>, val lead: Float, val text: String? = null)
 
 /**
  * Where these lyrics have to move to follow the voice, or null when the sound doesn't tell. [own]: the length (s) they were

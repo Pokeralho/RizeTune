@@ -68,6 +68,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.rizetune.app.data.LYRICS_FILE
+import com.rizetune.app.data.LYRICS_HEARD
+import com.rizetune.app.data.LYRICS_VIDEO
 import com.rizetune.app.Phrase
 import com.rizetune.app.Lang
 import com.rizetune.app.both
@@ -331,7 +333,7 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
     if (lyrics == null || lyrics.lines.isEmpty()) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Mark(Rize.Kakugan, 9.dp)
-            Text(when (lyrics?.status) { "pending" -> tr("Procurando a letra…", "Looking for the lyrics…"); "off" -> tr("Busca de letras desligada (Ajustes)", "Lyrics search is off (Settings)"); "error" -> tr("Sem conexão para buscar a letra", "No connection to look for the lyrics"); else -> tr("Sem letra para esta música", "No lyrics for this song") }, style = Type.h2.copy(color = Rize.TextSecondary))
+            Text(when (lyrics?.status) { "pending" -> tr("Procurando a letra…", "Looking for the lyrics…"); "video" -> tr("Procurando a letra no vídeo…", "Looking for the lyrics in the video…"); "off" -> tr("Busca de letras desligada (Ajustes)", "Lyrics search is off (Settings)"); "error" -> tr("Sem conexão para buscar a letra", "No connection to look for the lyrics"); else -> tr("Sem letra para esta música", "No lyrics for this song") }, style = Type.h2.copy(color = Rize.TextSecondary))
             if (lyrics != null && lyrics.status != "pending" && lyrics.status != "off") TextButton(onFind) { Text(tr("Procurar letra", "Find lyrics"), color = Rize.Accent) }
         }
         return
@@ -423,7 +425,10 @@ private fun LyricsView(lyrics: Lyrics?, playing: Boolean, mood: Color, onFind: (
                 }
             }
         }
-        lyrics.source?.let { src -> item { Text(tr("Letra: $src", "Lyrics: ${if (src == LYRICS_FILE) "file" else src}"), style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 20.dp)) } }
+        lyrics.source?.let { src -> item { Text(when (src) {
+            LYRICS_FILE -> tr("Letra: arquivo", "Lyrics: file"); LYRICS_VIDEO -> tr("Letra: legenda do vídeo", "Lyrics: video captions")
+            LYRICS_HEARD -> tr("Letra ouvida automaticamente do vídeo: pode ter palavras erradas.", "Lyrics heard automatically from the video: some words may be wrong.")
+            else -> tr("Letra: $src", "Lyrics: $src") }, style = Type.tech.copy(color = Rize.TextMuted), modifier = Modifier.padding(top = 20.dp)) } }
         item { Text(tr("Letra errada? Procurar outra", "Wrong lyrics? Find others"), style = Type.title.copy(color = Rize.TextSecondary), modifier = Modifier.clip(Corner).clickable(onClick = onFind).padding(vertical = 12.dp, horizontal = 2.dp)) }
     }
     // back to the live verse after reading around

@@ -3,7 +3,7 @@ import { tr } from '../js/i18n.js';
 import { lib, kv, norm, hashId, keyedId, playUrl, fileOf, get, unplayableHere, aiffToWav, validAvatar, shownName } from './library.js';
 import * as on from './online.js';
 import { parseLrc, findLyrics, choices, findTimed, searchTyped } from './lrc.js';
-import { applyCut, cutOf } from './cut.js';
+import { applyCut, captionCues, captionLrc, cutOf, timesOf, toLrc } from './cut.js';
 import { hearSong } from './ear.js';
 import { placeLyrics } from './hear.js';
 export { parseLrc };
@@ -148,21 +148,26 @@ async function rewind(period) {
 
 // ---------------------------------------------------------------- lyrics: embedded / cache → LRCLIB
 /** One LRCLIB client per lookup: `failed` tells "no answer" (network, too many requests) from "no such lyrics". */
+let lrcTurn = Promise.resolve(); // LRCLIB refuses who asks too much at once: one question at a time, and a refused one waits and asks again
 function lrclib() {
   const c = { failed: false };
-  c.get = async (path, q) => {
-    try {
-      const r = await fetch(`https://lrclib.net/api/${path}?${new URLSearchParams(q)}`, { signal: AbortSignal.timeout(9000) });
-      if (r.ok) return await r.json();
-      if (r.status !== 404) c.failed = true;
-    } catch { c.failed = true; }
-    return null;
+  const ask = async (path, q) => {
+    for (let n = 0; ; n++) {
+      try {
+        const r = await fetch(`https://lrclib.net/api/${path}?${new URLSearchParams(q)}`, { signal: AbortSignal.timeout(9000) });
+        if (r.ok) return await r.json();
+        if (r.status === 429 && n < 3) { await new Promise((ok) => setTimeout(ok, Math.min(10, +r.headers.get('retry-after') || 2 * (n + 1)) * 1000)); continue; }
+        if (r.status !== 404) c.failed = true;
+      } catch { c.failed = true; }
+      return null;
+    }
   };
+  c.get = (path, q) => { const r = lrcTurn.then(() => ask(path, q)); lrcTurn = r.catch(() => {}); return r; };
   return c;
 }
-const LYR = 3, DAY = 86400e3; // LYR: how songs are matched to lyrics; older "not found" answers are asked again
+const LYR = 4, DAY = 86400e3; // LYR: how songs are matched to lyrics; older "not found" answers are asked again
 /** Timed lyrics and the ones the user picked stay; plain ones may get their times later, missing ones may appear. */
-const lyricsFresh = (c, secs, catalogue) => c && (c.picked || ((c.v === LYR || (c.v === 2 && c.text)) && !(secs && Math.abs((c.secs || catalogue || secs) - secs) > 2) && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced ? Infinity : 7 * DAY) : DAY)));
+const lyricsFresh = (c, secs, catalogue) => c && (c.picked || ((c.v === LYR || (c.v >= 2 && c.text)) && !(secs && Math.abs((c.secs || catalogue || secs) - secs) > 2) && Date.now() - c.at < (c.text ? (parseLrc(c.text).synced && !c.cap ? Infinity : 7 * DAY) : DAY)));
 const songOf = (id) => {
   const w = on.wantOf(id);
   const t = lib.byId.get(id) ?? (w && { artistName: w.artist, title: w.title, durationMs: w.durationMs, albumTitle: w.album || 'Sem álbum' });
@@ -175,7 +180,9 @@ async function lyrics(id, real = 0) {
   const cached = await kv.get(`lyr:${id}`, null);
   const emb = !cached?.picked && await kv.get(`emb:${id}`, null); // lyrics inside the file win, unless the user picked others
   if (emb) return { ...parseLrc(emb), source: tr('arquivo') };
-  const old = () => { const l = parseLrc(cached.text); return { ...l, lines: applyCut(l.lines, cached.cut), source: 'LRCLIB' }; };
+  const old = () => { const l = parseLrc(cached.text); return { ...l, lines: applyCut(l.lines, cached.cut), source: cached.cap ? tr('legenda do vídeo') : 'LRCLIB', ...(cached.cap === 'heard' ? { heard: true } : {}), ...(l.lines.length ? {} : wait()) }; };
+  // not in LRCLIB: the video may say it itself (lyricsOnCut), once it plays
+  const wait = () => (on.canCaption(id) && !cached?.noCap ? { status: 'video' } : {});
   const catalogue = t.durationMs ? Math.round(t.durationMs / 1000) : null, secs = real || cached?.secs || catalogue;
   if (lyricsFresh(cached, real, catalogue)) return old();
   if ((await kv.get('profile', {})).prefs?.lyricsOff) return cached?.text ? old() : { synced: false, lines: [], status: 'off' };
@@ -187,40 +194,53 @@ async function lyrics(id, real = 0) {
   let hit = await findLyrics(c.get, { ...names, secs });
   // nothing timed for this very cut: the catalogue's times are the closest there is, and the user can shift them
   if (real && catalogue && !hit?.synced && Math.abs(real - catalogue) > 2) {
-    const timed = parseLrc(cached?.text).synced ? cached : await findLyrics(c.get, { ...names, secs: catalogue });
+    const timed = !cached?.cap && parseLrc(cached?.text).synced ? cached : await findLyrics(c.get, { ...names, secs: catalogue });
     if (timed && parseLrc(timed.text).synced) hit = timed;
   }
   if (!hit && c.failed) return cached?.text ? old() : { synced: false, lines: [], status: 'error' };
-  const text = hit?.text ?? cached?.text ?? null; // never lose lyrics that were already here
-  await kv.set(`lyr:${id}`, { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}), ...(hit?.secs ? { made: hit.secs } : {}) });
-  return { ...parseLrc(text), source: 'LRCLIB' };
+  const other = !!(real && cached?.secs && Math.abs(real - cached.secs) > 2); // another video plays now: the first one's captions don't count
+  const text = hit?.text ?? (other && cached?.cap ? null : cached?.text) ?? null; // never lose lyrics that were already here
+  const kept = !hit && cached?.text && !other ? { ...cached, at: Date.now(), v: LYR, secs } : null; // asked again, nothing new: what was here stays as it was
+  await kv.set(`lyr:${id}`, kept ?? { text, at: Date.now(), v: LYR, ...(real || cached?.secs ? { secs } : {}), ...(hit?.secs ? { made: hit.secs } : {}) });
+  if (kept) return old();
+  return { ...parseLrc(text), source: 'LRCLIB', ...(!text && on.canCaption(id) ? { status: 'video' } : {}) };
 }
 /**
  * The same lyrics on the time of the audio that plays. Two witnesses: the video's captions know the words (cut.js: scenes and
  * intros), the sound itself knows the moment (hear.js). `moved`: they were off. Done once per song and audio; when neither
  * can tell, the lyrics stay as they are. `src`: where the player gets the audio.
  */
-const PLACED = 1; // raise it when the rules get better: every song is placed again
+const PLACED = 2; // raise it when the rules get better: every song is placed again
 async function lyricsOnCut(id, src) {
   const key = `lyr:${id}`, c = await kv.get(key, null), now = () => lyrics(id, c?.secs ?? 0);
-  if (!c?.text || await kv.get(`emb:${id}`, null)) return now();
+  if (!c || await kv.get(`emb:${id}`, null)) return now();
+  if (!c.text) { // nobody has these lyrics: the video's captions are the words, on their own time
+    if (c.noCap || !on.canCaption(id)) return now();
+    const cap = (await on.captions(id))?.cap; if (!cap) return { ...(await now()), status: 'none' }; // no answer: asked again another time
+    const text = captionLrc(cap), cur = await kv.get(key, null); if (cur?.text) return now();
+    await kv.set(key, text ? { ...cur, text, at: Date.now(), cap: cap.written.length ? 'written' : 'heard', cut: [], placed: `${PLACED} ${on.wantOf(id)?.ytUrl ?? 'file'}` } : { ...cur, noCap: true });
+    return { ...(await now()), moved: !!text };
+  }
   const t = songOf(id), video = on.wantOf(id)?.ytUrl ?? '', mark = `${PLACED} ${video || 'file'}`, secs = c.secs || Math.round((t.durationMs || 0) / 1000);
   if (c.placed === mark) return now();
-  const [cap, heard] = await Promise.all([on.captions(id), hearSong(`${id} ${video}`, src, secs)]), cues = cap?.cues ?? null;
+  const [cap, heard] = await Promise.all([on.captions(id), hearSong(`${id} ${video}`, src, secs)]), cues = cap?.cap ? captionCues(cap.cap) : null;
   if (!cues && !heard) return now(); // no answer: asked again another time
   const place = (text, own) => {
-    const l = parseLrc(text); if (!l.synced) return null;
-    const said = cues?.length ? cutOf(l.lines, cues) : null;
+    const l = parseLrc(text);
+    if (!l.synced) { const each = cues?.length ? timesOf(l.lines, cues) : null; return each && { segs: [], lead: 98, text: toLrc(each) }; }
+    const said = cues?.length ? cutOf(l.lines, cues) : null, each = said || !cues?.length ? null : timesOf(l.lines, cues);
+    if (each) return { segs: [], lead: 99, text: toLrc(each) }; // sung at another pace: line by line
     if (said?.length > 1) return { segs: (heard && placeLyrics(heard, l.lines, { segs: said })?.segs) || said, lead: 99 };
     const p = heard && placeLyrics(heard, l.lines, { secs: heard.secs, own });
     if (!said) return p;
     return p && Math.abs((p.segs[0]?.[1] ?? 0) - (said[0]?.[1] ?? 0)) < 1500 ? { ...p, lead: 99 } : { segs: said, lead: 99 };
   };
   let text = c.text, made = c.made, best = place(text, made);
-  if (!best && !c.picked) { // these don't fit, or have no times: another timed version may
+  if (best?.text) text = best.text;
+  if ((!best || best.lead === 98) && !c.picked) { // these don't fit, or have no times: another timed version may
     const client = lrclib(), name = { title: t.title, artist: t.artistName === 'Artista desconhecido' ? null : t.artistName, secs };
     for (const v of await findTimed(client.get, name)) {
-      const p = place(v.text, v.secs); if (p && p.lead > (best?.lead ?? 0)) { best = p; text = v.text; made = v.secs; }
+      const p = place(v.text, v.secs); if (p && p.lead > (best?.lead ?? 0)) { best = p; text = p.text ?? v.text; made = v.secs; }
     }
     if (client.failed && !best) return now();
   }

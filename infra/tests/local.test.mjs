@@ -131,6 +131,11 @@ test('LRCLIB: picks the same song, timed first, never a different song', () => {
   assert.equal(pickLyrics([hits[2]], { title: 'Hello', artist: null, secs: 295 }).synced, true);
   assert.equal(pickLyrics([hits[4]], { title: 'Hello', artist: null, secs: 295 }), null);
 });
+test('lyrics: an artist filed under a slightly longer name, when title and length are the same', () => {
+  const hit = (artistName, duration, trackName = 'Rua de Papel') => [{ trackName, artistName, duration, syncedLyrics: '[00:01.00]x' }], want = { title: 'Rua de Papel', artist: 'Fula', secs: 200 };
+  assert.ok(pickLyrics(hit('FulaB Dina', 201), want)?.synced); assert.ok(pickLyrics(hit('Fula', 200), { ...want, artist: 'FulaB' })?.synced);
+  for (const h of [hit('FulaB', 206), hit('Fulanito', 200), hit('Beto', 200), hit('FulaB', 200, 'Rua de Papel e Tinta')]) assert.equal(pickLyrics(h, want), null);
+});
 test('lyrics: the song behind an upload title', () => {
   const first = (t, a) => { const n = lyricNames(t, a)[0]; return `${n.artist} / ${n.title}`; };
   const has = (t, a, artist, title) => assert.ok(lyricNames(t, a).some((n) => n.title === title && n.artist === artist), `${t}: ${JSON.stringify(lyricNames(t, a))}`);

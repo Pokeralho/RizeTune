@@ -75,7 +75,9 @@ data class Discover(val deezerId: Long, val title: String, val artist: String, v
 data class LyricLine(val t: Long, val text: String, val words: List<Pair<Long, String>>?, val translation: String? = null)
 /** Lyrics that came with the song: its own .lrc or tags. */
 const val LYRICS_FILE = "arquivo"
-/** [source]: where the text came from ([LYRICS_FILE] or "LRCLIB"), shown under the lyrics. */
+/** Lyrics that are the video's captions: written by people, or heard automatically. */
+const val LYRICS_VIDEO = "video"; const val LYRICS_HEARD = "heard"
+/** [source]: where the text came from ([LYRICS_FILE], [LYRICS_VIDEO], [LYRICS_HEARD] or "LRCLIB"), shown under the lyrics. */
 data class Lyrics(val synced: Boolean, val lines: List<LyricLine>, val status: String?, val source: String? = null)
 data class User(val id: Int, val username: String, val isAdmin: Boolean = false)
 data class Blend(val withName: String, val compatibility: Int, val shared: List<String>, val tracks: List<Track>, val enoughData: Boolean)

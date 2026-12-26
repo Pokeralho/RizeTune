@@ -50,6 +50,12 @@ private fun sameArtist(a: String, b: String): Boolean {
     return joined(x) == joined(y) || phrase(x) in phrase(b) || phrase(y) in phrase(a)
 }
 
+/** The same artist under a slightly longer name ("Fula", "FulaB"). Only worth something when the title and the length are the same too. */
+private fun akin(a: String, b: String): Boolean {
+    val x = words(mainArtist(a)); val y = words(mainArtist(b)); val n = min(x.size, y.size); val p = x.take(n).joinToString(""); val q = y.take(n).joinToString("")
+    return min(p.length, q.length) >= 4 && abs(p.length - q.length) <= 2 && (p.startsWith(q) || q.startsWith(p))
+}
+
 /** What the song may be called, likeliest first. An upload's title often carries the artist, in either order. */
 fun lyricNames(title: String, artist: String?): List<LyricName> {
     val out = mutableListOf<LyricName>()
@@ -92,8 +98,8 @@ fun pickLyrics(hits: List<LyricHit>, name: LyricName, secs: Double?): LyricFound
     val found = core.count { it in hw } / core.size.coerceAtLeast(1).toDouble()
     val extra = hc.count { it !in known } / hc.size.coerceAtLeast(1).toDouble()
     if (!same && (found < 0.75 || extra > 0.34)) return@mapNotNull null
-    if (if (name.artist != null) !(sameArtist(name.artist, h.artist) || phrase(name.artist) in phrase(h.title)) else !same) return@mapNotNull null
     val off = if (secs != null && h.secs > 0) abs(h.secs - secs) else null
+    if (if (name.artist != null) !(sameArtist(name.artist, h.artist) || phrase(name.artist) in phrase(h.title) || same && off != null && off <= 3 && akin(name.artist, h.artist)) else !same) return@mapNotNull null
     if (name.artist == null && (off == null || off > SAME_CUT)) return@mapNotNull null // a title alone says little: the length has to agree
     val fits = off == null || off <= SAME_CUT
     if (h.synced == null && h.plain == null && !fits) return@mapNotNull null

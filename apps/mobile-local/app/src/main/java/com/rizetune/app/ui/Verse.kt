@@ -175,7 +175,7 @@ fun VerseCanvas(lyrics: Lyrics?, title: String, artist: String, mood: Color, mod
                 val s = set.set("n$title", ps, bw, h * 0.42f, min(h * 0.24f, w * 0.3f), 5); val y = (h - s.h) / 2 - h * 0.02f
                 verse(s, ps, null, y, 1f, 0f, 1f, it.born)
                 small(artist, y + s.h + cap * 0.9f, cap, 0.66f)
-                if (lyrics != null && lyrics.status != "pending" && lyrics.status != "talk") small(if (lyrics.status == "error") noNet else none, y + s.h + cap * 2.5f, cap * 0.85f, 0.55f)
+                if (lyrics != null && lyrics.status !in setOf("pending", "video", "talk")) small(if (lyrics.status == "error") noNet else none, y + s.h + cap * 2.5f, cap * 0.85f, 0.55f)
             }
         }
     })

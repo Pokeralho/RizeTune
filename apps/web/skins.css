@@ -242,12 +242,12 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] .tone-flip { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; margin-right: -10px; color: var(--ink-2); font: 600 14px/1 var(--font-sans); }
   [data-skin="capa"] .tone-flip:hover { color: var(--ink); } [data-skin="capa"] .tone-flip .ni { width: 20px; height: 20px; }
   [data-skin="capa"] .nav a span:not(.nav-badge) { font-weight: 600; } [data-skin="capa"] .nav a:not(.active) { color: var(--ink-3); }
-  [data-skin="capa"] .dock { display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 24px clamp(20px, 2.4vw, 34px) 22px; border: 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+  [data-skin="capa"] .dock { --art: min(44vh, clamp(300px, 34vw, 500px) - 2 * clamp(20px, 2.4vw, 34px)); display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 24px clamp(20px, 2.4vw, 34px) 22px; border: 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
   [data-skin="capa"] .dock::before { content: "RizeTune"; font: 800 19px/1 var(--font-display); font-stretch: 125%; }
-  [data-skin="capa"] .dock-now-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; margin-top: auto; }
-  [data-skin="capa"] .dock-now { grid-column: 1 / -1; display: grid; gap: 20px; padding: 0; min-height: 0; }
+  [data-skin="capa"] .dock-now-wrap { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: minmax(0, 1fr) auto; align-items: end; }
+  [data-skin="capa"] .dock-now { grid-column: 1 / -1; align-self: stretch; display: grid; grid-template-rows: minmax(96px, 1fr) auto; gap: 20px; padding: 0; min-height: 0; } /* the cover gives way, so the controls always fit */
   [data-skin="capa"] .dock-now:hover { background: none; }
-  [data-skin="capa"] .dock-now .cover-sm { width: min(100%, 44vh); height: auto; aspect-ratio: 1; }
+  [data-skin="capa"] .dock-now .cover-sm { align-self: end; justify-self: start; width: auto; height: 100%; max-height: var(--art); aspect-ratio: 1; contain: size; }
   [data-skin="capa"] .dock-meta { gap: 10px; }
   [data-skin="capa"] .dock-meta .t1 { font: 900 clamp(28px, 3.5vw, 56px)/0.98 var(--font-display); font-stretch: 112%; letter-spacing: -0.025em; white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; padding-bottom: 0.08em; }
@@ -269,9 +269,9 @@ body.playing .eye-b i { transform: none; }
   [data-skin="capa"] :is(.shell, .shell.no-panel) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "dock" "spine" "view"; }
   [data-skin="capa"] .dock { --art: min(32vw, 26vh, 420px); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto auto; gap: 14px 24px; padding: 28px 30px 26px calc(var(--art) + 60px); min-height: calc(var(--art) + 56px); overflow: visible; }
   [data-skin="capa"] .dock::before { display: none; }
-  [data-skin="capa"] .dock-now-wrap { grid-column: 1 / -1; margin: 0; align-self: stretch; align-items: start; }
-  [data-skin="capa"] .dock-now { grid-column: 1; min-width: 0; }
-  [data-skin="capa"] .dock-now .cover-sm { position: absolute; left: 30px; top: 28px; width: var(--art); }
+  [data-skin="capa"] .dock-now-wrap { grid-column: 1 / -1; grid-template-rows: auto; align-self: stretch; align-items: start; }
+  [data-skin="capa"] .dock-now { grid-column: 1; grid-template-rows: auto; min-width: 0; }
+  [data-skin="capa"] .dock-now .cover-sm { position: absolute; left: 30px; top: 28px; width: var(--art); height: auto; contain: none; }
   [data-skin="capa"] .dock-meta .t1 { font-size: clamp(28px, 4.6vw, 60px); -webkit-line-clamp: 2; }
   [data-skin="capa"] .dock-now-wrap > .ctl { grid-row: 1; }
   [data-skin="capa"] .dock-center, [data-skin="capa"] .dock-right { grid-column: 1 / -1; }

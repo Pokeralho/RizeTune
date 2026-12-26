@@ -41,8 +41,8 @@ import kotlin.math.abs
  */
 
 /** How songs are matched to lyrics (LyricMatch.kt); answers kept by older rules are asked again. */
-private const val PLACED = 1 // raise it when the rules of Hear.kt or LyricCut.kt get better: every song is placed again
-private const val LYRICS_RULES = 3
+private const val PLACED = 2 // raise it when the rules of Hear.kt or LyricCut.kt get better: every song is placed again
+private const val LYRICS_RULES = 4
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -492,7 +492,7 @@ class Api(private val session: Session, private val ctx: Context) {
         val before = placing; if (placingId != t.id) before?.cancel() // else it is already being done: that work goes on
         placing = bg.launch {
             before?.join()
-            for (x in listOfNotNull(t, next)) { placingId = x.id; catching { if (lyrics(x).lines.isNotEmpty()) followSound(x, now = x === t) } }
+            for (x in listOfNotNull(t, next)) { placingId = x.id; catching { lyrics(x).let { if (it.lines.isNotEmpty() || it.status == "video") followSound(x, now = x === t) } } }
         }
     }
     @Volatile private var placing: Job? = null
@@ -507,12 +507,12 @@ class Api(private val session: Session, private val ctx: Context) {
     private suspend fun followSound(t: Track, now: Boolean) {
         val key = lyricsKey(t.artist.name, t.title, t.durationMs); val file = lyricsFile(key)
         fun kept() = runCatching { JSONObject(file.readText()) }.getOrNull()?.takeIf { !it.isNull("text") }
-        val k = kept() ?: return
+        val k = kept() ?: return captionLyrics(t, key)
         if (k.optInt("placed") == PLACED || localLyrics(t) != null || t.raw.optBoolean("podcast")) return
         if (t.durationMs > Ear.LONGEST * 1000L) return
         if (t.remote && k.has("cut") && online.metered()) return // the captions did what they can; the sound waits for Wi-Fi
         val job = kotlinx.coroutines.currentCoroutineContext(); val alive = { job.ensureActive() }
-        val cues = if (t.remote) online.captions(t)?.second else null
+        val cues = if (t.remote) online.captions(t)?.let(::captionCues) else null
         if (t.remote && now) delay(5000) // the song that starts gets the network first
         val heard = catching {
             if (t.remote) online.withSound(t) { f -> ear.hear(alive) { it.setDataSource(f.path) } }
@@ -520,18 +520,21 @@ class Api(private val session: Session, private val ctx: Context) {
         }.onFailure { alive(); android.util.Log.w("RizeTune", "the lyrics stay where they are: ${it.javaClass.simpleName}") }.getOrNull()
         if (cues == null && heard == null) return // no answer: asked again another time
         fun place(text: String, own: Double): Placed? {
-            val l = parseLrc(text).takeIf { it.synced } ?: return null
-            val said = cues?.takeIf { it.isNotEmpty() }?.let { cutOf(l.lines, it) }
+            val l = parseLrc(text); val told = cues?.takeIf { it.isNotEmpty() }
+            if (!l.synced) return told?.let { timesOf(l.lines, it) }?.let { Placed(emptyList(), 98f, toLrc(it)) }
+            val said = told?.let { cutOf(l.lines, it) }
+            if (said == null) told?.let { timesOf(l.lines, it) }?.let { return Placed(emptyList(), 99f, toLrc(it)) } // sung at another pace: line by line
             if (said != null && said.size > 1) return Placed(heard?.let { placeLyrics(it, l.lines, said = said) }?.steps ?: said, 99f)
             val p = heard?.let { placeLyrics(it, l.lines, own) } ?: return said?.let { Placed(it, 99f) }
             if (said == null) return p
             return Placed(if (kotlin.math.abs((p.steps.firstOrNull()?.by ?: 0) - (said.firstOrNull()?.by ?: 0)) < 1500) p.steps else said, 99f)
         }
         var text = k.getString("text"); var best = place(text, k.optDouble("made", 0.0))
-        if (best == null && !k.optBoolean("picked") && onlineLyrics) { // these don't fit, or have no times: another timed version may
+        best?.text?.let { text = it }
+        if ((best == null || best.lead == 98f) && !k.optBoolean("picked") && onlineLyrics) { // these don't fit, or have no times: another timed version may
             val lrc = Lrclib(); val artist = t.artist.name.takeUnless { it == NO_ARTIST.pt }
             for (v in findTimed(t.title, artist, heard?.secs ?: (t.durationMs / 1000.0).takeIf { it > 0 }) { lrc.get("search", it) })
-                place(v.text, v.secs)?.takeIf { it.lead > (best?.lead ?: 0f) }?.let { best = it; text = v.text }
+                place(v.text, v.secs)?.takeIf { it.lead > (best?.lead ?: 0f) }?.let { best = it; text = it.text ?: v.text }
             if (lrc.failed && best == null) return
         }
         val saved = kept()?.takeIf { it.getString("text") == k.getString("text") } ?: return // the user picked others meanwhile
@@ -541,6 +544,18 @@ class Api(private val session: Session, private val ctx: Context) {
         if (same) return
         if (com.rizetune.app.ui.LyricTime.times.own(t.id) != 0L) withContext(Dispatchers.Main) { com.rizetune.app.ui.LyricTime.set(t.id, 0) } // corrected by hand before: that was for the old times
         lyricsMem.remove(key); lyricsPicked.value++
+    }
+
+    /** Nobody has these lyrics: the video's captions are the words, on their own time. */
+    private suspend fun captionLyrics(t: Track, key: String) {
+        val file = lyricsFile(key); fun kept() = runCatching { JSONObject(file.readText()) }.getOrNull()?.takeIf { it.isNull("text") }
+        val k = kept() ?: return
+        if (!t.remote || k.optBoolean("noCap") || localLyrics(t) != null) return
+        val cap = online.captions(t); val text = cap?.let(::captionLrc)
+        if (cap != null && kept() != null) file.writeText((if (text == null) k.put("noCap", true) else k.put("text", text).put("at", System.currentTimeMillis())
+            .put("source", if (cap.written.isNotEmpty()) LYRICS_VIDEO else LYRICS_HEARD).put("cut", JSONArray()).put("placed", PLACED)).toString())
+        if (cap == null) lyricsMem.put(key, Lyrics(false, emptyList(), "none")) else lyricsMem.remove(key) // no answer: asked again another time
+        lyricsPicked.value++
     }
 
     /** Goes up when the user picks lyrics by hand, or the video put them in place: whoever shows them asks again. */
@@ -560,8 +575,8 @@ class Api(private val session: Session, private val ctx: Context) {
         // the song's own lyrics (.lrc beside it, or embedded tags) always win over anything cached from the internet
         localLyrics(t)?.let { return parseLrc(it, LYRICS_FILE) }
         // timed lyrics stay; plain ones may get their times later, missing ones may appear (LRCLIB keeps growing)
-        val age = System.currentTimeMillis() - (kept?.optLong("at") ?: 0)
-        if ((kept?.optInt("v") == LYRICS_RULES || kept?.optInt("v") == 2 && old != null) && (old?.synced == true || age < (if (old != null) 7 else 1) * 86_400_000L)) return old ?: Lyrics(false, emptyList(), "none")
+        val age = System.currentTimeMillis() - (kept?.optLong("at") ?: 0); val caption = old?.source == LYRICS_VIDEO || old?.source == LYRICS_HEARD
+        if ((kept?.optInt("v") == LYRICS_RULES || (kept?.optInt("v") ?: 0) >= 2 && old != null) && (old?.synced == true && !caption || age < (if (old != null) 7 else 1) * 86_400_000L)) return old ?: Lyrics(false, emptyList(), if (t.remote && kept?.optBoolean("noCap") != true) "video" else "none")
         if (!onlineLyrics) return old ?: Lyrics(false, emptyList(), "off")
         val lrc = Lrclib(); val album = t.album.title.takeUnless { it == NO_ALBUM.pt || it == t.title }
         val secs = (t.durationMs / 1000).takeIf { it > 0 }
@@ -571,9 +586,11 @@ class Api(private val session: Session, private val ctx: Context) {
         }, search = { lrc.get("search", it) })
         // network failure ≠ "no lyrics": only a real answer is cached
         if (found == null && lrc.failed) return old ?: Lyrics(false, emptyList(), "error")
-        val text = found?.text ?: kept?.takeIf { old != null }?.optString("text")   // never lose lyrics that were already here
-        saveLyrics(key, text, made = found?.secs ?: 0.0)
-        return parseLrc(text, "LRCLIB")
+        if (found == null && kept != null && old != null) { // asked again, nothing new: what was here stays as it was
+            lyricsFile(key).writeText(kept.put("at", System.currentTimeMillis()).put("v", LYRICS_RULES).toString()); return old
+        }
+        saveLyrics(key, found?.text, made = found?.secs ?: 0.0)
+        return if (found == null && t.remote) Lyrics(false, emptyList(), "video") else parseLrc(found?.text, "LRCLIB") // not there: the video may say it itself
     }
 
     /** What LRCLIB has for the words the user typed. */
@@ -624,12 +641,20 @@ class Api(private val session: Session, private val ctx: Context) {
         return g
     }
 
+    private val lrcTurn = Any()
     /** LRCLIB for one lookup. [failed] tells "no answer" (network, too many requests) from "no such lyrics". */
     private inner class Lrclib {
         var failed = false
-        fun get(path: String, q: Map<String, String>): List<LyricHit> = try {
+        /** One question at a time: LRCLIB refuses who asks too much at once. A refused one waits and asks again. */
+        fun get(path: String, q: Map<String, String>): List<LyricHit> = synchronized(lrcTurn) {
+            for (n in 1..3) { wait = 0; val l = ask(path, q, n); if (wait == 0L) return l; Thread.sleep(wait) }
+            wait = 0; ask(path, q, 4)
+        }
+        private var wait = 0L
+        private fun ask(path: String, q: Map<String, String>, n: Int): List<LyricHit> = try {
             val url = "https://lrclib.net/api/$path".toHttpUrl().newBuilder().apply { q.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
             http.newCall(Request.Builder().url(url).header("User-Agent", "RizeTune-Local/1.2 (https://github.com/Pokeralho/RizeTune)").build()).execute().use {
+                if (it.code == 429 && n < 4) { wait = (it.header("retry-after")?.toLongOrNull() ?: (2L * n)).coerceIn(1, 10) * 1000; return emptyList() }
                 if (!it.isSuccessful) { if (it.code != 404) failed = true; return emptyList() }
                 val body = it.body.string()
                 if (path == "get") listOf(hit(JSONObject(body))) else JSONArray(body).map(::hit)

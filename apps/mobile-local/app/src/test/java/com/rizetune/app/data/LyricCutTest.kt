@@ -40,8 +40,40 @@ class LyricCutTest {
         assertSame(lines, applyCut(lines, emptyList()))
     }
     @Test fun `captions become timed words`() {
-        val j = """{"events":[{"tStartMs":100,"wWinId":1},{"tStartMs":1000,"segs":[{"utf8":"one"},{"utf8":" two","tOffsetMs":300},{"utf8":"\n"}]}]}"""
-        assertEquals(listOf(Cue(1000, "one"), Cue(1300, "two")), parseCues(j)); assertEquals(emptyList<Cue>(), parseCues("{}"))
+        val j = """{"events":[{"tStartMs":100,"wWinId":1},{"tStartMs":900,"segs":[{"utf8":"\n"}]},{"tStartMs":1000,"dDurationMs":700,"segs":[{"utf8":"one"},{"utf8":" two","tOffsetMs":300}]}]}"""
+        assertEquals(listOf(Cue(1000, "one"), Cue(1300, "two")), captionCues(Captions(heard = parseCaptions(j)))); assertEquals(emptyList<Caption>(), parseCaptions("{}"))
+    }
+
+    private val heard = song.map { l -> Caption(l.t, 4000, l.text.split(" ").mapIndexed { k, w -> k * 350L to (if (k > 0) " $w" else w) }) } // as a machine hears it: a time for each word
+    private val plain = song.map { it.copy(t = -1) }
+    @Test fun `lyrics without times get them from the captions, line by line`() {
+        val t = timesOf(plain, captionCues(Captions(heard = heard.filterIndexed { i, _ -> i % 4 != 1 })))!!
+        assertEquals(song.size, t.size); assertTrue("$t", t.withIndex().all { (i, l) -> abs(l.t - song[i].t) < (if (i % 4 == 1) 4000 else 400) })
+        assertTrue(t.zipWithNext().all { (a, b) -> b.t >= a.t })
+        assertNull(timesOf(plain, captionCues(Captions(heard = heard.take(5))))) // too little to tell
+    }
+    @Test fun `a recording sung at another pace is no whole stretch, but each line still finds its time`() {
+        val slow = song.map { Cue(it.t * 13 / 10, it.text) }
+        assertTrue(timesOf(song, slow)!!.zip(slow).all { (a, b) -> abs(a.t - b.t) < 400 })
+    }
+    @Test fun `automatic captions become lyrics with a time for each word`() {
+        val cap = Captions(heard = listOf(Caption(0, 3000, listOf(0L to "[Music]"))) + heard); val l = captionLines(cap)
+        assertEquals(song.map { it.text }, l.map { it.text }); assertEquals(4000L, l[0].t); assertEquals(4350L, l[0].words!![1].first)
+        val lrc = captionLrc(cap)!!; assertTrue(lrc, lrc.startsWith("[00:04.00]<00:04.00>river <00:04.35>"))
+        val back = parseLrc(lrc); assertTrue(back.synced); assertEquals(song.map { it.text }, back.lines.map { it.text }); assertEquals(4350L, back.lines[0].words!![1].first)
+        assertNull(captionLrc(Captions(heard = heard.map { Caption(it.t * 4, it.lasts, it.segs.take(2)) }))) // a word here and there
+        assertNull(captionLrc(Captions()))
+    }
+    @Test fun `written captions - two lines at once are told apart, by the heard ones when there are any`() {
+        val written = List(12) { Caption(song[it * 2].t, 10_000, listOf(0L to "${song[it * 2].text}\n- ${song[it * 2 + 1].text}\u00a0")) }
+        val alone = captionLines(Captions(written)); val both = captionLines(Captions(written, heard.mapIndexed { i, c -> Caption(c.t + (if (i % 2 == 1) 1500 else 0), c.lasts, c.segs) }))
+        assertEquals(song.map { it.text }, alone.map { it.text }); assertTrue(alone[1].t > alone[0].t && alone[1].t < alone[2].t)
+        assertTrue("$both", both.withIndex().all { (i, l) -> abs(l.t - song[i].t - (if (i % 2 == 1) 1500 else 0)) < 400 })
+    }
+    @Test fun `animated captions - the same line again for every frame is one line`() {
+        val written = song.flatMap { l -> List(40) { k -> Caption(l.t + k * 60, 60, listOf(0L to "\u200b" + l.text.take(4 + k * 2) + "\u200b")) }.flatMap { listOf(it, it) } }
+        val l = captionLines(Captions(written))
+        assertEquals(song.map { it.t to it.text }, l.map { it.t to it.text }); assertEquals(4000L + 40 * 60, l[0].end)
     }
     @Test fun `Japanese lines match by character`() {
         val ja = listOf("夜の川を渡る", "窓に銀の光", "紙の船が行く", "冬の庭で待つ", "遠い灯を見る").mapIndexed { i, s -> LyricLine(i * 6000L, s, null) }

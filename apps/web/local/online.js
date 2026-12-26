@@ -147,12 +147,14 @@ function warmNext() {
     soft++; prefetch(x).catch(() => {}).finally(() => { soft--; warmNext(); });
   }
 }
-/** When the words of the video that plays are sung ([[ms, text], …] from its captions), or null when there is nothing to ask or no answer. */
+/** What the video that plays says and when: { url, cap: { written, heard } } (cap null = no answer), or null when there is nothing to ask. */
 export async function captions(id) {
   const url = reg.get(id)?.ytUrl;
   if (!ONLINE || !url || Date.now() < botUntil) return null;
-  return { url, cues: await inv('yt_captions', { url }).catch(() => null) };
+  return { url, cap: await inv('yt_captions', { url }).catch(() => null) };
 }
+/** Whether the video that plays may have captions to ask for. */
+export const canCaption = (id) => ONLINE && reg.has(id);
 /** The user just signed in: what failed because of YouTube's block is worth trying again. */
 export const unblock = () => { botUntil = 0; tasteFail = 0; failed.clear(); };
 /** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
