@@ -16,11 +16,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -107,6 +110,13 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     private val captionLinks = Lru<String, Pair<String?, String?>>(150) // video URL → its captions in the language that is sung: written, automatic
     private val resolving = ConcurrentHashMap<String, Deferred<Resolved>>()
     private val downloading = ConcurrentHashMap.newKeySet<String>()
+
+    /** While YouTube refuses this network, nobody asks it for songs (see Blocked.kt). */
+    private val restPrefs = ctx.getSharedPreferences("rest", 0)
+    private val rest = Rest(restPrefs.getString("audio", null)) { restPrefs.edit().putString("audio", it).apply() }
+    private val network get() = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork?.networkHandle ?: 0L
+    /** Milliseconds until the audio server is asked again; 0 = now. */
+    fun restingMs(): Long = rest.left(network, System.currentTimeMillis())
 
     init {
         NewPipe.init(NpDownloader(ytHttp), Localization("pt", "BR"), ContentCountry("BR"))
@@ -203,7 +213,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         w.ytUrl?.let { return listOf(it) }
         matches.get(w.key)?.let { return it }
         val yt = ServiceList.YouTube
-        val q = "${w.artist} ${w.title}"
+        val q = "${w.artist} ${w.title}"; val on = network
         fun search(filter: String) = SearchInfo.getInfo(yt, yt.searchQHFactory.fromQuery(q, listOf(filter), "")).relatedItems
             .filterIsInstance<StreamInfoItem>().filter { it.streamType !in LIVE }
             .map { MatchCandidate(it.url, it.name, it.uploaderName ?: "", it.duration, filter == YoutubeSearchQueryHandlerFactory.MUSIC_SONGS) }
@@ -214,7 +224,7 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
                 a.await() to b.await()
             }
         }
-        if (songs.isFailure && vids.isFailure) throw songs.exceptionOrNull()!!
+        if (songs.isFailure && vids.isFailure) { if (refusedByCheck(songs.exceptionOrNull())) rest.refused(on, System.currentTimeMillis()); throw songs.exceptionOrNull()!! }
         val ranked = rankMatches(w.title, w.artist, w.durationMs, songs.getOrDefault(emptyList()) + vids.getOrDefault(emptyList()))
         if (ranked.isEmpty()) throw NoMatchException()
         return ranked.take(4).map { it.url }.also { matches.put(w.key, it) }
@@ -237,17 +247,33 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         throw NoAudioException()
     }
 
+    /** [extract], unless this network was refused a moment ago. */
+    private fun ask(videoUrl: String, forDownload: Boolean): Resolved {
+        if (restingMs() > 0) throw RestingException()
+        val on = network
+        return try { extract(videoUrl, forDownload).also { rest.allowed() } }
+            catch (e: Exception) { if (refusedByCheck(e)) rest.refused(on, System.currentTimeMillis()); throw e }
+    }
+
     private suspend fun doResolve(w: Want, forDownload: Boolean): Resolved = withContext(Dispatchers.IO) {
         var last: Throwable? = null
         for (v in candidates(w)) {
             streams.get(v)?.takeIf { it.valid() && !(forDownload && it.muxedVideo) }?.let { picked.put(w.key, v); return@withContext it }
             try {
-                return@withContext extract(v, forDownload).also { streams.put(v, it); picked.put(w.key, v) }
+                return@withContext ask(v, forDownload).also { streams.put(v, it); picked.put(w.key, v) }
             } catch (e: CancellationException) { throw e
-            } catch (e: ReCaptchaException) { throw e          // YouTube wants a captcha: more requests only make it worse
-            } catch (e: Exception) { last = e }               // unavailable / age-restricted upload → the next candidate
+            } catch (e: Exception) {
+                if (refusedByCheck(e)) throw e                 // YouTube refuses the network, not the song: more requests only make it worse
+                last = e                                       // unavailable / age-restricted upload → the next candidate
+            }
         }
         throw last ?: NoMatchException()
+    }
+
+    /** Uploads of [w] for the official player, best first. [others]: a song picked by its video may have another one that can be embedded. */
+    suspend fun uploads(w: Want, others: Boolean): List<String> {
+        if (others && (w.ytUrl == null || w.durationMs > 1_200_000)) return emptyList()
+        return candidates(if (others) w.copy(key = "other:" + w.key, ytUrl = null) else w).mapNotNull { VIDEO_ID.find(it)?.groupValues?.get(1) }
     }
 
     /** The captions in the language that is sung, written and automatic. Translations don't count. */
@@ -303,13 +329,16 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         val video = resolve(w).videoUrl
         fun known() = pictures.get(video)?.let { l -> pickPicture(l.map { it.first }, lines)?.let { l[it].second } }
         known()?.takeIf { it.valid() }?.let { return it }
-        withContext(Dispatchers.IO) { streams.put(video, extract(video, forDownload = false)) }
+        withContext(Dispatchers.IO) { streams.put(video, ask(video, forDownload = false)) }
         return known() ?: throw NoPictureException()
     }
     /** What is known about the video that plays [w], once its picture was found. */
     fun videoInfo(w: Want): VideoInfo? = (w.ytUrl ?: picked.get(w.key))?.let(infos::get)
 
     private fun fresh(w: Want): Resolved? = (w.ytUrl ?: picked.get(w.key))?.let { streams.get(it) }?.takeIf { it.valid() }
+
+    /** Its audio can be played without asking YouTube again. */
+    fun known(w: Want) = fresh(w) != null
 
     /** The playable audio for a song. Concurrent callers (prefetch + player) share one lookup. */
     suspend fun resolve(w: Want): Resolved {
@@ -343,26 +372,68 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
     /** An episode of a podcast: like [streamTrack], but kept apart from the songs. */
     fun episodeTrack(y: YtItem): Track = Want("yt:${y.url}", y.title, y.channel, null, y.durationMs, y.thumb, ytUrl = y.url).let(::streamTrack).also { it.raw.put("podcast", true) }
 
-    // ---------------------------------------------------------------- download → Music/RizeTune
-    fun download(w: Want) {
-        if (progress.value.containsKey(w.key) || done.value.containsKey(w.key)) return
-        val dk = dedupeKey(w.artist, w.title)
-        if (!downloading.add(dk)) { events.tryEmit(tr("“${w.title}” já está baixando", "“${w.title}” is already downloading")); return }
-        progress.update { it + (w.key to 0f) }
-        scope.launch {
-            try {
-                val have = catching { inLibrary?.invoke(w.artist, w.title) }.getOrNull()
-                if (have != null) {
-                    // kept in the index too: after a restart the song still shows as on the phone (its own tags stay)
-                    catching { synchronized(this@Online) { writeIndex(linkKey(readIndex(), have, w.key, w.artist, w.title)) } }
-                    done.update { it + (w.key to have) }; events.tryEmit(tr("“${w.title}” já está no celular", "“${w.title}” is already on your phone")); return@launch
-                }
-                val id = save(w)
-                done.update { it + (w.key to id) }; events.tryEmit(tr("“${w.title}” salva no celular", "“${w.title}” saved to your phone")); onLibraryChanged?.invoke()
-            } catch (e: CancellationException) { throw e
-            } catch (e: Throwable) { events.tryEmit(tr("Não deu para baixar “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}", "Couldn't download “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}"))
-            } finally { progress.update { it - w.key }; downloading.remove(dk) }
+    // ---------------------------------------------------------------- downloads that wait for the audio server
+    private val waitFile = File(ctx.filesDir, "waiting-downloads.json")
+    /** key → the song, in the order they were asked for. They are tried again by themselves, and outlive the app. */
+    val waiting = MutableStateFlow(catching { waitingOf(waitFile.readText()) }.getOrDefault(emptyMap()))
+    private val retrying = kotlinx.coroutines.sync.Mutex()
+    private fun setWaiting(change: (Map<String, Want>) -> Map<String, Want>) = synchronized(waiting) {
+        val before = waiting.value; val after = change(before)
+        if (after.keys != before.keys) { waiting.value = after; catching { writeAtomic(waitFile, waitingJson(after.values)) } }
+    }
+    fun stopWaiting(w: Want) { setWaiting { it - w.key } }
+
+    /** One after the other until none is left or the server refuses again. */
+    suspend fun tryWaiting() = retrying.withLock {
+        for (w in waiting.value.values.toList()) {
+            if (network == 0L || restingMs() > 0) return@withLock
+            if (w.key !in waiting.value || w.key in progress.value) continue
+            load(w, again = true); delay(4_000)
         }
+    }
+    init {
+        scope.launch {
+            if (waiting.value.isNotEmpty()) WaitingDownloads.plan(ctx, restingMs())
+            var pause = 5_000L
+            while (true) {
+                waiting.first { it.isNotEmpty() }; delay(pause)
+                if (network == 0L || restingMs() > 0) { pause = 60_000; continue }   // another network may come meanwhile
+                val before = waiting.value.size
+                catching { tryWaiting() }
+                pause = if (waiting.value.size < before || restingMs() > 0) 60_000 else (pause * 2).coerceIn(60_000, 900_000)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- download → Music/RizeTune
+    fun download(w: Want) { scope.launch { load(w, again = false) } }
+
+    /** [again]: a song that was waiting; only what is final is told. */
+    private suspend fun load(w: Want, again: Boolean) {
+        if (done.value.containsKey(w.key)) return stopWaiting(w)   // saved already: nothing to wait for
+        if (progress.value.containsKey(w.key)) return
+        val dk = dedupeKey(w.artist, w.title)
+        if (!downloading.add(dk)) { if (!again) events.tryEmit(tr("“${w.title}” já está baixando", "“${w.title}” is already downloading")); return }
+        progress.update { it + (w.key to 0f) }
+        try {
+            val have = catching { inLibrary?.invoke(w.artist, w.title) }.getOrNull()
+            if (have != null) {
+                // kept in the index too: after a restart the song still shows as on the phone (its own tags stay)
+                catching { synchronized(this@Online) { writeIndex(linkKey(readIndex(), have, w.key, w.artist, w.title)) } }
+                done.update { it + (w.key to have) }; stopWaiting(w); events.tryEmit(tr("“${w.title}” já está no celular", "“${w.title}” is already on your phone")); return
+            }
+            val id = save(w)
+            done.update { it + (w.key to id) }; stopWaiting(w); events.tryEmit(tr("“${w.title}” salva no celular", "“${w.title}” saved to your phone")); onLibraryChanged?.invoke()
+        } catch (e: CancellationException) { throw e
+        } catch (e: Throwable) {
+            if (refusedByCheck(e)) {
+                setWaiting { it + (w.key to w) }
+                if (!again) { WaitingDownloads.plan(ctx, restingMs()); events.tryEmit(tr("O servidor de áudio está recusando esta internet. “${w.title}” fica na fila e baixa sozinha quando ele voltar a responder", "The audio server is refusing this connection. “${w.title}” stays in the queue and downloads by itself when it answers again")) }
+            } else if (!(again && droppedConnection(e))) {
+                stopWaiting(w)
+                events.tryEmit(tr("Não deu para baixar “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}", "Couldn't download “${w.title}”: ${friendlyError(e).replaceFirstChar { it.lowercase() }}"))
+            }
+        } finally { progress.update { it - w.key }; downloading.remove(dk) }
     }
 
     private suspend fun save(w: Want): Int {
@@ -509,6 +580,8 @@ class Online(private val ctx: Context, private val http: OkHttpClient) {
         const val SCHEME = "rzt"
         /** rzt://picture?…: the picture of the same video (see playback/Picture.kt). */
         const val PICTURE = "picture"
+        /** rzt://official?…: a song that only the official player can play now (see PlayerHub.hold): silence in the queue. */
+        const val OFFICIAL = "official"
         /** Above this YouTube has no H.264, and a phone screen shows no difference. */
         const val MAX_LINES = 1080
 

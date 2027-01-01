@@ -4,8 +4,6 @@ import com.rizetune.app.tr
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
-import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
@@ -172,7 +170,7 @@ fun friendlyError(e: Throwable?): String {
     all.firstOrNull { it is StreamResolveException }?.message?.let { return it }
     return when {
         all.any { it is NoMatchException } -> tr("Não achei uma versão confiável dessa música", "No reliable version of this song found")
-        all.any { it is ReCaptchaException || it is SignInConfirmNotBotException } -> tr("O servidor de áudio pediu verificação, tente mais tarde", "The audio server asked for a check, try again later")
+        refusedByCheck(e) -> tr("O servidor de áudio pediu verificação, tente mais tarde", "The audio server asked for a check, try again later")
         all.any { it is NoAudioException || it is ContentNotAvailableException } -> tr("Vídeo indisponível", "Video unavailable")
         all.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException } -> noInternet()
         all.any { it is InterruptedIOException || it is SocketException } -> tr("A conexão caiu, tente de novo", "The connection dropped, try again")

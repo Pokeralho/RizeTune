@@ -96,7 +96,7 @@ fun seat(nav: Nav = LocalNav.current): Seat {
     val watching by hub.watching.collectAsState()
     val ui by hub.ui.collectAsState()
     return when {
-        !watching || ui.track?.watchable != true -> Seat.NONE
+        officialOn() || !watching || ui.track?.watchable != true -> Seat.NONE
         WatchState.pip -> Seat.PIP
         WatchState.full -> Seat.FULL
         nav.nowPlaying -> Seat.PLAYER

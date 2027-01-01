@@ -26,6 +26,8 @@ class PictureSources(private val base: DefaultMediaSourceFactory) : MediaSource.
     override fun getSupportedTypes(): IntArray = base.supportedTypes
     override fun createMediaSource(item: MediaItem): MediaSource {
         val uri = item.localConfiguration?.uri
+        if (uri?.scheme == Online.SCHEME && uri.authority == Online.OFFICIAL)
+            return androidx.media3.exoplayer.source.SilenceMediaSource.Factory().setDurationUs(10_000_000).createMediaSource().also { it.updateMediaItem(item) }
         if (uri == null || !hasPicture(uri)) return base.createMediaSource(item)
         val picture = item.buildUpon().setUri(uri.buildUpon().authority(Online.PICTURE).build()).build()
         return MergingMediaSource(true, base.createMediaSource(item), base.createMediaSource(picture))   // the first one names the queue entry

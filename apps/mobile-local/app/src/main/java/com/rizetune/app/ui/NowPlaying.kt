@@ -125,7 +125,8 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     DisposableEffect(Unit) { Rize.masked++; onDispose { Rize.masked-- } }   // Now Playing wears the mask: always the ink side
     var mode by rememberSaveable { mutableStateOf("cinema") }
     val watching by app.hub.watching.collectAsState()
-    val shown = if (watching && t.watchable) "video" else if (mode == "lyrics" && t.podcast) "cinema" else mode
+    val official = officialOn()
+    val shown = if (watching && t.watchable && !official) "video" else if (mode == "lyrics" && t.podcast) "cinema" else mode
     fun show(m: String) { if (m == "video") app.hub.watch(true) else { mode = m; if (watching) app.hub.watch(false) } }
     var showDsp by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
@@ -185,7 +186,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconBtn(Ico.Down, tr("Fechar", "Close"), tint = Rize.Text) { onClose() }
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.clip(Corner).background(Rize.Text.copy(alpha = 0.07f)).padding(3.dp)) {
-                    val tabs = listOfNotNull("cinema" to tr("Capa", "Cover"), ("lyrics" to tr("Letra", "Lyrics")).takeUnless { t.podcast }, ("video" to tr("Vídeo", "Video")).takeIf { t.watchable }, "visual" to "Visual")
+                    val tabs = listOfNotNull("cinema" to tr("Capa", "Cover"), ("lyrics" to tr("Letra", "Lyrics")).takeUnless { t.podcast }, ("video" to tr("Vídeo", "Video")).takeIf { t.watchable && !official }, ("visual" to "Visual").takeUnless { official })
                     tabs.forEach { (k, l) ->
                         Text(l, style = Type.tech.copy(color = if (shown == k) Rize.OnAccent else Rize.TextSecondary), maxLines = 1,
                             modifier = Modifier.clip(Corner).background(if (shown == k) Rize.KakuganBtn else Color.Transparent).clickable { haptic(Haptic.Light); if (k == "visual") VisualState.open = true else show(k) }.padding(horizontal = if (tabs.size > 3) 9.dp else 12.dp, vertical = 6.dp))
@@ -199,7 +200,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 Text(tr("Tocando de ${ui.source.text}", "Playing from ${ui.source.text}"), style = Type.tech.copy(color = Rize.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val stage: @Composable (Modifier) -> Unit = { mod ->
-                AnimatedContent(shown, mod, transitionSpec = { fadeIn(RizeMotion.tween(180)) togetherWith fadeOut(RizeMotion.tween(100)) }, contentAlignment = Alignment.Center, label = "stage") { on ->
+                if (official) Column(mod, Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    OfficialSlot(Modifier.fillMaxWidth())
+                    if (shown == "lyrics") Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(lyrics, ui.playing, c1, onFind = { showFind = true }) { app.hub.seekTo(it) } }
+                    else Text(officialNote(), style = Type.sub, modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
+                } else AnimatedContent(shown, mod, transitionSpec = { fadeIn(RizeMotion.tween(180)) togetherWith fadeOut(RizeMotion.tween(100)) }, contentAlignment = Alignment.Center, label = "stage") { on ->
                   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (on == "video") {
                         VideoStage(t, land)
@@ -261,13 +266,16 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             }
             val dspOn by app.hub.dsp.state.collectAsState() // collected: the EQ icon follows changes made in the DSP sheet
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (t.podcast) { if (t.watchable) IconBtn(Ico.Video, tr("Vídeo", "Video"), tint = if (shown == "video") Rize.Accent else Rize.TextSecondary) { show(if (shown == "video") "cinema" else "video") } }
+                if (t.podcast) { if (t.watchable && !official) IconBtn(Ico.Video, tr("Vídeo", "Video"), tint = if (shown == "video") Rize.Accent else Rize.TextSecondary) { show(if (shown == "video") "cinema" else "video") } }
                 else IconBtn(Ico.Lyrics, tr("Letra", "Lyrics"), tint = if (shown == "lyrics") Rize.Accent else Rize.TextSecondary) { show(if (shown == "lyrics") "cinema" else "lyrics") }
+                // the official player's sound is not the app's to change or to look at
+                if (!official) {
                 IconBtn(Ico.Viz, "Visualizer", tint = Rize.TextSecondary) { haptic(Haptic.Light); VisualState.open = true }
                 IconBtn(Ico.Eq, "DSP / EQ", tint = if (dspOn.enabled && dspOn.bands.any { it.levelDb != 0f }) Rize.Ok else Rize.TextSecondary) { showDsp = true }
                 val abRange = ab.range.takeIf { abMine }
                 IconBtn(Ico.AbLoop, abRange?.let { tr("Loop A-B ligado, ${AbLoop.clock(it.a)} a ${AbLoop.clock(it.b)}", "A-B loop on, ${AbLoop.clock(it.a)} to ${AbLoop.clock(it.b)}") } ?: tr("Loop A-B", "A-B loop"),
                     tint = when { abRange != null -> Rize.Kakugan; abMine && (ab.a != null || ab.b != null) -> Rize.Text; else -> Rize.TextSecondary }) { haptic(Haptic.Light); showAb = true }
+                }
                 IconBtn(Ico.Plus, tr("Adicionar à playlist", "Add to playlist"), tint = Rize.TextSecondary) { showAdd = true }
                 GradeButton(t)
             }
@@ -277,6 +285,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             if (land) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 stage(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { controls() }
+            } else if (official) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {   // on a short screen the controls scroll: the player may not get smaller
+                val rest = (maxHeight - LEAST).coerceAtLeast(0.dp)
+                Column(Modifier.fillMaxSize()) {
+                    stage(Modifier.weight(1f).fillMaxWidth())
+                    Column(Modifier.fillMaxWidth().heightIn(max = rest).verticalScroll(rememberScrollState())) { controls() }
+                }
             } else {
                 stage(Modifier.weight(1f).fillMaxWidth())
                 controls()

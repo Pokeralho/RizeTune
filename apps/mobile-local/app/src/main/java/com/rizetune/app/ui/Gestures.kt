@@ -89,7 +89,7 @@ fun perform(d: Doing, nav: Nav): String? {
         Act.RADIO -> { if (t!!.id < 0) hub.playWithRadio(t) else hub.startRadio(t); return tr("Rádio • ${t.title}", "Radio • ${t.title}") }
         Act.PLAYLIST -> { app.scope.launch { catching { app.api.playlist(d.arg) }.onSuccess { p -> if (p.tracks.isEmpty()) app.store.toast.tryEmit(tr("Playlist vazia", "Empty playlist")) else { hub.playContext(p.tracks, 0, both("Playlist • ${p.name}")); app.store.toast.tryEmit(p.name) } }
             .onFailure { app.store.toast.tryEmit(tr("Essa playlist não existe mais", "This playlist no longer exists")) } } }
-        Act.DOWNLOAD -> { val w = app.api.online.wantOf(t!!) ?: return tr("Essa música já está no celular", "This song is already on your phone"); app.api.online.download(w); return tr("Baixando “${t.title}”…", "Downloading “${t.title}”…") }
+        Act.DOWNLOAD -> { val w = app.api.online.wantOf(t!!) ?: return tr("Essa música já está no celular", "This song is already on your phone"); app.api.online.download(w); return if (app.api.online.restingMs() > 0) null else tr("Baixando “${t.title}”…", "Downloading “${t.title}”…") }
         Act.PLAYER -> nav.nowPlaying = !nav.nowPlaying
         Act.ADD, Act.QUEUE, Act.LYRICS, Act.EQ -> ask(d.act)
         Act.VISUALIZER -> VisualState.open = !VisualState.open

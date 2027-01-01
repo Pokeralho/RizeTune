@@ -116,7 +116,7 @@ fun Root() {
         Box(Modifier.fillMaxSize().background(Rize.Void)) {
             AnimatedContent(nav.place, transitionSpec = { screenChange(nav.move, nav.side) }, label = "route") { place ->
                 val r = place.route
-                kept.SaveableStateProvider(place.toString()) { Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding()) {
+                kept.SaveableStateProvider(place.toString()) { Box(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding().padding(officialRoom(nav))) {
                     when (r) {
                         Route.Home -> HomeScreen()
                         Route.Search -> SearchScreen()
@@ -144,16 +144,19 @@ fun Root() {
                     TabBar(nav)
                 }
             }
-            MiniVideo(if (imeVisible) 10.dp else (if (land) 92.dp else 138.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+            val dock = if (imeVisible) 10.dp else (if (land) 92.dp else 138.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            MiniVideo(dock)
             AnimatedVisibility(nav.nowPlaying, enter = slideInVertically(RizeMotion.sheet()) { it }, exit = slideOutVertically(RizeMotion.sheet()) { it }) {
                 NowPlayingScreen { nav.nowPlaying = false }
             }
             FullscreenVisualizer()
             FullscreenVideo()
+            OfficialVideo(nav, if (imeVisible) WindowInsets.ime.asPaddingValues().calculateBottomPadding() else dock)
             ImportHost(nav)
             YtLoginHost()
             TutorialOverlay()
-            AnimatedVisibility(toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn(RizeMotion.tween(150)) + slideInVertically(RizeMotion.sheet()) { it / 2 }, exit = fadeOut(RizeMotion.tween(110))) {
+            val official = officialOn()   // nothing may cover the official player: messages go to the top
+            AnimatedVisibility(toast != null, if (official) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = if (land) 90.dp else 170.dp), enter = fadeIn(RizeMotion.tween(150)) + slideInVertically(RizeMotion.sheet()) { it / 2 }, exit = fadeOut(RizeMotion.tween(110))) {
                 Row(Modifier.padding(horizontal = 16.dp).clip(Corner).background(Rize.Elevated).border(1.dp, Rize.BorderFocus, Corner).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mark(Rize.Kakugan, 7.dp); Text(toast ?: "", style = Type.tech.copy(color = Rize.Text))

@@ -275,6 +275,7 @@ object Ico {
     val Plus = icon("plus", "M12 5v14M5 12h14")
     val Cloud = icon("cloud", "M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.4 1.5A3.5 3.5 0 0 1 17.5 18z", "M12 11v6M9.5 14.5 12 17l2.5-2.5")
     val Download = icon("dl", "M12 4v11M7 10l5 5 5-5M5 20h14")
+    val Wait = icon("wait", "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M12 7v5.2l3.4 2")
     val Chat = icon("chat", "M4 5h16v11H9l-5 4z", "M8 9.5h8M8 12.5h5")
     val Send = icon("send", "M4 12 20 4l-4 16-4-7z", "m12 13 8-9")
     val Mic = icon("mic", "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z", "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21")

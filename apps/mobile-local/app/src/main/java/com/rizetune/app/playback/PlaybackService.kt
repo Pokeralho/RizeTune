@@ -64,7 +64,9 @@ class PlaybackService : MediaSessionService() {
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         val player = object : ForwardingPlayer(hub.exo) {
             override fun stop() { hub.dismiss() }
-            override fun play() = hub.play()
+            // the official player is not seen here, so a headphone's only button always asks for "play"
+            override fun play() = if (hub.official.value && hub.ui.value.playing) hub.pause() else hub.play()
+            override fun prepare() { if (!hub.official.value) super.prepare() }   // asked before every "play" while ExoPlayer is stopped
             override fun pause() = hub.pause()
             override fun setPlayWhenReady(playWhenReady: Boolean) { if (playWhenReady) hub.play() else hub.pause() }
             override fun seekToNext() = hub.next()

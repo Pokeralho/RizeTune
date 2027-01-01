@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RizeTune</title>
+<style>html, body { margin: 0; background: #000; overflow: hidden; } #p, iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; }</style></head>
+<body><div id="p"></div>
+<script>
+// The official YouTube player (IFrame API) and the way to and from the app (playback/OfficialDeck.kt). Nothing here changes
+// the player: it keeps its size, controls, branding and ads, and the app only asks for what the API offers.
+// KEY: the bridge is visible to every frame of the page, so only what comes with it is listened to.
+let player = null, want = null;
+const say = (ev, data) => RizeBridge.say('__KEY__', JSON.stringify({ ev, id: want && want.id, ...data }));
+const info = () => { let d = {}; try { d = player.getVideoData() || {}; } catch { /* not loaded yet */ } return { t: player.getCurrentTime?.() || 0, dur: player.getDuration?.() || 0, refused: d.isPlayable === false }; };
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', {
+    host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', playerVars: { playsinline: 1, fs: 0, origin: location.origin },
+    events: {
+      onReady: () => { say('ready'); setInterval(() => { if (want) say('time', info()); }, 250); },
+      onStateChange: (e) => say('state', { state: e.data, ...info() }),
+      onError: (e) => say('error', { code: e.data }),
+    },
+  });
+}
+function app(m) {
+  if (m.do === 'load') {
+    want = m; player.setVolume(m.volume); player.setPlaybackRate(m.rate);
+    player[m.paused ? 'cueVideoById' : 'loadVideoById']({ videoId: m.id, startSeconds: m.at || 0 });
+  } else if (m.do === 'play') player.playVideo();
+  else if (m.do === 'pause') player.pauseVideo();
+  else if (m.do === 'seek') player.seekTo(m.t, true);
+  else if (m.do === 'volume') player.setVolume(m.volume);
+  else if (m.do === 'rate') player.setPlaybackRate(m.rate);
+}
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="say('net')"></script></body></html>

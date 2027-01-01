@@ -34,6 +34,7 @@ fun OnlineRow(t: Track, title: String, sub: String, wide: Boolean = false, onPla
     val haptic = rememberHaptic()
     val prog by app.api.online.progress.collectAsState()
     val done by app.api.online.done.collectAsState()
+    val waiting by app.api.online.waiting.collectAsState()
     val ui by app.hub.ui.collectAsState()
     var menu by remember { mutableStateOf(false) }
     val current = ui.track?.id == t.id
@@ -56,6 +57,7 @@ fun OnlineRow(t: Track, title: String, sub: String, wide: Boolean = false, onPla
             when {
                 done[want.key] != null -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Mark(Rize.Ok, 10.dp) }
                 want.key in prog -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { ProgressRing(prog[want.key] ?: 0f, 22.dp) }
+                want.key in waiting -> IconBtn(Ico.Wait, tr("Na fila: baixa quando o servidor de áudio responder. Toque para tirar", "In the queue: downloads when the audio server answers. Tap to remove"), tint = Rize.TextSecondary) { haptic(Haptic.Light); forgetDownload(want) }
                 else -> IconBtn(Ico.Download, tr("Baixar no celular", "Download to phone"), tint = Rize.Accent) { haptic(Haptic.Success); downloadStreamed(t) }
             }
             Box { IconBtn(Ico.More, tr("Mais", "More")) { menu = true }; TrackMenu(t, menu, { menu = false }) }

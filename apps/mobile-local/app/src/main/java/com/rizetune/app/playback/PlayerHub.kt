@@ -33,6 +33,7 @@ import com.rizetune.app.data.catching
 import com.rizetune.app.data.keepAll
 import com.rizetune.app.data.reorderById
 import com.rizetune.app.data.friendlyError
+import com.rizetune.app.data.refusedByCheck
 import com.rizetune.app.data.Track
 import com.rizetune.app.offline.Offline
 import com.rizetune.app.offline.Scrobbler
@@ -135,6 +136,35 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     var serverNow: () -> Long = { System.currentTimeMillis() }
     var onStateChanged: (() -> Unit)? = null
 
+    /** The song plays there now (see OfficialDeck.kt); ExoPlayer stays stopped at the same place of the queue. */
+    val official = MutableStateFlow(false)
+    val deck = OfficialDeck(android.os.SystemClock::elapsedRealtime, FromDeck())
+    private inner class FromDeck : OfficialDeck.Listener {
+        override fun changed() = publish()
+        override fun started() { failStreak = 0; ui.update { it.copy(error = null) }; warmNext(); topUpRadio() }
+        override fun need(round: Int, session: Int) {
+            val w = current()?.let { api.online.wantOf(it) }
+            scope.launch {
+                val r = catching { w?.let { api.online.uploads(it, others = round > 0) }.orEmpty() }
+                deck.give(r.getOrDefault(emptyList()), session, r.exceptionOrNull()?.takeIf { round == 0 }?.let(::friendlyError))
+            }
+        }
+        override fun ended() {
+            when {
+                sleep.value.endOfTrack -> { exo.pauseAtEndOfMediaItems = false; sleepEndOfTrack() }
+                exo.hasNextMediaItem() -> goTo(exo.currentMediaItemIndex + 1, true)
+                ui.value.shuffle == Shuffle.SMART -> current()?.let { startRadio(it) }
+            }
+        }
+        override fun gaveUp(message: String) {
+            val t = current(); val play = deck.wanted; closeOfficial()
+            ui.update { it.copy(error = message) }
+            toasts.tryEmit(if (t != null && exo.mediaItemCount > 1) "$message: ${t.title}" else message)
+            if (++failStreak < 6 && exo.hasNextMediaItem()) goTo(exo.currentMediaItemIndex + 1, play)
+            publish()
+        }
+    }
+
     init {
         dsp.attach(exo.audioSessionId)
         applyDsp()
@@ -145,6 +175,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             override fun onRenderedFirstFrame() { picture.update { it.copy(ready = true) } }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (swapping) return   // the same song, with or without its picture
+                closeOfficial()
+                if (held(item)) scope.launch { if (held(exo.currentMediaItem)) openHeld() }   // once whoever changed the song is done
                 picture.value = Picture(); video.value = null
                 if (watching.value) scope.launch { showPicture() }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && abMissedEnd()) return
@@ -157,7 +189,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
                 if (restoring) return   // nobody pressed play yet: nothing goes to the internet
                 warmNext()
                 current()?.let { api.prefetchLyrics(it, tracks.getOrNull(exo.currentMediaItemIndex + 1)) }
-                if (exo.playbackState == Player.STATE_READY) topUpRadio()
+                if (exo.playbackState == Player.STATE_READY && !held(item)) topUpRadio()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying && playedMs == 0L && playingSince == 0L) scrobbleStart = Instant.now().toString()   // it may have waited paused since the app opened
@@ -169,7 +201,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             }
             override fun onPlaybackStateChanged(state: Int) {
                 picture.update { it.copy(waiting = state == Player.STATE_BUFFERING) }
-                if (state == Player.STATE_READY) {
+                if (state == Player.STATE_READY && !held(exo.currentMediaItem)) {
                     failStreak = 0; current()?.let { refreshed.remove(it.id) }
                     if (ui.value.error != null) ui.update { it.copy(error = null) }
                     topUpRadio()   // the Mix is fetched once the song plays: the first song gets the network to itself
@@ -189,8 +221,8 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             override fun onAudioSessionIdChanged(audioSessionId: Int) { dsp.attach(audioSessionId) }
         })
         scope.launch { dsp.state.collect { applyDsp(); loadGain() } }
-        scope.launch { while (isActive) { delay(500); jamTick() } }
-        scope.launch { while (isActive) { delay(10_000); if (exo.isPlaying) savePlace() } }
+        scope.launch { while (isActive) { delay(500); jamTick(); deck.tick() } }
+        scope.launch { while (isActive) { delay(10_000); if (exo.isPlaying || deck.wantsPlay) savePlace() } }
     }
 
     /** Songs from the internet take a moment to resolve (match + stream URL): do the next one while this one plays. */
@@ -206,6 +238,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
 
     private fun warmNext() {
+        holdNext()
         val nxt = tracks.getOrNull(exo.currentMediaItemIndex + 1) ?: return
         nxt.localUri?.takeIf { it.startsWith(Online.SCHEME + ":") }?.let { api.online.prefetch(Uri.parse(it)) }
     }
@@ -248,6 +281,11 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         // what went wrong, without addresses: they are signed
         android.util.Log.w("RizeTune", "player: ${error.errorCodeName} at entry $i of ${tracks.size}, playing $cur: " +
             generateSequence<Throwable>(error) { it.cause }.take(8).joinToString(" < ") { "${it.javaClass.simpleName}: ${it.message?.replace(Regex("https?://\\S+"), "<url>")?.take(160)}" })
+        if (t != null && jamSend == null && refusedByCheck(error) && api.online.wantOf(t) != null) {
+            // YouTube refuses this network, not the song: its official player can still play it
+            if (i == cur) { openOfficial(t, exo.playWhenReady); return }
+            if (i > cur && cur >= 0) { hold(i, t); exo.prepare(); return }
+        }
         if (t != null && i == cur && hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) {   // maybe only the picture failed: the sound goes on alone
             noPicture += t.id; picture.update { it.copy(failed = true) }
             swapSource(item(t)); exo.prepare(); showPicture()
@@ -279,18 +317,53 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
 
     fun current(): Track? = exo.currentMediaItem?.mediaId?.toIntOrNull()?.let { id -> tracks.getOrNull(exo.currentMediaItemIndex)?.takeIf { it.id == id } ?: tracks.firstOrNull { it.id == id } }
-    fun positionMs() = exo.currentPosition
+    fun positionMs() = if (deck.isOpen) deck.positionMs() else exo.currentPosition
     /** The place in the song the lyrics follow: with the user's correction (ui/LyricTime.kt). */
     fun lyricMs() = positionMs() + com.rizetune.app.ui.LyricTime.times.shift(current()?.id)
     /** A song still being fetched streams from a growing file: the player's length is only "what arrived so far".
      *  Trust the catalog length unless the file says something close to it (else the bar fills up mid-song). */
     fun durationMs(): Long {
         val meta = current()?.durationMs ?: 0L
+        if (deck.isOpen) return deck.durationMs.takeIf { it > 0 } ?: meta
         val real = exo.duration.takeIf { it > 0 } ?: return meta
         return if (meta > 0 && real < meta - 2000) meta else real
     }
     /** "Playing" for the UI = the user wants it to play (also while it buffers), minus a fade-out in progress. */
-    private fun wantsPlay() = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
+    private fun wantsPlay() = if (deck.isOpen) deck.wantsPlay else exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE && !pausing
+
+    // ---------------------------------------------------------------- YouTube's official player, for a song this network is refused
+    private var officialTold = false
+    /** The app is on the screen, in a window where the player fits. Something of the app over it (the visualizer) is closed when it opens. */
+    var onScreen = false
+    private fun openOfficial(t: Track, play: Boolean) {
+        // it may not play with the app off the screen: a song that is on the phone goes first
+        if (!onScreen && play) (exo.currentMediaItemIndex + 1 until tracks.size).firstOrNull { api.online.wantOf(tracks[it]) == null }?.let { goTo(it, true); return }
+        val at = exo.currentPosition
+        official.value = true; ab.value = Ab(); armLoop(); fadeJob?.cancel(); fadeLevel = 1f; pausing = false; pushVolume()
+        deck.open(at, play)
+        exo.playWhenReady = false; exo.stop()
+        publish()
+        if (!officialTold) { officialTold = true; toasts.tryEmit(tr("Áudio recusado nesta internet: tocando pelo player oficial do YouTube", "Sound refused on this connection: playing in YouTube's official player")) }
+    }
+    private fun closeOfficial() { if (deck.isOpen) { deck.close(); official.value = false } }
+    private fun goTo(i: Int, play: Boolean) { closeOfficial(); exo.seekTo(i, 0); exo.prepare(); exo.playWhenReady = play }
+
+    /** An upcoming song was refused while it was being prepared: it stays in the queue, silent, and opens in the official player when its turn comes. */
+    private fun hold(i: Int, t: Track) {
+        val it = item(t); val uri = it.localConfiguration?.uri ?: return
+        exo.replaceMediaItem(i, it.buildUpon().setUri(uri.buildUpon().authority(Online.OFFICIAL).build()).build())
+    }
+    /** Nobody asks for audio now: without this ExoPlayer would try the next song and stop the one that is playing to say it failed. */
+    private fun holdNext() {
+        val i = exo.currentMediaItemIndex + 1; val t = tracks.getOrNull(i) ?: return
+        if (api.online.restingMs() > 0 && jamSend == null && api.online.wantOf(t)?.let { !api.online.known(it) } == true && !held(exo.getMediaItemAt(i))) hold(i, t)
+    }
+    private fun held(it: MediaItem?) = it?.localConfiguration?.uri?.let { u -> u.scheme == Online.SCHEME && u.authority == Online.OFFICIAL } == true
+    private fun openHeld() {
+        val t = current() ?: return
+        if (api.online.restingMs() > 0) return openOfficial(t, exo.playWhenReady)
+        swapSource(item(t)); exo.prepare()   // the rest is over: the usual way again
+    }
 
     // ---------------------------------------------------------------- watching: a video's picture over the sound that is already playing
     /** What is on the screen: its shape, whether the first image arrived, whether there is none to show, and whether it stopped to load. */
@@ -321,6 +394,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** Turns the picture on or off. The first time in a song its source changes, once the picture is known to be there: the sound barely stops. */
     private fun showPicture() {
         val t = current()
+        if (held(exo.currentMediaItem)) return
         val want = watching.value && screens > 0 && t != null && t.video && t.id !in noPicture
         if (exo.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == want)
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !want).build()
@@ -332,7 +406,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             if (current()?.id == t.id) video.value = api.online.videoInfo(want)
             if (current()?.id != t.id || !watching.value || hasPicture(exo.currentMediaItem?.localConfiguration?.uri)) return@launch
             ok.onSuccess { swapSource(item(t, picture = true)) }
-                .onFailure { noPicture += t.id; picture.update { p -> p.copy(failed = true) }; showPicture(); toasts.tryEmit(tr("Não deu para abrir o vídeo: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the video: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
+                .onFailure { if (refusedByCheck(it)) { picture.update { p -> p.copy(failed = true) }; return@launch }; noPicture += t.id; picture.update { p -> p.copy(failed = true) }; showPicture(); toasts.tryEmit(tr("Não deu para abrir o vídeo: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}", "Couldn't open the video: ${friendlyError(it).replaceFirstChar { c -> c.lowercase() }}")) }
         }
     }
     /** The song playing now, from another source, at the same second. */
@@ -359,7 +433,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         saveJob = scope.launch { delay(700); savePlace() }
     }
     private suspend fun savePlace() {
-        val list = tracks; val i = exo.currentMediaItemIndex; val pos = exo.currentPosition; val t = current() ?: return
+        val list = tracks; val i = exo.currentMediaItemIndex; val pos = positionMs(); val t = current() ?: return
         if (jamSend != null || i !in list.indices) return
         if (t.podcast) podcastPlace(t, pos)
         place.edit().putInt("i", i).putInt("id", t.id).putLong("pos", pos).apply()
@@ -398,7 +472,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     private fun publish() {
         saveSoon()
-        ui.update { it.copy(track = current(), playing = wantsPlay(), buffering = exo.playbackState == Player.STATE_BUFFERING, queue = tracks, index = exo.currentMediaItemIndex) }
+        ui.update { it.copy(track = current(), playing = wantsPlay(), buffering = if (deck.isOpen) deck.waiting else exo.playbackState == Player.STATE_BUFFERING, queue = tracks, index = exo.currentMediaItemIndex) }
         onStateChanged?.invoke()
     }
 
@@ -422,7 +496,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         exo.skipSilenceEnabled = s.skipSilence
         pace.value = if (current()?.podcast == true) talkPace else s.speed
         val speed = if (rushing) maxOf(2f, pace.value) else pace.value
-        exo.playbackParameters = PlaybackParameters(speed, s.pitch)
+        exo.playbackParameters = PlaybackParameters(speed, s.pitch); deck.rate(speed)
         Spectrum.speed = speed
         // ReplayGain (attenuation only) + negative preamp via player volume
         val rg = if (s.replayGain) current()?.let { api.knownGain(it) }?.takeUnless { it.isNaN() } ?: 0.0 else 0.0
@@ -436,7 +510,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     private var fadeLevel = 1f
     private var fadeJob: kotlinx.coroutines.Job? = null
     private var pausing = false
-    private fun pushVolume() { exo.volume = (baseVolume * fadeLevel).coerceIn(0f, 1f) }
+    private fun pushVolume() { exo.volume = (baseVolume * fadeLevel).coerceIn(0f, 1f); deck.volume(fadeLevel) }
     private fun fadeTo(to: Float, ms: Long, then: (() -> Unit)? = null) {
         fadeJob?.cancel()
         val from = fadeLevel
@@ -531,6 +605,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
 
     private fun abAllowed(): Boolean {
+        if (deck.isOpen) { toasts.tryEmit(tr("O loop A-B não funciona no player oficial", "The A-B loop doesn't work in the official player")); return false }
         if (!jamOn()) return true
         toasts.tryEmit(tr("O loop A-B fica desligado durante um Jam", "The A-B loop stays off during a Jam")); return false
     }
@@ -559,6 +634,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     /** Typed times. Ok: the loop is on and, when the playhead is outside it, playback goes to A right away. */
     fun abSet(a: Long?, b: Long?): AbLoop.Check {
         val t = current() ?: return AbLoop.Check.Bad('a', tr("Nada tocando", "Nothing playing"))
+        if (deck.isOpen) return AbLoop.Check.Bad('a', tr("O loop A-B não funciona no player oficial", "The A-B loop doesn't work in the official player"))
         if (!abAllowed()) return AbLoop.Check.Bad('a', tr("O loop A-B fica desligado durante um Jam", "The A-B loop stays off during a Jam"))
         val c = AbLoop.check(a, b, durationMs())
         if (c is AbLoop.Check.Ok) {
@@ -606,14 +682,14 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             while (isActive) { val left = sleep.value.endsAt - System.currentTimeMillis(); if (left <= 0) break; delay(left.coerceAtMost(15_000)) }
             sleepJob = null
             sleep.value = Sleep()
-            sleepNow()
+            if (deck.isOpen && !deck.seen) deck.pause() else sleepNow()   // off the screen it is already silent: it must not come back playing
         }
     }
     private fun sleepNow() {
         if (!wantsPlay()) return
         if (jamSend != null) { pause(); toasts.tryEmit(tr("Timer: boa noite", "Timer: good night")); return }
         // a slow 8 s fade, then pause (the next ▶ fades back in as usual)
-        fadeTo(0f, 8000) { if (exo.playWhenReady) exo.pause(); fadeLevel = 1f; pushVolume(); publish(); toasts.tryEmit(tr("Timer: boa noite", "Timer: good night")) }
+        fadeTo(0f, 8000) { deck.pause(); if (exo.playWhenReady) exo.pause(); fadeLevel = 1f; pushVolume(); publish(); toasts.tryEmit(tr("Timer: boa noite", "Timer: good night")) }
     }
     private fun sleepEndOfTrack() {
         if (!sleep.value.endOfTrack) return
@@ -704,7 +780,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
 
     private fun topUpRadio(force: Boolean = false) {
         if (!radioOn || jamSend != null) return
-        radioSeed?.let { seed -> if (current()?.id == seed.id && exo.playbackState == Player.STATE_READY) fetchMix(seed); return }
+        radioSeed?.let { seed -> if (current()?.id == seed.id && (deck.started || exo.playbackState == Player.STATE_READY)) fetchMix(seed); return }
         if (radioPool.isEmpty()) return
         val left = tracks.size - 1 - exo.currentMediaItemIndex
         if (!force && left > 2) return
@@ -748,7 +824,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
         val o = curT?.let { c -> original.indexOfFirst { it === c }.takeIf { it >= 0 } ?: original.indexOf(c) } ?: -1
         original = original.toMutableList().apply { if (next && o >= 0) addAll(o + 1, list) else addAll(list) }
         tracks = tracks.toMutableList().apply { addAll(at.coerceAtMost(size), list) }
-        queueGen++
+        queueGen++; holdNext()
         publish()
     }
 
@@ -784,7 +860,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
             exo.removeMediaItems(cur + 1, exo.mediaItemCount)
             exo.addMediaItems(reordered.map { item(it) })
             tracks = tracks.take(cur + 1) + reordered
-            publish()
+            holdNext(); publish()
         }
     }
     fun cycleShuffle() = setShuffle(when (ui.value.shuffle) { Shuffle.OFF -> Shuffle.REAL; Shuffle.REAL -> Shuffle.SMART; Shuffle.SMART -> Shuffle.OFF })
@@ -802,6 +878,7 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     fun toggle() {
         val playing = wantsPlay() // buffering counts as playing: the button can always pause
         if (jam(if (playing) "jam.pause" else "jam.play")) return
+        if (deck.isOpen) { if (playing) deck.pause() else { fadeJob?.cancel(); fadeLevel = 1f; pushVolume(); deck.play() }; return }
         if (playing) {
             pausing = true; publishPausing(true)
             fadeTo(0f, 120) { pausing = false; exo.pause(); fadeLevel = 1f; pushVolume() }
@@ -815,11 +892,15 @@ class PlayerHub(private val ctx: Context, private val api: Api, private val offl
     }
     private fun publishPausing(p: Boolean) { ui.update { it.copy(playing = !p && exo.playWhenReady) }; onStateChanged?.invoke() }
     fun play() { if (exo.mediaItemCount > 0 && !wantsPlay()) toggle() }
-    fun pause() { if (wantsPlay()) toggle() }
-    fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART) startRadio(it) } }
-    fun prev() { if (jam("jam.prev")) return; dipAround { if (exo.currentPosition > 3000 || !exo.hasPreviousMediaItem()) exo.seekTo(0) else exo.seekToPreviousMediaItem() } }
-    fun seekTo(ms: Long) { if (jam("jam.seek", JSONObject().put("positionMs", ms))) return; dipAround { exo.seekTo(ms) }; onStateChanged?.invoke() }
-    fun jumpTo(i: Int) { if (i in 0 until exo.mediaItemCount) { dipAround { exo.seekTo(i, 0); exo.play() }; if (!exo.isPlaying) exo.play() } }
+    fun pause() { if (deck.isOpen && jamSend == null) deck.pause() else if (wantsPlay()) toggle() }   // also off the screen, where it is only waiting to go on
+    fun next() { if (jam("jam.next", JSONObject().put("fromTrackId", current()?.id))) return; if (deck.isOpen && exo.hasNextMediaItem()) return goTo(exo.currentMediaItemIndex + 1, deck.wanted); if (exo.hasNextMediaItem()) dipAround { exo.seekToNextMediaItem() } else current()?.let { if (ui.value.shuffle == Shuffle.SMART) startRadio(it) } }
+    fun prev() {
+        if (jam("jam.prev")) return
+        if (deck.isOpen) { if (deck.positionMs() > 3000 || !exo.hasPreviousMediaItem()) deck.seek(0) else goTo(exo.currentMediaItemIndex - 1, deck.wanted); return }
+        dipAround { if (exo.currentPosition > 3000 || !exo.hasPreviousMediaItem()) exo.seekTo(0) else exo.seekToPreviousMediaItem() }
+    }
+    fun seekTo(ms: Long) { if (jam("jam.seek", JSONObject().put("positionMs", ms))) return; if (deck.isOpen) return deck.seek(ms); dipAround { exo.seekTo(ms) }; onStateChanged?.invoke() }
+    fun jumpTo(i: Int) { if (i in 0 until exo.mediaItemCount) { if (deck.isOpen) return goTo(i, true); dipAround { exo.seekTo(i, 0); exo.play() }; if (!exo.isPlaying) exo.play() } }
 
     /** Load a list without touching shuffle state (Connect handoff / Jam). */
     fun loadExternal(list: List<Track>, index: Int, positionMs: Long, play: Boolean, source: Phrase) {

@@ -279,7 +279,12 @@ fun downloadStreamed(t: Track) {
     val app = App.instance
     val w = app.api.online.wantOf(t) ?: return
     app.api.online.download(w)
-    app.store.toast.tryEmit(tr("Baixando “${w.title}”…", "Downloading “${w.title}”…"))
+    if (app.api.online.restingMs() == 0L) app.store.toast.tryEmit(tr("Baixando “${w.title}”…", "Downloading “${w.title}”…"))   // refused now: Online says that it waits
+}
+/** Takes a song out of the downloads that wait for the audio server. */
+fun forgetDownload(w: com.rizetune.app.data.Want) {
+    App.instance.api.online.stopWaiting(w)
+    App.instance.store.toast.tryEmit(tr("“${w.title}” saiu da fila de downloads", "“${w.title}” left the download queue"))
 }
 
 /** Now Playing's slot for the like button when the song comes from the internet: save it → progress → saved. */
@@ -290,10 +295,12 @@ fun StreamDownloadButton(t: Track) {
     val w = remember(t.id) { app.api.online.wantOf(t) } ?: return
     val prog by app.api.online.progress.collectAsState()
     val done by app.api.online.done.collectAsState()
+    val waiting by app.api.online.waiting.collectAsState()
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         when {
             done[w.key] != null -> Mark(Rize.Ok, 10.dp)
             w.key in prog -> ProgressRing(prog[w.key] ?: 0f, 22.dp)
+            w.key in waiting -> IconBtn(Ico.Wait, tr("Na fila: baixa quando o servidor de áudio responder. Toque para tirar", "In the queue: downloads when the audio server answers. Tap to remove"), tint = Rize.TextSecondary) { haptic(Haptic.Light); forgetDownload(w) }
             else -> IconBtn(Ico.Download, tr("Baixar no celular", "Download to phone"), tint = Rize.Accent) { haptic(Haptic.Success); downloadStreamed(t) }
         }
     }

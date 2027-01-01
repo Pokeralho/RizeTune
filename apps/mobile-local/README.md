@@ -18,6 +18,13 @@ It shows up on the phone as **RizeTune** and installs side by side with the serv
 - **Frequência** (search) looks in the library and on the internet straight from the phone: Deezer catalogue (metadata and covers) plus
   YouTube Music audio through [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0). Play listens right away
   without saving; download saves to `Music/RizeTune` (clean metadata is kept in the app's `downloads.json`, because YouTube files have no tags).
+- When YouTube refuses the network ("confirm you're not a bot"), the app does not try to get past the check. It stops asking for audio for
+  15 minutes, and for twice as long after each new refusal, up to 2 hours (`data/Blocked.kt`; another network starts over at once).
+  Meanwhile the song plays in YouTube's official player (`playback/OfficialDeck.kt`, `ui/OfficialVideo.kt`, `assets/official.html`), the
+  way YouTube asks: visible, at least 200 × 200, nothing in front of it, and only with the app on the screen. So the equalizer, the
+  visualizers and the A-B loop do not apply to it, and some videos do not play because their owner does not allow it. Refused downloads
+  are kept in `waiting-downloads.json` and tried again by themselves, also with the app closed (`data/WaitingDownloads.kt`); the clock in
+  place of ⇩ takes a song out of the queue.
 - WhatsApp audio (voice notes and received audio) is hidden; this can be turned off in Ajustes.
 - Auto-update: reads only `https://github.com/Pokeralho/RizeTune/releases/latest/download/android-local.json` (a static file on GitHub Releases).
 - Removed compared to the server app: login, chat, Jam, Connect, Blends and file upload.
