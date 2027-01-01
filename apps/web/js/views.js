@@ -189,7 +189,7 @@ export function trackMenu(anchor, t, ctx) {
     { label: S.likes.has(t.id) ? tr('Remover das curtidas') : tr('Curtir'), icon: ICON.heart, action: () => toggleLike(t) },
     { label: tr('Dar nota…'), icon: ICON.rank, action: () => gradePicker(anchor, t) },
     { label: tr('Iniciar Smart Radio'), icon: ICON.radio, action: () => startRadio(t) },
-    t.online ? { label: tr('Baixar no PC'), icon: ICON.plus, action: async () => { const o = await onlineMod(); const w = o?.wantOf(t.id); if (!w) return; toast(tr`Baixando “${w.title}”…`); o.download(w, (err) => toast(err ? tr`Falhou: ${trMsg(err.message ?? err)}` : tr`“${w.title}” salva no PC`, err ? 'error' : '')); } } : null,
+    t.online ? { label: tr('Baixar no PC'), icon: ICON.plus, action: async () => { const o = await onlineMod(); const w = o?.wantOf(t.id); if (!w) return; if (unwait(o, w)) return; toast(tr`Baixando “${w.title}”…`); o.download(w, (err) => toast(err ? tr`Falhou: ${trMsg(err.message ?? err)}` : tr`“${w.title}” salva no PC`, err ? 'error' : ''), (min) => toast(waitText(w, min))); } } : null,
     '-',
     { label: tr('Adicionar à playlist…'), icon: ICON.plus, action: () => playlistPicker(anchor, [t]) },
     { label: tr('Compartilhar'), icon: SHARE_ICON, action: () => shareTrack(t) },
@@ -774,12 +774,17 @@ const onlineMod = () => (onMod ??= LOCAL ? import('/local/online.js').catch(() =
 const onItems = new Map(); // key → want
 const DL_ICON = '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg>';
 const PLAY_ICON = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" class="fill"/></svg>';
+const WAIT_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>';
+/** A download the network is refused stays in line; asking for it again takes it out. */
+const waitText = (w, min) => tr`O servidor de áudio está recusando esta internet agora, então “${w.title}” ficou na fila. O app tenta de novo sozinho em ${min} min`;
+const unwait = (o, w) => { const had = o.forgetWaiting(w.key); if (had) toast(tr`“${w.title}” saiu da fila de downloads`); return had; };
 let dlDone = {};
 function onDlBtn(key) {
   const o = onMod && onMod.__m;
   const p = o?.progress.get(key);
   if (dlDone[key]) return `<button class="ingest done" title="${tr('Baixada no PC (Música › RizeTune)')}"><i class="rt-mark"></i></button>`;
   if (p != null) return `<button class="ingest busy" style="--p:${p}" title="${tr('Baixando…')}"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" class="arc"/></svg><span class="rt-tech">${Math.round(p * 100)}</span></button>`;
+  if (o?.waiting.has(key)) return `<button class="ingest wait" data-on-dl="${esc(key)}" title="${tr('Na fila: baixa quando o servidor de áudio aceitar. Toque para tirar da fila')}">${WAIT_ICON}</button>`;
   return `<button class="ingest" data-on-dl="${esc(key)}" title="${tr('Baixar no PC')}">${DL_ICON}</button>`;
 }
 function onRow(w, wide) {
@@ -906,13 +911,14 @@ async function onClick(t) {
     try { await playWithRadio(o.dto(w)); toast(tr('Tocando • semelhantes a seguir')); } catch (e) { toast(tr`Não deu para tocar: ${trMsg(e.message)}`, 'error'); } finally { btn?.classList.remove('busy-listen'); }
   } else if (d.onDl) {
     const w = onItems.get(d.onDl); if (!w) return true;
-    toast(tr`Baixando “${w.title}”…`);
     const box = () => document.querySelector(`[data-on-dlbox="${CSS.escape(w.key)}"]`);
+    if (unwait(o, w)) { const el = box(); if (el) el.innerHTML = onDlBtn(w.key); return true; }
+    toast(tr`Baixando “${w.title}”…`);
     const off = o.onProgress(() => { const el = box(); if (el) el.innerHTML = onDlBtn(w.key); });
     o.download(w, async (err) => {
       off(); dlDone = await o.downloaded(); const el = box(); if (el) el.innerHTML = onDlBtn(w.key);
       if (err) toast(tr`Falhou: ${w.title} — ${trMsg(err.message ?? err)}`, 'error'); else toast(tr`“${w.title}” salva no PC`); // the rescan after it refreshes the views (library onChange → library-updated)
-    });
+    }, (min) => toast(waitText(w, min)));
     const el = box(); if (el) el.innerHTML = onDlBtn(w.key);
   } else if (d.onPl) {
     b.classList.add('busy-listen'); toast(tr('Carregando a playlist…'));

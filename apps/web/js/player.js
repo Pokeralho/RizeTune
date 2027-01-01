@@ -4,20 +4,23 @@ import { $, $$, LOCAL, S, api, calm, countdown, coverClass, modal, coverUrl, emi
 import { hasCJK, isJapanese, jaMode, needsRomaji, romanizeTokens, singMs, uniqueJaLines } from './ja.js';
 import { STEP_MS, TIME_KEY, heardMs, ownTime, readTimes, shiftOf, showTime, tapTime, withTime } from './lyric-time.js';
 import { Listener } from './rhythm.js';
+import { YtDeck } from './ytdeck.js';
 import { AB_KEY, LOOP_LEAD_S, WARM_AHEAD, clock, coverPaint, loopJump, makeLoop, msToJump, readSaved, savedLoop, shouldPrepare, stillQueued, upcoming, withLoop } from './play-math.js';
 
 // Two decks: the next song is preloaded on the idle one, so changes are gapless (or crossfaded) and skips never cut abruptly.
 const deckA = $('#audio');
 const deckB = deckA.cloneNode(); deckB.removeAttribute('id'); deckA.after(deckB);
 const decks = [deckA, deckB];
+// PC app: YouTube's official player takes the song when this network is refused its audio (js/ytdeck.js). Never mixed: it has no next song and no effects.
+const yt = LOCAL ? new YtDeck() : null;
 export let audio = deckA;
 // diagnostics (PC app RM_DEBUG heartbeat) — read-only view. timings: the last song starts ({ via, ms, ready });
 // loops: the last A-B seams ({ mode: 'twin' | 'seek', startMs, overshootMs }).
-window.RM_PLAYER = { get audio() { return audio; }, decks, loads: 0, timings: [], loops: [] };
+window.RM_PLAYER = { get audio() { return audio; }, decks, yt, loads: 0, timings: [], loops: [] };
 const note = (list, x) => { list.push(x); if (list.length > 20) list.shift(); };
 const idle = () => (audio === deckA ? deckB : deckA);
 /** Listen to the live deck only (events from the deck that is fading out are ignored). */
-export function onAudio(type, fn) { decks.forEach((d) => d.addEventListener(type, (e) => { if (d === audio) fn(e); })); }
+export function onAudio(type, fn) { [...decks, ...(yt ? [yt] : [])].forEach((d) => d.addEventListener(type, (e) => { if (d === audio) fn(e); })); }
 export const P = {
   list: [], order: [], pos: -1,
   shuffle: localStorage.getItem('rm_shuffle') || 'off', // off | real | smart
@@ -87,6 +90,7 @@ function applyVolume(save = true) {
   const g = vol.muted ? 0 : vol.level ** 2;
   if (volGain) { decks.forEach((d) => (d.volume = 1)); volGain.gain.setTargetAtTime(g, ctx.currentTime, 0.012); }
   else decks.forEach((d) => (d.volume = g));
+  if (yt) yt.volume = g;
   if (save) try { localStorage.setItem('rm_vol', vol.level.toFixed(3)); localStorage.setItem('rm_mute', vol.muted ? '1' : '0'); } catch {}
   emit('volume', vol);
 }
@@ -161,6 +165,7 @@ const live = () => ctx && ctx.state === 'running' && node.size;
 export function applyDsp(save = true) {
   if (save) localStorage.setItem('rm_dsp', JSON.stringify(dsp));
   for (const d of decks) { d.playbackRate = dsp.rate; d.preservesPitch = dsp.keepPitch; }
+  if (yt) yt.playbackRate = dsp.rate;
   if (!ctx) return;
   const t = ctx.currentTime;
   filters.forEach((f, i) => f.gain.setTargetAtTime(dsp.enabled ? dsp.bands[i] : 0, t, 0.03));
@@ -375,24 +380,29 @@ document.addEventListener('pointerdown', (e) => {
 let loadSeq = 0, loading = 0;
 /** A prepared deck older than this re-resolves its link (server links last 6 h, the PC proxy keeps tokens 6 h). */
 const STALE_MS = 30 * 60_000;
+/** Songs that could not be prepared, and when: asking again on every timeupdate would be a request every quarter of a second. */
+const unready = new Map();
 /** Put a song on the idle deck ahead of time (gapless / crossfade / instant Next). */
 async function prepare(t) {
   const d = idle();
-  if ((d._track?.id === t.id && !d.error) || d._preparing === t.id || !d.paused) return; // still fading out the previous song: try again later
+  if ((d._track?.id === t.id && !d.error) || d._preparing === t.id || !d.paused || Date.now() - (unready.get(t.id) ?? 0) < 5 * 60_000) return; // still fading out the previous song: try again later
   d._preparing = t.id;
   try {
     const url = await signedUrl(t.id);
     if (d === audio || d._preparing !== t.id || !d.paused) return;
     d.preload = 'auto'; d.src = url; d._track = t; d._at = Date.now(); d.load(); lyricsAhead(t, d);
-  } catch { /* the regular load path will retry */ } finally { if (d._preparing === t.id) d._preparing = null; }
+  } catch { if (LOCAL) unready.set(t.id, Date.now()); /* the regular load path will retry */ } finally { if (d._preparing === t.id) d._preparing = null; }
 }
 function retire(d, sec) {
   clearTimeout(d._retire);
-  if (!live() || d.paused) { d.pause(); return; }
+  if (!live() || d.paused || d === yt) { d.pause(); return; }
   fade(d, 0, sec, sec > 0.5);
   d._retire = setTimeout(() => { if (d !== audio) d.pause(); }, sec * 1000 + 40);
 }
 let failStreak = 0;
+const BLOCKED = /bloqueando esta rede|blocking this network/;
+/** This network is refused the song's audio: what the official player needs to play it instead, or null. */
+const embedFor = async (t, err) => (yt && t.online && !P.jam && BLOCKED.test(err.message) ? (await onlineMod())?.embed?.(t.id).catch(() => null) ?? null : null);
 export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh = false, via = 'load' } = {}) {
   const t = current();
   if (!t) return;
@@ -400,7 +410,7 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
   const seq = ++loadSeq, t0 = performance.now();
   loading = seq;
   ensureGraph();
-  const d = idle();
+  let d = idle();
   clearTimeout(d._retire);
   // already buffered on the idle deck (prepared ahead): no link to resolve, play() starts from memory
   const ready = !fresh && d._track?.id === t.id && !!d.src && !d.error && Date.now() - (d._at || 0) < STALE_MS;
@@ -426,9 +436,11 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
   let go = autoplay;
   try {
     if (!ready) {
-      const url = await urlP;
+      let embed = null;
+      const url = await urlP.catch(async (e) => { embed = await embedFor(t, e); if (!embed) throw e; });
       if (seq !== loadSeq) return;
-      d.preload = 'auto'; d.src = url; d._track = t; d._at = Date.now();
+      if (embed) { d = yt; d.open(embed); } else d.src = url;
+      d.preload = 'auto'; d._track = t; d._at = Date.now();
     }
     if (seq !== loadSeq) return;
     if (early) { startMs = holdMs; go = loadPending === seq; holdMs = null; } // sought or paused while it was being fetched
@@ -442,7 +454,8 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
       if (ctx) fade(d, 1, crossfade || (old.paused ? 0.03 : 0.08), crossfade > 0);
     } else if (ctx) fade(d, 1, 0);
     if (!early) retire(old, crossfade || 0.14);
-    note(window.RM_PLAYER.timings, { via, ready, ms: Math.round(performance.now() - t0) });
+    if (d !== yt) yt?.close();
+    note(window.RM_PLAYER.timings, { via, ready, ...(d === yt ? { embed: true } : {}), ms: Math.round(performance.now() - t0) });
   } catch (err) {
     // the buffered copy or a remembered link went bad (expired, other network, revoked file): fetch it again, once
     if (!fresh && (ready || err.name === 'NotSupportedError') && seq === loadSeq && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
@@ -450,15 +463,17 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
       return load({ startMs, autoplay: go, crossfade, fresh: true, via });
     }
     if (seq === loadSeq) holdMs = null;
+    if (seq === loadSeq && err.name !== 'AbortError') yt?.close();
     if (seq === loadSeq && err.name !== 'AbortError') {
       document.body.classList.remove('playing');
       // a dead song in the middle of a queue (removed video, no version found): say so and keep the music going
-      const blocked = /bloqueando esta rede|blocking this network/.test(err.message); // the network, not this song: the next ones would fail too
+      const blocked = BLOCKED.test(err.message); // the network, not this song: the next ones would fail too
+      const own = err.name === 'EmbedError', tries = own ? 6 : 2; // this song may not play in the official player; the next one often does
       const more = !blocked && P.pos < P.order.length - 1 && !P.jam && autoplay;
       const why = err.status === 404 || /not found/i.test(err.message) ? tr('não está mais disponível') : err.message;
-      if (blocked) emit('yt-blocked'); // PC app: offers the Google sign-in (js/ytlogin.js)
-      toast(more && failStreak < 2 ? tr`Não deu para tocar “${t.title}”: ${why}. Indo para a próxima` : tr`Não deu para tocar “${t.title}”: ${why}`, 'error');
-      if (more && failStreak++ < 2) setTimeout(() => { if (seq === loadSeq) { flushEvent(false); P.pos++; load(); } }, 900);
+      if (blocked || (own && !(more && failStreak < tries))) emit('yt-blocked'); // PC app: offers the Google sign-in (js/ytlogin.js)
+      toast(more && failStreak < tries ? tr`Não deu para tocar “${t.title}”: ${why}. Indo para a próxima` : tr`Não deu para tocar “${t.title}”: ${why}`, 'error');
+      if (more && failStreak++ < tries) setTimeout(() => { if (seq === loadSeq) { flushEvent(false); P.pos++; load(); } }, 900);
     }
     console.warn('play failed:', err?.name, err?.message);
     return;
@@ -571,7 +586,7 @@ onAudio('timeupdate', () => {
   if (!nxt) return;
   if (shouldPrepare({ t: audio.currentTime, rem, saveData: saveData(), hold: !!loading })) prepare(nxt);
   const xf = Math.min(dsp.crossfade || 0, durSec() / 3);
-  if (xf > 0 && rem <= xf && idle()._track?.id === nxt.id && idle().readyState >= 3 && live()) { audio._xfade = true; autoAdvance(rem); }
+  if (xf > 0 && rem <= xf && audio !== yt && /* the official player is never mixed: its song ends */ idle()._track?.id === nxt.id && idle().readyState >= 3 && live()) { audio._xfade = true; autoAdvance(rem); }
 });
 // seeks: dip and fade back in, so jumps never click (the A-B jump back fades in faster: it is part of the music)
 onAudio('seeking', () => { if (live() && !audio._pausing && !audio.paused) fade(audio, 0, audio._abSeek ? 0.006 : 0.012); });
@@ -919,6 +934,7 @@ let cutAsked = false; // the lyrics on screen were already compared with the vid
 /** Timed lyrics were made for somebody else's copy of the song: once the audio is here, its sound (and a video's captions) put them in place. */
 function followCut(t) {
   const secs = cutSecs(t);
+  if (audio === yt) { if (secs && lyrics?.status === 'video') loadLyrics(t, null, true); return; } // its sound can't be heard: the lyrics keep the times they came with
   if (cutAsked || !LOCAL || !secs || !(lyrics?.lines.length || lyrics?.status === 'video') || Math.abs(secs - lyricSecs) > 2) return;
   cutAsked = true; settled(audio, () => { if (current()?.id === t.id) loadLyrics(t, null, 'cut'); });
 }
@@ -971,6 +987,7 @@ async function loadLyrics(t, gate, again = false) { // again: the same song, loo
   const secs = cutSecs(t); if (!placing) lyricSecs = secs || Math.round((t.durationMs || 0) / 1000);
   try { l = await api(placing ? cutUrl(t, audio, again === 'ear' ? 'now' : '') : `/api/tracks/${t.id}/lyrics${secs ? `?secs=${secs}` : ''}`); } catch { l = { lines: [] }; }
   if (current()?.id !== t.id) return;
+  if (audio === yt && l.status === 'video') l = { ...l, status: 'none' };
   if (placing) { paintEar(again === 'ear' || !l.ear ? '' : l.ear === true ? 'busy' : 'offer'); if (again === 'cut' && l.ear === true) loadLyrics(t, null, 'ear'); }
   if (l.moved && ownTime(times, t.id)) keepTimes(withTime(times, t.id, 0)); // corrected by hand before: that was for the old times
   if (again) { if ((l.status === 'error' && lyrics?.lines.length) || (JSON.stringify(l.lines) === JSON.stringify(lyrics?.lines) && l.status === lyrics?.status)) { followCut(t); return; } clear(); }

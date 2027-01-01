@@ -3,7 +3,7 @@
 // on Início / Buscar / playlists only after YouTube refused a song, until one plays again.
 import { tr } from './i18n.js';
 import { $, LOCAL, emit, modal, on, toast } from './core.js';
-import { P, current, load, onAudio } from './player.js';
+import { P, audio, current, load, onAudio } from './player.js';
 
 const T = window.__TAURI__;
 const DESKTOP = LOCAL && !!T?.core?.invoke && (location.hostname === 'tauri.localhost' || location.protocol === 'tauri:');
@@ -45,7 +45,7 @@ export async function mountLoginNotice(root) {
 if (DESKTOP) {
   status().then((ok) => { if (ok === false && !localStorage.getItem(ASKED)) setTimeout(() => { if (logged === false) ask(false); }, 1200); });
   onAudio('playing', () => {
-    if (!current()?.online) return;
+    if (!current()?.online || audio.embed) return; // the official player says nothing about the network
     localStorage.removeItem(REFUSED); document.querySelectorAll('.ytlogin-notice').forEach((n) => n.remove());
   });
   on('yt-blocked', async () => { localStorage.setItem(REFUSED, Date.now()); blockedSong = P.list[P.order[P.pos]] ?? null; if ((await status()) === false) ask(true); });

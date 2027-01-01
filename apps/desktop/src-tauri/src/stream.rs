@@ -163,6 +163,44 @@ fn read_head(rd: &mut impl BufRead) -> std::io::Result<Option<(String, Option<St
     Ok(None)
 }
 
+fn ask(url: &str, range: &str) -> Result<ureq::Response, Box<ureq::Error>> {
+    agent().get(url).set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0").set("Range", range).call().map_err(Box::new)
+}
+/// The piece of a resolved link that starts at `from` (a song being saved).
+pub(crate) fn piece(url: &str, from: u64) -> Result<ureq::Response, Box<ureq::Error>> { ask(url, &format!("bytes={from}-{}", from + PIECE - 1)) }
+
+/// The page around YouTube's official player (ytframe.html): an address of its own gives the player a page to answer to,
+/// and keeps YouTube's script out of the app's page.
+pub fn frame() -> Result<String, String> { Ok(format!("http://127.0.0.1:{}/yt", port()?)) }
+
+/// The player asks an app to say who it is: `https://<app id>` as the referrer (YouTube's "required minimum functionality").
+/// The address of `frame` is the same on every PC and says nothing, so most labels' videos refuse it (error 150).
+/// Windows only: WebKitGTK has no way to set it, and there the player keeps to the videos that accept any page.
+#[cfg(windows)]
+pub fn name_player(win: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler};
+    use windows::core::{w, Interface, HSTRING, PWSTR};
+    let me = HSTRING::from(format!("https://{}/", tauri::Manager::config(win).identifier));
+    win.with_webview(move |v| {
+        let set = || unsafe {
+            let web: ICoreWebView2_22 = v.controller().CoreWebView2()?.cast()?;
+            web.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("https://www.youtube-nocookie.com/embed/*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
+            web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let (request, mut from) = (args.Request()?, PWSTR::null());
+                let mut uri = PWSTR::null();
+                request.Uri(&mut uri)?;
+                if !take_pwstr(uri).starts_with("https://www.youtube-nocookie.com/embed/") { return Ok(()) } // the app's own pages come by here too
+                let headers = request.Headers()?;
+                // only the request our own page makes: the player's others already name the player
+                if headers.GetHeader(w!("Referer"), &mut from).is_ok() && take_pwstr(from).starts_with("http://127.0.0.1:") { headers.SetHeader(w!("Referer"), &me)?; }
+                Ok(())
+            })), &mut 0)
+        };
+        if let Err(e) = set() { eprintln!("[rizetune] player oficial sem identificação ({e})"); } // an old WebView2: fewer songs play in it
+    })
+}
+
 fn serve(mut c: TcpStream) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(30)))?;
     c.set_write_timeout(Some(Duration::from_secs(30)))?; // the player went away mid-song
@@ -173,6 +211,10 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n";
     if method == "OPTIONS" { return c.write_all(format!("HTTP/1.1 204 No Content\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes()); }
+    if path == "/yt" {
+        let page = include_str!("ytframe.html");
+        return c.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
+    }
     let tok = path.strip_prefix("/s/").unwrap_or("");
     let hit = tokens().get_mut(tok).map(|e| {
         if e.file.is_some() { e.at = now(); } // in use: last to be pruned
@@ -196,19 +238,16 @@ fn serve(mut c: TcpStream) -> std::io::Result<()> {
         None => (format!("bytes=0-{}", PIECE - 1), Some(0)),
     };
     let up = loop {
-        let r = agent().get(&url)
-            .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
-            .set("Range", &up_range)
-            .call();
+        let r = ask(&url, &up_range);
         // a link made a moment ago is refused until it opens: a little patience, instead of an error and a new link that would wait as long
-        if !(matches!(r, Err(ureq::Error::Status(403, _))) && now() <= opens + 1) { break r; }
+        if !(matches!(&r, Err(e) if matches!(**e, ureq::Error::Status(403, _))) && now() <= opens + 1) { break r; }
         std::thread::sleep(Duration::from_millis(300));
     };
     let up = match up {
         Ok(r) => r,
-        Err(ureq::Error::Status(416, _)) => return c.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes()),
+        Err(e) if matches!(*e, ureq::Error::Status(416, _)) => return c.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes()),
         Err(e) => {
-            let code = if let ureq::Error::Status(s, _) = e { s } else { 502 };
+            let code = if let ureq::Error::Status(s, _) = *e { s } else { 502 };
             return c.write_all(format!("HTTP/1.1 {code} Upstream\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes());
         }
     };

@@ -275,7 +275,7 @@ pub async fn yt_login_status(app: AppHandle) -> Result<Value, String> {
     let f = cookie_file(&app);
     let since = f.as_ref().and_then(|f| std::fs::metadata(f).ok()).and_then(|m| m.created().or_else(|_| m.modified()).ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
-    Ok(json!({ "loggedIn": usable(&app), "since": since, "ended": ended(&app) }))
+    Ok(json!({ "loggedIn": usable(&app), "since": since, "ended": ended(&app), "rest": crate::online::resting(&app), "frame": crate::stream::frame().ok() }))
 }
 
 /// Forget the session: the cookie file now, the login window's profile on its next opening (WebView2 may hold it open).

@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>RizeTune</title>
+<style>html, body, #p, iframe { margin: 0; width: 100%; height: 100%; border: 0; background: #000; overflow: hidden; display: block; }</style></head>
+<body><div id="p"></div>
+<script>
+// The official YouTube player (IFrame API) and a postMessage bridge to the app (js/ytdeck.js). Served by stream.rs at /yt.
+// Nothing here changes the player: it keeps its size, controls, branding and ads, and the app only asks for what the API offers.
+let player = null, ready = false, want = null;
+const app = window.parent, say = (ev, data) => app.postMessage({ ytdeck: ev, ...data }, '*');
+const info = () => { let d = {}; try { d = player.getVideoData() || {}; } catch { /* not loaded yet */ } return { id: want?.id, t: player.getCurrentTime?.() || 0, dur: player.getDuration?.() || 0, refused: d.isPlayable === false }; };
+function load() {
+  if (!ready || !want) return;
+  player.setVolume(want.volume); player.setPlaybackRate(want.rate);
+  player[want.paused ? 'cueVideoById' : 'loadVideoById']({ videoId: want.id, startSeconds: want.at || 0 });
+}
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', {
+    host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', playerVars: { playsinline: 1, origin: location.origin },
+    events: {
+      onReady: () => { ready = true; load(); },
+      onStateChange: (e) => say('state', { state: e.data, ...info() }),
+      onError: (e) => say('error', { code: e.data, id: want?.id }),
+    },
+  });
+}
+setInterval(() => { if (ready && want) say('time', info()); }, 250);
+addEventListener('message', (e) => {
+  const m = e.data;
+  if (e.source !== app || !m || typeof m !== 'object') return;
+  if (m.do === 'load' && /^[\w-]{11}$/.test(m.id)) { want = m; load(); return; }
+  if (!want) return;
+  if (m.do === 'volume') want.volume = m.volume;
+  if (m.do === 'rate') want.rate = m.rate;
+  if (m.do === 'seek') want.at = m.t;
+  if (m.do === 'play' || m.do === 'pause') want.paused = m.do === 'pause'; // asked before the player is ready: it opens that way
+  if (!ready) return;
+  if (m.do === 'play') player.playVideo();
+  else if (m.do === 'pause') player.pauseVideo();
+  else if (m.do === 'seek') player.seekTo(m.t, true);
+  else if (m.do === 'volume') player.setVolume(m.volume);
+  else if (m.do === 'rate') player.setPlaybackRate(m.rate);
+});
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="say('error', { code: 'net' })"></script></body></html>

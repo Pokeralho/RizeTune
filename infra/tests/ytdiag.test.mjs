@@ -9,7 +9,7 @@ test('diagnóstico da internet: uma frase que diz o que fazer', () => {
   assert.match(verdict({ ytdlp: '1', engine: 'quickjs', tries: [1, 2, 3].map((n) => ({ n, ok: false, error: BOT })) })[0], /VPN/);
   assert.deepEqual(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }] }), ['O servidor de áudio está funcionando neste PC.', 'ok']);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: false, error: BOT }, { n: 2, ok: true }] })[0], /forma de acesso 2/);
-  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /bloqueou/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /recusou/);
 });
 test('diagnóstico copiado tem tudo para pedir ajuda', () => {
   const t = diagText({ ytdlp: '2026.12.06', engine: 'quickjs', quickjs: true, node: null, deno: null, lastError: BOT, lastErrorAgo: 120,
@@ -21,7 +21,7 @@ test('diagnóstico copiado tem tudo para pedir ajuda', () => {
 });
 test('bloqueio sugere entrar com a conta do Google; com conta, sugere a rede', () => {
   const all = [1, 2, 3].map((n) => ({ n, ok: false, error: BOT }));
-  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: false })[0], /Entre com sua conta/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: false })[0], /Entrar com o Google/);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: all, loggedIn: true })[0], /mesmo com sua conta/);
   assert.match(verdict({ ytdlp: '1', engine: 'node', tries: [], lastError: BOT })[0], /Entrar com sua conta/);
   assert.match(diagText({ ytdlp: '1', engine: 'node', loggedIn: true, tries: [] }), /Conta do Google: conectada/);
@@ -29,7 +29,7 @@ test('bloqueio sugere entrar com a conta do Google; com conta, sugere a rede', (
 test('bloqueio reconhecido mesmo quando os outros modos falham com outro erro', () => {
   const NOFMT = 'Requested format is not available';
   const tries = [BOT, NOFMT, NOFMT].map((error, i) => ({ n: i + 1, ok: false, error }));
-  assert.match(verdict({ ytdlp: '1', engine: 'node', tries, loggedIn: false })[0], /Entre com sua conta/);
+  assert.match(verdict({ ytdlp: '1', engine: 'node', tries, loggedIn: false })[0], /Entrar com o Google/);
   // the test video passes, the songs were refused minutes ago
   const mixed = { ytdlp: '1', engine: 'node', tries: [{ n: 1, ok: true }], lastError: BOT, lastErrorAgo: 300 };
   assert.match(verdict(mixed)[0], /Entre com sua conta/);

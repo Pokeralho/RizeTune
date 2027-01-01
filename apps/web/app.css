@@ -300,6 +300,7 @@ body.playing .row.current .idx::before { animation: dot 1.2s var(--ease-cut) inf
 .ingest.busy circle.arc { stroke: var(--kakugan); stroke-dasharray: 94.2; stroke-dashoffset: calc(94.2 * (1 - var(--p))); transition: stroke-dashoffset 600ms var(--ease-cut); }
 .ingest.busy span { font-size: 9px; }
 .ingest.busy-listen { border-color: var(--kakugan); color: var(--kakugan-ink); }
+.ingest.wait { border-style: dashed; color: var(--ink-2); }
 .ingest.done { border-color: var(--ok); color: var(--ok); }
 .ingest.done .rt-mark { color: var(--ok); width: 4px; height: 14px; }
 .yt-row { grid-template-columns: 72px minmax(0, 1fr) auto 24px 36px 0; }

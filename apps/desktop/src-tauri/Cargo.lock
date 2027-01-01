@@ -3263,6 +3263,7 @@ dependencies = [
  "tokio",
  "ureq",
  "wavicle",
+ "webview2-com",
  "whisper-rs",
  "windows",
  "zip",

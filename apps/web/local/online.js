@@ -76,8 +76,8 @@ export const youtubePlaylists = (q) => inv('yt_search', { query: q, kind: 'playl
 export const playlistItems = (url, max = 200) => inv('yt_list', { url, max });
 
 /** Uploads worth trying for a catalog song, best first (memoized per song: one search, shared by ▶, ⇩ and the radio). */
-function candidates(w) {
-  if (w.ytUrl) return Promise.resolve([w.ytUrl]);
+const candidates = (w) => (w.ytUrl ? Promise.resolve([w.ytUrl]) : uploads(w));
+function uploads(w) {
   const st = state(w);
   if (st.r) return st.r;
   const r = youtube(`${w.artist} ${w.title}`).then((list) => {
@@ -116,28 +116,42 @@ export async function streamUrl(id, { fresh = false } = {}) {
 const failed = new Map(); // key → time of a failed resolve (don't hammer YouTube for a dead video)
 // YouTube challenged this network ("not a bot"): background warm-ups stop for a while, only what the user plays goes out
 let botUntil = 0;
-const BOT = /not a bot|sign in to confirm/i;
+const BOT = /not a bot|sign in to confirm(?! your age)/i;
+/** The app stopped asking for a while (online.rs): nothing in the background until it asks again. → yt_login_status */
+async function rest() {
+  const s = await inv('yt_login_status').catch(() => null);
+  botUntil = Date.now() + Math.max(60, s ? s.rest ?? 0 : 600) * 1000;
+  return s;
+}
+/** A song came through: the network is accepted again, and the downloads that waited go on. */
+const accepted = () => { if (botUntil) { botUntil = 0; nextWait(); } };
 /** Resolve a song's stream ahead of time (hover / first results), so ▶ starts at once. Shared with the real play. */
 export function prefetch(w, fresh = false) {
   const st = state(w);
   if (st.s && Date.now() - st.s.at < 3 * 3600e3) return st.s.p;
   const p = (async () => {
     const list = await candidates(w);
-    let last;
-    let blocks = 0;
+    let last, acc = null;
     for (const url of list.slice(0, 3)) { // an age-restricted / removed upload: try the next best one
-      try { const u = await inv('yt_stream', { url, fresh }); if (!w.ytUrl || w.ytUrl !== url) w.ytUrl = url; return u; } catch (e) {
+      try { const u = await inv('yt_stream', { url, fresh }); if (!w.ytUrl || w.ytUrl !== url) w.ytUrl = url; accepted(); return u; } catch (e) {
         last = e;
-        if (BOT.test(String(e?.message ?? e))) { botUntil = Date.now() + 10 * 60e3; if (++blocks >= 2) break; } // two uploads blocked: it's the network
+        if (BOT.test(String(e?.message ?? e))) { acc = await rest(); break; } // the network, not this upload
         if (!friendly(e).retry || w.key.startsWith('yt:')) break;
       }
     }
-    const acc = BOT.test(String(last?.message ?? last)) ? await inv('yt_login_status').catch(() => null) : null;
     throw new Error(friendly(last, acc?.ended ? 'ended' : acc?.loggedIn ? 'ok' : '').text);
   })();
   st.s = { p, at: Date.now() };
   p.catch(() => { if (st.s?.p === p) st.s = null; failed.set(w.key, Date.now()); });
   return p;
+}
+/** What YouTube's official player needs to play a song this network is refused (js/ytdeck.js): its page, the uploads to try, and where to find others. */
+export async function embed(id) {
+  const w = reg.get(id), { frame } = (w && await inv('yt_login_status')) || {};
+  if (!frame) return null;
+  const ids = (l) => l.map((u) => /[?&]v=([\w-]{11})/.exec(u)?.[1]).filter(Boolean).slice(0, 4);
+  const first = ids(await candidates(w));
+  return { frame, ids: first, more: w.ytUrl ? async () => ids(await uploads(w)).filter((v) => !first.includes(v)) : null };
 }
 let soft = 0, direct = 0; const softQ = [];
 function warmNext() {
@@ -156,7 +170,7 @@ export async function captions(id) {
 /** Whether the video that plays may have captions to ask for. */
 export const canCaption = (id) => ONLINE && reg.has(id);
 /** The user just signed in: what failed because of YouTube's block is worth trying again. */
-export const unblock = () => { botUntil = 0; tasteFail = 0; failed.clear(); };
+export const unblock = () => { botUntil = waitUntil = 0; tasteFail = 0; failed.clear(); nextWait(); };
 /** Background warm-up (2 at a time, never blocks a real ▶). hot = the mouse is on it. */
 export function warm(w, hot = false) {
   if (!ONLINE || !w || rt.get(w.key)?.s || Date.now() - (failed.get(w.key) ?? 0) < 5 * 60e3) return;
@@ -436,27 +450,64 @@ async function coverBlob(url) {
   if (!url) return null;
   try { return new Blob([await inv('fetch_image', { url })], { type: 'image/jpeg' }); } catch { return null; }
 }
-let dlRunning = 0; const dlQueue = [];
-/** ⇩: queued (2 at a time), so a burst of clicks doesn't start dozens of downloads at once. */
-export function download(w, onDone) {
+let dlRunning = 0, dlLast = 0, dlTimer = 0; const dlQueue = [];
+const DL_GAP = 4000; // between one download and the next: a whole list at once is what gets a network refused
+/** ⇩: queued (2 at a time, a few seconds apart), so a burst of clicks doesn't start dozens of downloads at once. `onWait(minutes)`:
+ *  the network is refused now; the song stays in line and is tried again by itself. */
+export function download(w, onDone, onWait) {
   if (progress.has(w.key)) return;
-  progress.set(w.key, 0); tell();
-  dlQueue.push([w, onDone]);
+  const kept = waiting.delete(w.key); progress.set(w.key, 0); tell();
+  dlQueue.push([w, onDone, onWait, kept]); asked.set(w.key, w); keepWaiting();
   pump();
 }
 function pump() {
+  clearTimeout(dlTimer);
   while (dlRunning < 2 && dlQueue.length) {
-    const [w, onDone] = dlQueue.shift();
-    dlRunning++;
-    fetchOne(w).then(() => onDone?.(null, w), (e) => onDone?.(new Error(friendly(e).text), w))
-      .finally(() => { dlRunning--; progress.delete(w.key); tell(); pump(); });
+    const gap = dlLast + DL_GAP - Date.now();
+    if (gap > 0) { dlTimer = setTimeout(pump, gap); return; }
+    const [w, onDone, onWait, kept] = dlQueue.shift();
+    dlRunning++; dlLast = Date.now();
+    fetchOne(w).then(() => { progress.delete(w.key); onDone?.(null, w); accepted(); }, async (e) => {
+      const bot = BOT.test(String(e?.message ?? e));
+      const away = !bot && kept && NO_ANSWER.test(friendly(e).text); // no internet right now doesn't take out of the line a song that was waiting
+      if (bot) await rest();
+      if (away) waitUntil = Date.now() + 15 * 60e3;
+      if (bot || away) { waiting.set(w.key, [w, onDone]); progress.delete(w.key); if (bot) onWait?.(Math.ceil((botUntil - Date.now()) / 60e3)); }
+      else { progress.delete(w.key); onDone?.(new Error(friendly(e).text), w); }
+    }).finally(() => { dlRunning--; dlLast = Date.now(); progress.delete(w.key); asked.delete(w.key); tell(); keepWaiting(); nextWait(); pump(); });
   }
 }
+/** Downloads this network was refused: key → [want, onDone]. One of them is asked for when the rest ends; if it comes, the others follow. */
+export const waiting = new Map();
+let waitTimer = 0, waitUntil = 0;
+const NO_ANSWER = /^sem internet|demorou/; // as `friendly` says it
+const asked = new Map(); // key → want: queued or on the way. Closing the app now must not lose them either
+const keepWaiting = () => kv.set('dlWait', [...asked.values(), ...[...waiting.values()].map(([w]) => w)].map(plainWant)).catch(() => {});
+function nextWait() {
+  clearTimeout(waitTimer);
+  if (!waiting.size) return;
+  const until = Math.max(botUntil, waitUntil) - Date.now();
+  waitTimer = setTimeout(async () => {
+    if (Date.now() < botUntil && (await inv('yt_login_status').catch(() => null))?.rest === 0) botUntil = 0; // another network meanwhile: the app would ask again
+    if (Date.now() < Math.max(botUntil, waitUntil) || dlRunning || dlQueue.length || !waiting.size) return nextWait();
+    const [w, onDone] = waiting.values().next().value;
+    download(w, onDone);
+  }, Math.max(DL_GAP, Math.min(until, 60e3)));
+}
+/** Take a song out of the line. */
+export function forgetWaiting(key) { const had = waiting.delete(key); if (had) { tell(); keepWaiting(); } return had; }
+if (ONLINE) kv.get('dlWait', []).then(async (list) => { // the line survives a restart
+  for (const w of list) if (w?.key && !waiting.has(w.key) && !progress.has(w.key)) waiting.set(w.key, [w]);
+  if (!waiting.size) return;
+  const s = await inv('yt_login_status').catch(() => null);
+  botUntil = Math.max(botUntil, Date.now() + Math.max(15, s?.rest ?? 0) * 1000); // the app opens first
+  tell(); keepWaiting(); nextWait();
+}).catch(() => {});
 async function fetchOne(w) {
   let path, last;
   for (const url of (await candidates(w)).slice(0, 3)) {
     try { path = await inv('yt_audio', { url, save: true, name: `${w.artist} - ${w.title}`, key: w.key }); break; }
-    catch (e) { last = e; if (!friendly(e).retry || w.key.startsWith('yt:')) break; }
+    catch (e) { last = e; if (BOT.test(String(e?.message ?? e)) || !friendly(e).retry || w.key.startsWith('yt:')) break; }
   }
   if (!path) throw last ?? new Error('não consegui baixar');
   const name = path.split(/[\\/]/).pop();

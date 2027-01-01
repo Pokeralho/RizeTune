@@ -156,7 +156,8 @@ fn js_args(app: &AppHandle) -> Vec<String> {
 /// "Sign in to confirm you're not a bot" and friends: YouTube is challenging this network, not refusing the video.
 pub(crate) fn bot_blocked(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
-    e.contains("not a bot") || e.contains("sign in to confirm") || (e.contains("confirm you") && e.contains("bot"))
+    // "Sign in to confirm your age" is about the video: another network would hear the same
+    e.contains("not a bot") || (e.contains("sign in to confirm") && !e.contains("confirm your age")) || (e.contains("confirm you") && e.contains("bot"))
 }
 /// Each try of an extraction: yt-dlp's defaults first, then YouTube clients that are challenged less often.
 const CLIENT_TRIES: [Option<&str>; 3] = [None, Some("youtube:player_client=android_vr"), Some("youtube:player_client=tv_simply,web_embedded,mweb")]; // android_vr: what YoutubeExplode-based apps use; needs no PO token
@@ -167,22 +168,23 @@ pub(crate) struct Try { pub clients: Option<&'static str>, pub login: bool }
 /// in for each other: while one of them gets through, the song plays. After a block every remaining try still runs,
 /// whatever the next client answers ("Requested format is not available" from a client with no audio for that video), and
 /// the block is what gets reported: it is the real reason, and the one the user can act on (sign in, turn the VPN off).
-pub(crate) struct Tries { left: std::collections::VecDeque<Try>, block: Option<String>, last: String, again: bool }
+pub(crate) struct Tries { left: std::collections::VecDeque<Try>, block: Option<String>, last: String, again: bool, refused: bool, probe: bool }
 impl Tries {
-    pub(crate) fn new(order: Vec<Try>) -> Tries { Tries { left: order.into(), block: None, last: String::new(), again: false } }
+    pub(crate) fn new(order: Vec<Try>) -> Tries { Tries { left: order.into(), block: None, last: String::new(), again: false, refused: false, probe: false } }
     pub(crate) fn next(&mut self) -> Option<Try> { self.left.pop_front() }
     /// The session ended during its try: once more with a renewed one.
     pub(crate) fn renew(&mut self, t: Try, ended: bool) { if t.login && ended && !self.again { self.again = true; self.left.push_front(t); } }
     /// Note a failure → is there another try worth running?
     pub(crate) fn add(&mut self, t: Try, err: String) -> bool {
-        if self.block.is_none() && bot_blocked(&err) { self.block = Some(err.clone()); }
+        if self.probe && !t.login && bot_blocked(&err) { self.left.retain(|n| n.login); } // still refused: one question was enough
+        if bot_blocked(&err) { self.refused |= !t.login; self.block.get_or_insert_with(|| err.clone()); }
         // the default clients refused the video itself: other clients would say the same, only the account may see more
         if self.block.is_none() && !t.login && t.clients.is_none() { self.left.retain(|n| n.login && !gone(&err)); }
         self.last = err;
         !self.left.is_empty()
     }
     pub(crate) fn error(self) -> String {
-        if let Some(b) = &self.block { remember(b); } // Diagnóstico shows it too, not the last client's side effect
+        if let Some(b) = self.block.as_ref().filter(|b| *b != RESTING) { remember(b); } // Diagnóstico shows it too, not the last client's side effect
         self.block.unwrap_or(self.last)
     }
 }
@@ -192,15 +194,46 @@ fn gone(err: &str) -> bool { ["has been removed", "been terminated", "does not e
 /// What this network last accepted, kept between starts so that no song waits for a refusal already known: the anonymous
 /// clients that worked (`client`, seen `at`) and when YouTube `refused` them all but took the user's session.
 #[derive(Clone, Copy, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Access { client: usize, at: u64, refused: u64 }
+pub(crate) struct Access {
+    client: usize, at: u64, refused: u64,
+    /// Anonymous access rests until then, after `blocks` refusals in a row on the network `net`.
+    #[serde(default)] rest: u64, #[serde(default)] blocks: u32, #[serde(default)] net: Option<std::net::IpAddr>,
+}
 const ACCESS_KEEP: u64 = 6 * 3600; // then the usual way is tried again: blocks come and go
+/// A network that YouTube refuses is left alone for a while, longer each time: insisting only makes the refusal last.
+const REST_MIN: u64 = 15 * 60;
+const REST_MAX: u64 = 2 * 3600;
+/// What a song gets while resting. It reads as the refusal it stands for, and nothing was asked to YouTube.
+const RESTING: &str = "Sign in to confirm you're not a bot (em descanso)";
 impl Access {
     /// The access after `t` worked; `blocked` = an anonymous try was refused on the way.
     pub(crate) fn learn(self, t: Try, blocked: bool, now: u64) -> Access {
         if t.login { return if blocked { Access { refused: now, ..self } } else { self }; }
         let client = CLIENT_TRIES.iter().position(|c| *c == t.clients).unwrap_or(0);
         // the same way keeps its age, so that the default one gets another chance
-        Access { client, at: if client == self.client && now < self.at + ACCESS_KEEP { self.at } else { now }, refused: 0 }
+        Access { client, at: if client == self.client && now < self.at + ACCESS_KEEP { self.at } else { now }, ..Access::default() }
+    }
+    /// Every anonymous try of a song was refused: rest. Songs that were already on their way when the rest began don't make it longer.
+    fn refuse(self, now: u64, net: Option<std::net::IpAddr>) -> Access {
+        if self.resting(now, net) > 0 { return self; }
+        let blocks = if self.fresh(now, net) { 1 } else { self.blocks + 1 };
+        Access { rest: now + (REST_MIN << (blocks - 1).min(8)).min(REST_MAX), blocks, net, ..self }
+    }
+    /// Seconds left of the rest. Another network (a VPN turned off, another Wi-Fi) has nothing to do with it.
+    fn resting(self, now: u64, net: Option<std::net::IpAddr>) -> u64 { let left = self.rest.saturating_sub(now); if self.net == net && left <= REST_MAX { left } else { 0 } } // more: the clock was set back
+    /// No refusal that still counts.
+    fn fresh(self, now: u64, net: Option<std::net::IpAddr>) -> bool { self.blocks == 0 || self.net != net || now > self.rest + ACCESS_KEEP }
+    /// The tries a song gets now: no anonymous one during a rest. After it a first one, each time with other clients, tells whether the refusal goes on: the
+    /// others follow only if it says something else.
+    fn allow(self, mut v: Vec<Try>, now: u64, net: Option<std::net::IpAddr>) -> Tries {
+        let resting = self.resting(now, net) > 0;
+        if resting { v.retain(|t| t.login); }
+        let probe = !resting && !self.fresh(now, net);
+        if probe {
+            let anon: Vec<usize> = (0..v.len()).filter(|i| !v[*i].login).collect();
+            v.swap(anon[0], anon[self.blocks as usize % anon.len()]);
+        }
+        Tries { block: resting.then(|| RESTING.to_string()), probe, ..Tries::new(v) }
     }
 }
 static ACCESS: std::sync::Mutex<Option<Access>> = std::sync::Mutex::new(None);
@@ -210,13 +243,29 @@ fn access(app: &AppHandle) -> Access {
         .and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
 }
 /// `t` got through: remember it for the next songs.
-fn learn(app: &AppHandle, t: Try, blocked: bool) {
-    let old = access(app);
-    let new = old.learn(t, blocked, now());
+fn learn(app: &AppHandle, t: Try, blocked: bool) { let a = access(app); keep_access(app, a, a.learn(t, blocked, now())); }
+fn keep_access(app: &AppHandle, old: Access, new: Access) {
     if new == old { return; }
     *ACCESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(new);
     if let (Some(f), Ok(b)) = (access_file(app), serde_json::to_vec(&new)) { let _ = std::fs::write(f, b); }
 }
+
+/// This PC's own address on the way out, which changes with the network (nothing is sent: connecting a UDP socket only picks a route).
+fn network() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("8.8.8.8:53").ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+/// The tries of one song.
+fn attempt(app: &AppHandle) -> Tries { access(app).allow(tries(app), now(), network()) }
+/// No try worked → what to say. If YouTube refused the network, anonymous access starts to rest.
+fn give_up(app: &AppHandle, fails: Tries) -> String {
+    if fails.refused { refuse(app); }
+    fails.error()
+}
+fn refuse(app: &AppHandle) { let a = access(app); keep_access(app, a, a.refuse(now(), network())); }
+/// Seconds until anonymous access is tried again (0 = it is not resting).
+pub(crate) fn resting(app: &AppHandle) -> u64 { access(app).resting(now(), network()) }
 
 /// The order of tries: anonymous access first, starting with the clients that last worked here, and the user's session as
 /// the reserve. The session goes first only on a network that refused all of them a short while ago: YouTube ends a session
@@ -408,7 +457,8 @@ fn run_json(app: &AppHandle, args: &[&str]) -> Result<Value, String> {
         let mut all = yt_args(app, &["--ignore-config", "--socket-timeout", "10"], t, sess.as_ref());
         all.extend(args.iter().map(|x| x.to_string()));
         let err = match run_try(&bin, &all, sess.as_ref(), 45) {
-            Ok(out) if out.status.success() => { learn(app, t, fails.block.is_some()); return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
+            // a list that opens anonymously says nothing about songs: it must not end their rest
+            Ok(out) if out.status.success() => { if t.login { learn(app, t, fails.refused); } return serde_json::from_slice(&out.stdout).map_err(|e| e.to_string()); }
             Ok(out) => last_error(&out.stderr, "falhou"),
             Err(e) => e,
         };
@@ -584,6 +634,11 @@ fn write_links(f: &Path, l: &Links, now: u64) {
     let tmp = f.with_extension("part");
     if serde_json::to_vec(&keep).is_ok_and(|b| std::fs::write(&tmp, b).is_ok()) { let _ = std::fs::rename(&tmp, f); }
 }
+fn links(app: &AppHandle) -> std::sync::MutexGuard<'static, Links> {
+    RESOLVED.get_or_init(|| std::sync::Mutex::new(links_file(app).map(|f| read_links(&f, now())).unwrap_or_default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+/// The link already read for a video and its type, while it is valid.
+fn known_link(app: &AppHandle, url: &str) -> Option<(String, String)> { links(app).get(url).filter(|e| now() < e.2).map(|e| (e.0.clone(), e.1.clone())) }
 /// How long a resolved googlevideo link is trusted: its own `expire=` minus a margin, at most 4 h.
 fn link_ttl(direct: &str) -> u64 {
     let exp = direct.split(['?', '&']).find_map(|kv| kv.strip_prefix("expire=")).and_then(|v| v.parse::<u64>().ok());
@@ -600,15 +655,13 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
     guard()?;
     let url = video_url(&url).ok_or("link de vídeo inválido")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let cache = RESOLVED.get_or_init(|| std::sync::Mutex::new(links_file(&app).map(|f| read_links(&f, now())).unwrap_or_default()));
-        if fresh.unwrap_or(false) { cache.lock().unwrap_or_else(|e| e.into_inner()).remove(&url); }
-        let hit = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&url).filter(|e| now() < e.2).map(|e| (e.0.clone(), e.1.clone()));
-        let (direct, mime, opens) = match hit {
+        if fresh.unwrap_or(false) { links(&app).remove(&url); }
+        let (direct, mime, opens) = match known_link(&app, &url) {
             Some(h) => (h.0, h.1, 0),
             None => {
                 let bin = ensure(&app)?;
                 let mut found = None;
-                let mut fails = Tries::new(tries(&app));
+                let mut fails = attempt(&app);
                 while let Some(t) = fails.next() {
                     let sess = session_for(&app, t);
                     if t.login && sess.is_none() { continue; }
@@ -618,7 +671,7 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                         Ok(out) => {
                             let text = String::from_utf8_lossy(&out.stdout).into_owned();
                             note_caps(&url, &text); // the captions come in the same answer: no second question later
-                            if let Some(l) = text.lines().find(|l| !l.starts_with(CAPS_MARK) && l.contains("http")) { learn(&app, t, fails.block.is_some()); found = Some(l.to_string()); break; }
+                            if let Some(l) = text.lines().find(|l| !l.starts_with(CAPS_MARK) && l.contains("http")) { learn(&app, t, fails.refused); found = Some(l.to_string()); break; }
                             last_error(&out.stderr, "sem áudio disponível")
                         }
                         Err(e) => e,
@@ -627,11 +680,11 @@ pub async fn yt_stream(app: AppHandle, url: String, fresh: Option<bool>) -> Resu
                     if !fails.add(t, err) { break; }
                     ensure_qjs(&app); // first block on a machine without a JS engine: get one before the next try
                 }
-                let line = match found { Some(l) => l, None => return Err(fails.error()) };
+                let line = match found { Some(l) => l, None => return Err(give_up(&app, fails)) };
                 let (ext, opens, u) = stream_line(&line).ok_or("resposta inesperada do yt-dlp")?;
                 let mime = if ext == "m4a" || ext == "mp4" { "audio/mp4" } else { "audio/webm" }.to_string();
                 let u = u.to_string();
-                let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+                let mut c = links(&app);
                 c.insert(url.clone(), (u.clone(), mime.clone(), now() + link_ttl(&u)));
                 if let Some(f) = links_file(&app) { write_links(&f, &c, now()); }
                 (u, mime, opens)
@@ -707,7 +760,8 @@ pub async fn yt_captions(app: AppHandle, url: String) -> Result<Captions, String
         let (written, heard) = match known {
             Some(l) => l,
             None => { // played from a kept link: ask once, with the first try only (it is an extra, never worth insisting)
-                let (bin, t) = (ensure(&app)?, tries(&app)[0]);
+                let t = attempt(&app).next().filter(|t| t.login || access(&app).blocks == 0).ok_or("sem legenda")?;
+                let bin = ensure(&app)?;
                 let sess = session_for(&app, t);
                 let mut args = stream_args(yt_args(&app, &BASE, t, sess.as_ref()));
                 args.extend(["--skip-download", "--ignore-no-formats-error"].iter().chain(&CAPS_PRINT).chain(&["--", url.as_str()]).map(|x| x.to_string()));
@@ -763,9 +817,14 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
                 }
             }
         }
+        // ... or from the link it is playing from: what was read once is not asked again
+        if let Some((direct, mime)) = known_link(&app, &url).filter(|_| save) {
+            let dest = dir.join(format!("{base}.{}", if mime == "audio/mp4" { "m4a" } else { "webm" }));
+            if save_link(&direct, &dest, |p| { let _ = app.emit("yt-progress", json!({ "key": key, "p": p })); }).is_ok() { return Ok(dest.to_string_lossy().into_owned()); }
+        }
         let bin = ensure(&app)?;
         let tpl = dir.join(format!("{}.%(ext)s", base.replace('%', "%%"))); // "100% Pure Love" is a title, not a template
-        let mut fails = Tries::new(tries(&app));
+        let mut fails = attempt(&app);
         while let Some(t) = fails.next() {
         let sess = session_for(&app, t);
         if t.login && sess.is_none() { continue; }
@@ -818,13 +877,36 @@ pub async fn yt_audio(app: AppHandle, url: String, save: bool, name: String, key
         let path = path.filter(|p| Path::new(p).exists()).or_else(|| ok.then(|| finished(&dir, &base)).flatten().map(|p| p.to_string_lossy().into_owned()));
         if !ok { fails.renew(t, crate::ytlogin::copy_ended(&app)); }
         match path {
-            Some(p) if ok => { learn(&app, t, fails.block.is_some()); return Ok(p); }
+            Some(p) if ok => { learn(&app, t, fails.refused); return Ok(p); }
             _ if fails.add(t, msg) => ensure_qjs(&app), // YouTube challenged this network: other clients
             _ => break,
         }
         }
-        Err(fails.error())
+        Err(give_up(&app, fails))
     }).await.map_err(|e| e.to_string())?
+}
+
+/// Save what a resolved link points at, in the same pieces the player asks for.
+fn save_link(direct: &str, dest: &Path, progress: impl Fn(f64)) -> Result<(), String> {
+    let tmp = PathBuf::from(format!("{}.part", dest.to_string_lossy()));
+    let fetch = || -> Result<(), String> {
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let (mut at, mut total) = (0u64, None);
+        while total.is_none_or(|t| at < t) {
+            let r = crate::stream::piece(direct, at).map_err(|e| e.to_string())?;
+            let (from, size) = r.header("Content-Range").and_then(|v| v.strip_prefix("bytes ")?.split_once('/'))
+                .and_then(|(span, t)| Some((span.split_once('-')?.0.parse::<u64>().ok()?, t.parse::<u64>().ok()?))).ok_or("resposta sem tamanho")?;
+            if from != at || total.is_some_and(|t| t != size) { return Err("resposta fora de ordem".into()); }
+            let n = std::io::copy(&mut r.into_reader(), &mut f).map_err(|e| e.to_string())?;
+            if n == 0 { return Err("o download parou no meio".into()); }
+            (at, total) = (at + n, Some(size));
+            progress(at as f64 / size.max(1) as f64);
+        }
+        if total == Some(at) { Ok(()) } else { Err("tamanho inesperado".into()) }
+    };
+    let r = fetch().and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| e.to_string()));
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); } // never leave half a song behind
+    r
 }
 
 /// The longest a single download may take (a stalled one is killed rather than spinning forever).
@@ -1126,15 +1208,16 @@ pub async fn yt_diag(app: AppHandle, test: Option<bool>) -> Result<Value, String
                 let label = if t.login { "sua conta do Google" } else { t.clients.map(|c| c.trim_start_matches("youtube:player_client=")).unwrap_or("padrão") };
                 results.push(json!({ "n": i + 1, "clients": label, "login": t.login,
                                    "ok": ok, "error": error, "ms": started.elapsed().as_millis() as u64 }));
-                if ok { learn(&app, t, blocked); break; }
+                if ok { learn(&app, t, blocked); blocked = false; break; }
             }
+            if blocked { refuse(&app); }
         }
         let last = LAST_ERR.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Ok(json!({
             "ytdlp": installed.then(|| std::fs::read_to_string(dir.join("ytdlp.version")).unwrap_or_default().trim().to_string()),
             "engine": engine, "deno": deno, "node": node, "quickjs": qjs,
             "lastError": last.as_ref().map(|l| l.1.clone()), "lastErrorAgo": last.map(|l| now().saturating_sub(l.0)),
-            "tries": results, "loggedIn": crate::ytlogin::usable(&app), "ended": crate::ytlogin::ended(&app),
+            "tries": results, "loggedIn": crate::ytlogin::usable(&app), "ended": crate::ytlogin::ended(&app), "rest": resting(&app),
         }))
     }).await.map_err(|e| e.to_string())?
 }
@@ -1148,6 +1231,7 @@ mod bot_tests {
         assert!(bot_blocked("Sign in to confirm you're not a bot"));
         assert!(!bot_blocked("Video unavailable. This video is private"));
         assert!(!bot_blocked("Requested format is not available"));
+        assert!(!bot_blocked("Sign in to confirm your age. This video may be inappropriate for some users."));
     }
     #[test]
     fn signed_in_runs_keep_the_warnings() {
@@ -1201,7 +1285,74 @@ mod bot_tests {
         assert_eq!(order(true, c, now + 90), [anon(1), anon(0), anon(2), login]);
         assert_eq!(c.learn(anon(1), false, now + 90), c, "using it does not keep it forever");
         assert_eq!(order(false, c, now + 60 + ACCESS_KEEP)[0], anon(0));
-        assert_eq!(order(false, Access { client: 9, at: now, refused: 0 }, now).len(), 3, "a file from another version");
+        assert_eq!(order(false, Access { client: 9, at: now, ..a }, now).len(), 3, "a file from another version");
+    }
+    #[test]
+    fn a_refused_network_is_left_alone() {
+        let (now, home, vpn) = (1_000_000, "192.168.0.2".parse().ok(), "10.8.0.2".parse().ok());
+        let left = |a: Access, login: bool, at: u64, net| a.allow(order(login, a, at), at, net).left.into_iter().collect::<Vec<_>>();
+        let a = Access::default();
+        assert_eq!((left(a, false, now, home).len(), a.resting(now, home)), (3, 0));
+        let b = a.refuse(now, home);
+        assert_eq!(b.resting(now, home), REST_MIN);
+        assert_eq!(b.refuse(now + 5, home), b, "songs that were on their way");
+        assert!(left(b, false, now + 60, home).is_empty(), "nothing is asked");
+        assert!(bot_blocked(&b.allow(vec![], now + 60, home).error()), "and the song hears why");
+        assert!(left(b, true, now + 60, home).iter().all(|t| t.login), "the account still works");
+        assert_eq!(left(b, false, now + 60, vpn).len(), 3, "another network starts anew");
+        assert_eq!(b.refuse(now + 60, vpn).blocks, 1);
+        // after the rest one question is enough to know, each time with other clients
+        let over = now + REST_MIN + 1;
+        let first = left(b, false, over, home);
+        let asked = |err: &str, login| { let mut t = b.allow(order(login, b, over), over, home); let a = t.next().unwrap(); t.add(a, err.into()); t.left.into_iter().collect::<Vec<_>>() };
+        assert!(asked("Sign in to confirm you're not a bot", false).is_empty());
+        assert!(matches!(asked("Sign in to confirm you're not a bot", true)[..], [Try { login: true, .. }]));
+        assert_eq!(asked("Requested format is not available", false).len(), 2, "no answer about the network: the others say");
+        let c = b.refuse(over, home);
+        assert_eq!(c.resting(over, home), 2 * REST_MIN);
+        let next = left(c, false, over + 2 * REST_MIN + 1, home);
+        assert_ne!(next[0], first[0]);
+        assert_eq!(b.resting(now - 86_400, home), 0, "the clock was set back");
+        let mut d = c;
+        for _ in 0..50 { d = d.refuse(d.rest + 1, home); }
+        assert_eq!(d.resting(d.rest - REST_MAX, home), REST_MAX);
+        assert_eq!(left(d, false, d.rest + ACCESS_KEEP + 1, home).len(), 3, "long ago");
+        // one song that plays ends it
+        let ok = d.learn(first[0], false, over);
+        assert_eq!((ok.blocks, ok.resting(over, home)), (0, 0));
+        // what an older version saved still opens
+        assert_eq!(serde_json::from_str::<Access>(r#"{"client":1,"at":5,"refused":7}"#).unwrap(), Access { client: 1, at: 5, refused: 7, ..a });
+    }
+    #[test]
+    fn a_song_that_is_playing_is_saved_from_its_link() {
+        use std::io::Write;
+        let song: Vec<u8> = (0..9_000_000u32).map(|i| i as u8).collect(); // three pieces
+        let serve = |cut: bool| {
+            let (l, song) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), song.clone());
+            let u = format!("http://{}/a", l.local_addr().unwrap());
+            std::thread::spawn(move || for mut c in l.incoming().flatten() {
+                let mut rd = BufReader::new(c.try_clone().unwrap());
+                let (mut a, mut b) = (0usize, 0usize);
+                loop {
+                    let mut h = String::new();
+                    if rd.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" { break; }
+                    if let Some(r) = h.trim().strip_prefix("Range: bytes=") { let (x, y) = r.split_once('-').unwrap(); (a, b) = (x.parse().unwrap(), y.parse::<usize>().unwrap().min(song.len() - 1)); }
+                }
+                if cut && a > 0 { let _ = c.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); continue; }
+                let _ = c.write_all(format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", song.len(), b - a + 1).as_bytes());
+                let _ = c.write_all(&song[a..=b]);
+            });
+            u
+        };
+        let d = std::env::temp_dir().join(format!("rizetune-link-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let seen = std::cell::RefCell::new(vec![]);
+        save_link(&serve(false), &d.join("a.webm"), |p| seen.borrow_mut().push(p)).unwrap();
+        assert!(std::fs::read(d.join("a.webm")).unwrap() == song);
+        assert!(seen.borrow().len() == 3 && seen.borrow().last() == Some(&1.0));
+        assert!(save_link(&serve(true), &d.join("b.webm"), |_| {}).is_err());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "half a song is not left behind");
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn stream_skips_manifests_in_a_single_argument() {

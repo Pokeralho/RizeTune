@@ -250,6 +250,8 @@ pub fn run() {
 
             let _ = win.set_title(APP_NAME);
             mixer::spawn(APP_NAME);
+            #[cfg(windows)]
+            if local { stream::name_player(&win)?; }
             online::auto_update(app.handle().clone());
             watch_updates(app.handle().clone());
             Ok(())

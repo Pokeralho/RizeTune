@@ -53,12 +53,12 @@ export function verdict(d) {
       if (d.ended) return [ENDED, 'bad'];
       return d.loggedIn
         ? [tr('O servidor de áudio está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet (outro Wi-Fi, cabo, dados do celular).'), 'bad']
-        : [tr('O servidor de áudio está bloqueando esta rede. Entre com sua conta do Google (botão abaixo); se não resolver, desligue a VPN ou tente outra internet.'), 'bad'];
+        : [tr('O servidor de áudio está recusando esta internet. Sem conta, as músicas tocam pelo player oficial quando o dono do vídeo deixa, e os downloads esperam na fila. Entrar com o Google (botão abaixo), desligar a VPN ou trocar de internet costuma resolver.'), 'bad'];
     }
     return [tr('O servidor de áudio não respondeu. Veja o erro abaixo e copie o diagnóstico para pedir ajuda.'), 'bad'];
   }
   if (d.engine === 'none') return [tr('Falta o motor JavaScript. Toque em “Testar agora” para o app instalá-lo.'), 'warn'];
-  if (blocked(d.lastError)) return d.ended ? [ENDED, 'warn'] : [d.loggedIn ? tr('O servidor de áudio bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O servidor de áudio bloqueou esta rede há pouco. Entrar com sua conta do Google costuma resolver (botão abaixo).'), 'warn'];
+  if (blocked(d.lastError)) return d.ended ? [ENDED, 'warn'] : [d.loggedIn ? tr('O servidor de áudio bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O servidor de áudio recusou esta internet há pouco. Enquanto isso as músicas tocam pelo player oficial e os downloads esperam na fila. Entrar com sua conta do Google costuma resolver (botão abaixo).'), 'warn'];
   return [tr('Tudo pronto. Use o teste se alguma música não tocar.'), 'ok'];
 }
 
@@ -70,6 +70,7 @@ function paint(card, d) {
     [tr('Motor JavaScript'), esc(ENGINE[d.engine] || d.engine)],
     [tr('Último erro'), d.lastError ? `${esc(trMsg(d.lastError))} <span class="dim">(${ago(d.lastErrorAgo)})</span>` : tr('nenhum')],
     [tr('Conta do Google'), d.ended ? tr('A sessão terminou; as músicas continuam tocando sem ela') : d.loggedIn ? `<b class="ytdiag-ok">${tr('Conectada')}</b>` : tr('Não conectada')],
+    ...(d.rest ? [[tr('Próxima tentativa'), tr`em ${Math.ceil(d.rest / 60)} min; o app espera para não piorar o bloqueio. “Testar agora” não espera.`]] : []),
   ];
   $('[data-ytdiag-rows]', card).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   const box = $('[data-ytdiag-test]', card);

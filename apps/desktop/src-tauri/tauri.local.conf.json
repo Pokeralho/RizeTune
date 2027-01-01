@@ -18,7 +18,12 @@
         "backgroundColor": "#0b0a0a",
         "dragDropEnabled": false
       }
-    ]
+    ],
+    "security": {
+      "capabilities": [
+        "default"
+      ]
+    }
   },
   "bundle": {
     "shortDescription": "RizeTune Local — suas músicas, sem servidor",
