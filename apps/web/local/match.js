@@ -72,7 +72,7 @@ export function friendly(err, account = '') { // account: 'ok' = signed in, 'end
   const say = (text, retry = false) => ({ text, retry });
   if (/confirm your age|age.?restricted|inappropriate for some users/i.test(m)) return say('vídeo com restrição de idade', true);
   // the app already retried with other YouTube clients; one more upload is worth a try, then it's the network
-  if (/not a bot|sign in to confirm/i.test(m) && account === 'ended') return say('o servidor de áudio está bloqueando esta rede e encerrou a sessão da sua conta. Entre de novo com o Google', true);
+  if (/not a bot|sign in to confirm/i.test(m) && account === 'ended') return say('o servidor de áudio está bloqueando esta rede, e a sessão da sua conta terminou. Entre de novo com o Google', true);
   if (/not a bot|sign in to confirm/i.test(m) && account === 'ok') return say('o servidor de áudio está bloqueando esta rede, mesmo com sua conta. Desligue a VPN ou tente outra internet', true);
   if (/not a bot|sign in to confirm/i.test(m)) return say('o servidor de áudio está bloqueando esta rede. Entre com sua conta do Google em Ajustes → Diagnóstico da internet, ou desligue a VPN', true);
   if (/private video|vídeo privado/i.test(m)) return say('vídeo privado', true);

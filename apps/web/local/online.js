@@ -323,14 +323,15 @@ export async function ytTaste() {
   if ((kept && Date.now() - kept.at < TASTE_TTL) || Date.now() < botUntil || Date.now() - tasteFail < 30 * 60e3) return kept;
   tasteRun ??= (async () => {
     try {
-      if (!(await inv('yt_login_status')).loggedIn) return null;
+      const acc = await inv('yt_login_status');
+      if (!acc.loggedIn) return acc.ended ? kept : null; // the session ended: the suggestions stay as they were
       const r = await inv('yt_taste');
       const songs = songsFrom(r.history ?? [], r.liked ?? []);
       const t = { at: Date.now(), artists: artistsFrom(songs).slice(0, 60), songs: songs.sort((a, b) => b.w - a.w).slice(0, 80).map((s) => plainWant(wantFromYt(s.y))) };
       if (!useYtTaste()) return null; // switched off meanwhile
       await kv.set('ytTaste', t);
       return t;
-    } catch (e) { tasteFail = Date.now(); console.warn('gosto do servidor de áudio', e); dispatchEvent(new Event('rm-yt-session')); return kept; }
+    } catch (e) { tasteFail = Date.now(); console.warn('gosto do servidor de áudio', e); return kept; }
     finally { tasteRun = null; }
   })();
   return kept ?? tasteRun; // yesterday's answer does for now: Início never waits for the new one

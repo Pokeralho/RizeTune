@@ -14,7 +14,7 @@ RizeTune is a free, open-source alternative to streaming services, built around 
 
 - a **server** (Docker Compose) that scans your music folder and streams it, with a web app you can install as a PWA;
 - a **desktop app** for Windows and Linux and a native **Android app** that connect to that server;
-- **Local** editions of the desktop and Android apps that play the music already on the device, with no server. A Google account is optional on Android and only needed on the PC for songs from the internet.
+- **Local** editions of the desktop and Android apps that play the music already on the device, with no server. A Google account is optional in both.
 
 There are no ads and no third-party account. The look is an ink-and-crimson theme inspired by *Tokyo Ghoul* ("20区 · Ink & Kakugan", see [docs/DESIGN.md](docs/DESIGN.md)). The apps speak English and Brazilian Portuguese: pick one on the first screen, or later in Settings.
 
@@ -44,7 +44,7 @@ There are no ads and no third-party account. The look is an ink-and-crimson them
 | :--- | :--- | :--- |
 | **Server + Web/PWA** | Node/TypeScript API and worker, Postgres 16, Redis 7 and Caddy via Docker Compose. The server also serves the web app, which can be installed as a PWA. | It is the server |
 | **Desktop** (Windows, Linux) | Tauri 2 app that opens your server, with Mini Player, tray and Discord Rich Presence. | Yes |
-| **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet, for which you sign in with a Google (YouTube) account. | No |
+| **Desktop Local** (Windows, Linux) | Offline player: the interface ships inside the app and plays the music folders on the PC. It can also search, play and download songs from the internet. Signing in with Google is optional: it helps when YouTube blocks your network, and brings your YouTube history and likes to the Home suggestions. | No |
 | **Android** | Native app (Kotlin, Jetpack Compose, Media3) connected to your server, with offline downloads. Android 8.0 or later. | Yes |
 | **Android Local** | Plays the music on the phone, with no server. It can also search, play and download songs from the internet. Signing in with Google is optional: it brings the music and podcasts from your YouTube history, likes and playlists to Home. Has artist pages, podcasts to listen to or watch, gestures you draw yourself, and can play when headphones connect. Android 8.0 or later. | No |
 

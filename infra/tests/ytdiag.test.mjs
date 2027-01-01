@@ -42,6 +42,7 @@ test('a session YouTube ended asks for a new sign-in, not for another network', 
     tries: [{ n: 1, clients: 'sua conta do Google', ok: false, error: 'Sign in to confirm you’re not a bot', ms: 2000 }] };
   assert.match(verdict(d)[0], /Entre de novo/);
   assert.match(verdict({ ...d, tries: [] })[0], /Entre de novo/);
+  assert.equal(verdict({ ...d, tries: [], lastError: null })[1], 'ok'); // the songs play without it: nothing to do
   assert.match(diagText(d), /sessão encerrada/);
   assert.match(verdict({ ...d, ended: false, loggedIn: true })[0], /mesmo com sua conta/);
 });

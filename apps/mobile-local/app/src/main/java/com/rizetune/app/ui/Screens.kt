@@ -218,12 +218,6 @@ fun HomeScreen() {
             } }
         }
         ytHome?.let { h ->
-            if (yt == YouTubeAccount.State.ENDED) item(key = "yt-ended") {
-                Row(Modifier.padding(top = 24.dp).fillMaxWidth().inkPanel().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(tr("A sessão da sua conta terminou. Entre de novo para atualizar.", "Your account session ended. Sign in again to refresh."), style = Type.sub, modifier = Modifier.weight(1f))
-                    GhostButton(tr("Entrar", "Sign in")) { YtLoginState.open = true }
-                }
-            }
             ytShelf("recent", tr("Ouvidas na sua conta", "Played on your account"), both("Sua conta • ouvidas", "Your account • played"), h.recent)
             ytShelf("discover", tr("Para conhecer", "Something new"), both("Para conhecer", "Something new"), h.discover)
             ytShelf("liked", tr("Curtidas na sua conta", "Liked on your account"), both("Sua conta • curtidas", "Your account • liked"), h.liked)

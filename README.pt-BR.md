@@ -14,7 +14,7 @@ O RizeTune é uma alternativa livre e de código aberto aos serviços de streami
 
 - um **servidor** (Docker Compose) que lê a sua pasta de música e a transmite, com um app web que pode ser instalado como PWA;
 - um **app desktop** para Windows e Linux e um **app Android** nativo que se conectam a esse servidor;
-- edições **Local** dos apps desktop e Android, que tocam a música que já está no aparelho, sem servidor. A conta do Google é opcional no Android e só é necessária no PC para músicas da internet.
+- edições **Local** dos apps desktop e Android, que tocam a música que já está no aparelho, sem servidor. A conta do Google é opcional nas duas.
 
 Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta e carmesim inspirado em *Tokyo Ghoul* ("20区 · Ink & Kakugan", veja [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)). Os apps falam inglês e português do Brasil: escolha na primeira tela ou depois, em Ajustes.
 
@@ -44,7 +44,7 @@ Sem anúncios e sem conta em serviço de terceiros. O visual é um tema de tinta
 | :--- | :--- | :--- |
 | **Servidor + Web/PWA** | API e worker em Node/TypeScript, Postgres 16, Redis 7 e Caddy via Docker Compose. O servidor também serve o app web, que pode ser instalado como PWA. | É o servidor |
 | **Desktop** (Windows, Linux) | App Tauri 2 que abre o seu servidor, com Mini Player, bandeja e Discord Rich Presence. | Sim |
-| **Desktop Local** (Windows, Linux) | Player offline: a interface vem dentro do app e toca as pastas de música do PC. Também busca, toca e baixa músicas da internet, e para isso você entra com uma conta do Google (YouTube). | Não |
+| **Desktop Local** (Windows, Linux) | Player offline: a interface vem dentro do app e toca as pastas de música do PC. Também busca, toca e baixa músicas da internet. Entrar com o Google é opcional: ajuda quando o YouTube bloqueia a sua rede e leva o seu histórico e as suas curtidas do YouTube para as sugestões do Início. | Não |
 | **Android** | App nativo (Kotlin, Jetpack Compose, Media3) conectado ao seu servidor, com downloads offline. Android 8.0 ou mais recente. | Sim |
 | **Android Local** | Toca as músicas do celular, sem servidor. Também busca, toca e baixa músicas da internet. Entrar com o Google é opcional: traz para o Início as músicas e os podcasts do seu histórico, das suas curtidas e das suas playlists do YouTube. Tem páginas de artista, podcasts para ouvir ou assistir, gestos que você mesmo desenha, e pode tocar ao conectar o fone. Android 8.0 ou mais recente. | Não |
 

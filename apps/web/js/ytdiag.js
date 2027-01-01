@@ -39,7 +39,7 @@ export function diagText(d) {
   return lines.join('\n');
 }
 
-const ENDED = tr('O servidor de áudio encerrou a sessão da sua conta. Entre de novo com o Google (botão abaixo).');
+const ENDED = tr('O servidor de áudio está recusando as músicas nesta internet, e a sessão da sua conta terminou. Entre de novo com o Google (botão abaixo).');
 /** One sentence a lay user can act on. */
 export function verdict(d) {
   if (!d.ytdlp) return [tr('O motor de áudio ainda não foi baixado. Confira a internet e abra o app de novo.'), 'bad'];
@@ -58,8 +58,7 @@ export function verdict(d) {
     return [tr('O servidor de áudio não respondeu. Veja o erro abaixo e copie o diagnóstico para pedir ajuda.'), 'bad'];
   }
   if (d.engine === 'none') return [tr('Falta o motor JavaScript. Toque em “Testar agora” para o app instalá-lo.'), 'warn'];
-  if (d.ended) return [ENDED, 'bad'];
-  if (blocked(d.lastError)) return [d.loggedIn ? tr('O servidor de áudio bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O servidor de áudio bloqueou esta rede há pouco. Entrar com sua conta do Google costuma resolver (botão abaixo).'), 'warn'];
+  if (blocked(d.lastError)) return d.ended ? [ENDED, 'warn'] : [d.loggedIn ? tr('O servidor de áudio bloqueou esta rede há pouco. O app já tenta com sua conta; use o teste para conferir.') : tr('O servidor de áudio bloqueou esta rede há pouco. Entrar com sua conta do Google costuma resolver (botão abaixo).'), 'warn'];
   return [tr('Tudo pronto. Use o teste se alguma música não tocar.'), 'ok'];
 }
 
@@ -70,7 +69,7 @@ function paint(card, d) {
     [tr('Motor de áudio'), esc(d.ytdlp ? `yt-dlp ${d.ytdlp}` : tr('não instalado'))],
     [tr('Motor JavaScript'), esc(ENGINE[d.engine] || d.engine)],
     [tr('Último erro'), d.lastError ? `${esc(trMsg(d.lastError))} <span class="dim">(${ago(d.lastErrorAgo)})</span>` : tr('nenhum')],
-    [tr('Conta do Google'), d.ended ? `<b class="ytdiag-bad">${tr('Sessão encerrada')}</b>` : d.loggedIn ? `<b class="ytdiag-ok">${tr('Conectada')}</b>` : tr('Não conectada')],
+    [tr('Conta do Google'), d.ended ? tr('A sessão terminou; as músicas continuam tocando sem ela') : d.loggedIn ? `<b class="ytdiag-ok">${tr('Conectada')}</b>` : tr('Não conectada')],
   ];
   $('[data-ytdiag-rows]', card).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   const box = $('[data-ytdiag-test]', card);
@@ -80,11 +79,11 @@ function paint(card, d) {
   const login = $('[data-ytdiag-login]', card);
   login.hidden = false;
   login.innerHTML = d.loggedIn
-    ? `<p class="small">${tr('As músicas da internet tocam com a sua conta do Google. Sua senha nunca passa pelo RizeTune.')}</p>
+    ? `<p class="small">${tr('As músicas da internet tocam sem conta; a sua entra só quando o servidor de áudio recusa, e o app renova a sessão sozinho. Sua senha nunca passa pelo RizeTune.')}</p>
        <label class="check"><input type="checkbox" data-ytdiag-taste${localStorage.getItem('rt_yt_taste') === '0' ? '' : ' checked'}> ${tr('Usar os vídeos que ouço e curto na minha conta nas sugestões do Início')}</label>
        <p class="dim small">${tr('A lista fica só neste PC. Os nomes dos artistas são consultados no catálogo do Deezer para achar parecidos.')}</p>
        <div class="actions"><button class="btn-ghost rt-tech" data-ytdiag-logout>${tr('Sair da conta do Google')}</button></div>`
-    : `<p class="small"><b>${tr('Necessário para ouvir músicas da internet.')}</b> ${tr('Sem uma conta do Google, o servidor de áudio costuma recusar as músicas. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.')}</p>
+    : `<p class="small"><b>${tr('Opcional.')}</b> ${tr('Ajuda quando o servidor de áudio recusa as músicas na sua internet, e traz o que você ouve e curte para as sugestões do Início. A página de login é a do próprio Google, numa janela separada; o RizeTune não vê sua senha.')}</p>
        <p class="dim small">${tr('Se preferir, use uma conta secundária: o servidor de áudio pode pedir confirmações na conta se ela for muito usada.')}</p>
        <div class="actions"><button class="btn-primary rt-tech" data-ytdiag-login-open>${tr('Entrar com o Google')}</button></div>`;
 }
@@ -105,7 +104,7 @@ export function bindYtDiag() {
     if (e.target.closest('[data-ytdiag-login-open]')) {
       try { await call('yt_login_open'); toast(tr('Entre na janela do Google que abriu')); } catch (err) { toast(String(err), 'error'); }
     } else if (e.target.closest('[data-ytdiag-logout]')) {
-      if (!confirm(tr('Sair da conta do Google no RizeTune? Os bloqueios podem voltar.'))) return;
+      if (!confirm(tr('Sair da conta do Google no RizeTune?'))) return;
       try { await call('yt_logout'); (await import('/local/online.js')).forgetYtTaste(); toast(tr('Você saiu da conta do Google')); refresh(); } catch (err) { toast(String(err), 'error'); }
     }
   });
