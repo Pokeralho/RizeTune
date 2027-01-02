@@ -7,7 +7,9 @@ LABEL org.opencontainers.image.title="RizeTune server" \
 # yt-dlp is only used by the optional "Caçar" web ingestion (INGEST_ENABLED=true); build with
 # --build-arg WITH_YTDLP=false for an image without it.
 ARG WITH_YTDLP=true
-RUN apk add --no-cache ffmpeg ca-certificates \
+# apk upgrade: pick up Alpine security fixes released after the node base image was built.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ffmpeg ca-certificates \
  && if [ "$WITH_YTDLP" = "true" ]; then \
       apk add --no-cache python3 py3-pip \
       && pip install --no-cache-dir --break-system-packages "yt-dlp[default]" \
@@ -17,7 +19,12 @@ RUN apk add --no-cache ffmpeg ca-certificates \
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev || npm install --omit=dev
+# npm, npx and corepack are only needed to install: the server runs with plain `node`, and npm's own
+# bundled dependencies (tar, etc.) would otherwise ship, and be flagged by scanners, in every image.
+RUN (npm ci --omit=dev || npm install --omit=dev) \
+ && npm cache clean --force \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 COPY src ./src
 USER node
 EXPOSE 3000
