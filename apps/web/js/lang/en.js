@@ -990,7 +990,7 @@ export default {
   'em {0} min; o app espera para não piorar o bloqueio. “Testar agora” não espera.': 'in {0} min; the app waits so the block doesn\'t get worse. “Test now” doesn\'t wait.',
   // js/ytdeck.js
   'Player oficial': 'Official player',
-  'O servidor de áudio recusou esta internet, então a música toca pelo player oficial. Ele para quando a janela some.': 'The audio server refused this connection, so the song plays through the official player. It stops when the window is out of sight.',
+  'O servidor de áudio recusou esta internet: tocando pelo player oficial, sem equalizador nem visualizers': 'The audio server refused this connection: playing through the official player, without equalizer or visualizers',
   'sem internet': 'no internet',
   'o servidor de áudio está recusando esta internet, e o dono do vídeo não deixa tocar no player oficial': 'the audio server is refusing this connection, and the video\'s owner doesn\'t allow it in the official player',
   'o servidor de áudio está recusando esta internet, e o player oficial também não abriu a música': 'the audio server is refusing this connection, and the official player didn\'t open the song either',

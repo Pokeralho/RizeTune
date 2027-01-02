@@ -399,7 +399,7 @@ function retire(d, sec) {
   fade(d, 0, sec, sec > 0.5);
   d._retire = setTimeout(() => { if (d !== audio) d.pause(); }, sec * 1000 + 40);
 }
-let failStreak = 0;
+let failStreak = 0, embedTold = false;
 const BLOCKED = /bloqueando esta rede|blocking this network/;
 /** This network is refused the song's audio: what the official player needs to play it instead, or null. */
 const embedFor = async (t, err) => (yt && t.online && !P.jam && BLOCKED.test(err.message) ? (await onlineMod())?.embed?.(t.id).catch(() => null) ?? null : null);
@@ -455,6 +455,7 @@ export async function load({ startMs = 0, autoplay = true, crossfade = 0, fresh 
     } else if (ctx) fade(d, 1, 0);
     if (!early) retire(old, crossfade || 0.14);
     if (d !== yt) yt?.close();
+    if (d === yt && !embedTold) { embedTold = true; toast(tr('O servidor de áudio recusou esta internet: tocando pelo player oficial, sem equalizador nem visualizers')); }
     note(window.RM_PLAYER.timings, { via, ready, ...(d === yt ? { embed: true } : {}), ms: Math.round(performance.now() - t0) });
   } catch (err) {
     // the buffered copy or a remembered link went bad (expired, other network, revoked file): fetch it again, once

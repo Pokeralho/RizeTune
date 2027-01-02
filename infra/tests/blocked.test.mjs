@@ -26,10 +26,10 @@ const count = (cmd) => calls.filter((c) => c[0] === cmd).length;
 
 // ------------------------------------------------------------------ the official player as a deck
 function deck() {
-  const sent = [], heard = []; let say, look, seen = true, closed = 0;
-  const d = new YtDeck({ make: (url, fn) => { say = fn; return { post: (m) => sent.push(m), close: () => closed++ }; }, isSeen: () => seen, sight: (fn) => { look = fn; } });
+  const sent = [], heard = []; let say, closed = 0;
+  const d = new YtDeck({ make: (url, fn) => { say = fn; return { post: (m) => sent.push(m), close: () => closed++ }; } });
   for (const t of ['play', 'pause', 'playing', 'ended', 'seeking', 'seeked', 'error', 'loadedmetadata']) d.addEventListener(t, () => heard.push(t));
-  return { d, sent, heard, say: (m) => say(m), show: (v) => { seen = v; look(); }, closed: () => closed, last: () => sent.at(-1) };
+  return { d, sent, heard, say: (m) => say(m), closed: () => closed, last: () => sent.at(-1) };
 }
 const A = 'aaaaaaaaaaa', B = 'bbbbbbbbbbb', C = 'ccccccccccc', at = (id, state, t = 0) => ({ ytdeck: 'state', id, state, t, dur: 200 });
 
@@ -81,20 +81,12 @@ test('a player that asks for a sign-in is not waited for forever', async (t) => 
   await assert.rejects(p, { name: 'EmbedError' });
 });
 
-test('it never plays out of sight, and goes on when the window is back', async () => {
+test('a song that gives its place to another while starting fails quietly', async () => {
   const x = deck(), { d } = x;
-  d.open({ frame: 'http://127.0.0.1:1/yt', ids: [A] });
-  const p = d.play(); x.say(at(A, 1)); await p;
-  x.show(false); assert.deepEqual([d.paused, x.last()], [true, { do: 'pause' }]);
-  x.show(true); assert.deepEqual([d.paused, x.last()], [false, { do: 'play' }]);
-  x.show(false); d.pause(); x.show(true); assert.equal(d.paused, true, 'paused by the user meanwhile');
-  // a song that starts meanwhile waits
-  x.show(false); d.open({ frame: 'http://127.0.0.1:1/yt', ids: [B] });
-  const n = x.sent.length, q = d.play(); assert.equal(x.sent.length, n);
-  x.show(true); assert.equal(x.last().id, B); x.say(at(B, 1)); await q;
-  // and another song takes its place without an error of its own
   d.open({ frame: 'http://127.0.0.1:1/yt', ids: [A] }); const r = d.play(); d.open({ frame: 'http://127.0.0.1:1/yt', ids: [B] });
   await assert.rejects(r, { name: 'AbortError' });
+  const q = d.play(); assert.equal(x.last().id, B); x.say(at(B, 1)); await q;
+  d.pause(); assert.deepEqual([d.paused, x.last()], [true, { do: 'pause' }]);
 });
 
 // ------------------------------------------------------------------ one question is enough

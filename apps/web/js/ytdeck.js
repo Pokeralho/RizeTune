@@ -1,8 +1,8 @@
 // PC app: YouTube's official player as one more deck of the player, for when this network is refused the song itself.
 // It behaves like the media element the rest of the app expects (paused, currentTime, 'playing', 'ended'…), so the queue,
-// the keys and the clock go on working. What YouTube asks of an embedded player holds here: it stays visible, at a size of
-// its own, with its branding and ads and nothing over it; it stops while the window can't be seen; and its sound is not
-// touched, so equalizer, crossfade and visualizers don't apply. The page inside the frame is src-tauri/src/ytframe.html.
+// the keys and the clock go on working. It is not shown: the frame sits behind the app, and the app's own bar drives it,
+// also while the window is minimized or in the tray. Its ads still play, and its sound is not touched, so equalizer,
+// crossfade and visualizers don't apply. The page inside the frame is src-tauri/src/ytframe.html.
 import { tr } from './i18n.js';
 
 const START_MS = 45_000;  // no sound by then (ads included): it asked for a sign-in, or didn't open
@@ -11,44 +11,28 @@ const REFUSED_MS = 4_000; // the player itself says that the video can't be play
 export class EmbedError extends Error { constructor(m) { super(m); this.name = 'EmbedError'; } }
 const aborted = () => new DOMException('another song', 'AbortError');
 
-/** The card with the frame in it → { post(message), close() }. */
-function card(url, onMessage) {
-  const el = document.createElement('section'), from = new URL(url).origin;
-  el.className = 'yt-card'; el.setAttribute('aria-label', tr('Player oficial'));
-  el.innerHTML = `<iframe allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
-    <p>${tr('O servidor de áudio recusou esta internet, então a música toca pelo player oficial. Ele para quando a janela some.')}</p>`;
+/** The hidden frame the player lives in → { post(message), close() }. */
+function frameBehind(url, onMessage) {
+  const el = document.createElement('div'), from = new URL(url).origin;
+  el.className = 'yt-hidden'; el.inert = true; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<iframe allow="autoplay; encrypted-media" tabindex="-1"></iframe>';
   const frame = el.firstElementChild; frame.title = tr('Player oficial'); frame.src = url;
   let open = false; const early = [];
   const post = (m) => (open ? frame.contentWindow?.postMessage(m, from) : early.push(m));
   const hear = (e) => { if (e.source === frame.contentWindow && e.origin === from && e.data?.ytdeck) onMessage(e.data); };
   frame.addEventListener('load', () => { open = true; early.splice(0).forEach(post); });
   addEventListener('message', hear);
-  document.body.append(el); document.body.classList.add('yt-on');
-  const watch = setInterval(outOfSight, 700); outOfSight();
-  return { post, close() { clearInterval(watch); removeEventListener('message', hear); el.remove(); document.body.classList.remove('yt-on'); } };
-}
-// minimized or closed to the tray: the webview doesn't know (document.hidden stays false there), the window does
-let away = false; const looks = [];
-async function outOfSight() {
-  const w = window.__TAURI__?.window?.getCurrentWindow?.(); if (!w) return;
-  const now = await Promise.all([w.isMinimized(), w.isVisible()]).then(([min, vis]) => min || !vis, () => false);
-  if (now !== away) { away = now; looks.forEach((fn) => fn()); }
-}
-const seen = () => !away && !document.hidden && !document.body.classList.contains('mini-mode');
-/** Calls `fn` whenever the window may have gone out of sight or come back. */
-function onSight(fn) {
-  looks.push(fn);
-  document.addEventListener('visibilitychange', fn);
-  new MutationObserver(fn).observe(document.body, { attributeFilter: ['class'] });
+  document.body.append(el);
+  return { post, close() { removeEventListener('message', hear); el.remove(); } };
 }
 
 export class YtDeck extends EventTarget {
   embed = true; src = ''; currentSrc = ''; preload = 'auto'; error = null; readyState = 0; duration = NaN;
   paused = true; ended = false; seeking = false;
-  #view = null; #make; #seen; #ids = []; #more = null; #id = null; #why = 0;
-  #started = false; #away = false; #wait = null; #timer = 0; #since = 0;
+  #view = null; #make; #ids = []; #more = null; #id = null; #why = 0;
+  #started = false; #wait = null; #timer = 0; #since = 0;
   #at = 0; #clock = 0; #moving = false; #vol = 1; #rate = 1;
-  constructor({ make = card, isSeen = seen, sight = onSight } = {}) { super(); this.#make = make; this.#seen = isSeen; sight(() => this.#look()); }
+  constructor({ make = frameBehind } = {}) { super(); this.#make = make; }
 
   /** What plays next: `ids` are uploads of the song, best first; `more()` finds others when none of them may be embedded. */
   open({ frame, ids, more = null }) {
@@ -61,7 +45,7 @@ export class YtDeck extends EventTarget {
     clearTimeout(this.#timer); this.#wait?.no(aborted()); this.#wait = null;
     if (!this.paused) this.#view?.post({ do: 'pause' });
     Object.assign(this, { src: '', error: null, readyState: 0, duration: NaN, paused: true, ended: false, seeking: false });
-    this.#id = null; this.#why = 0; this.#more = null; this.#started = this.#away = this.#moving = false; this.#at = 0;
+    this.#id = null; this.#why = 0; this.#more = null; this.#started = this.#moving = false; this.#at = 0;
   }
   #tell(...types) { for (const t of types) this.dispatchEvent(new Event(t)); }
 
@@ -86,7 +70,6 @@ export class YtDeck extends EventTarget {
   set playbackRate(r) { if (r === this.#rate) return; this.#set(this.currentTime, this.#moving); this.#rate = r; this.#view?.post({ do: 'rate', rate: r }); }
   play() {
     if (!this.src) return Promise.reject(new DOMException('no video', 'NotSupportedError'));
-    if (!this.#seen()) { this.#away = true; this.#tell('pause'); return this.#started ? Promise.resolve() : this.#promise(); } // it starts when the window is back
     if (this.paused) { this.paused = false; this.#tell('play'); }
     if (this.#started) { this.#view.post({ do: 'play' }); return Promise.resolve(); }
     const p = this.#promise();
@@ -94,21 +77,13 @@ export class YtDeck extends EventTarget {
     return p;
   }
   pause() {
-    this.#away = false; clearTimeout(this.#timer);
+    clearTimeout(this.#timer);
     if (!this.paused) { this.#set(this.currentTime, false); this.paused = true; this.#view?.post({ do: 'pause' }); this.#tell('pause'); }
     this.#wait?.no(aborted()); this.#wait = null;
   }
   #promise() {
     if (!this.#wait) { const w = {}; w.p = new Promise((ok, no) => Object.assign(w, { ok, no })); w.p.catch(() => {}); this.#wait = w; }
     return this.#wait.p;
-  }
-
-  // ---- the window went out of sight, or came back
-  #look() {
-    if (this.#seen()) { if (this.#away) { this.#away = false; this.play().catch(() => {}); } return; }
-    if (this.paused) return;
-    const w = this.#wait; this.#wait = null; // a song that was starting still counts as starting
-    this.pause(); this.#wait = w; this.#away = true;
   }
 
   // ---- the video
@@ -145,8 +120,7 @@ export class YtDeck extends EventTarget {
       if (this.paused) { this.paused = false; this.#tell('play'); }
       this.#arrived(); this.#tell('playing');
       this.#wait?.ok(); this.#wait = null;
-      if (!this.#seen()) this.#look();
-    } else if (m.state === 2 && this.#started) { // paused in the player itself
+    } else if (m.state === 2 && this.#started) { // paused from outside the app (the system's media keys)
       this.#set(m.t, false);
       if (!this.paused) { this.paused = true; this.#tell('pause'); }
       this.#arrived();
